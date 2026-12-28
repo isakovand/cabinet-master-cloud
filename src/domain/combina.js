@@ -1,0 +1,397 @@
+import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight } from "./cabinet-base.js";
+import { round1 } from "../utils.js";
+
+export const COMBINA_TYPE = "combina";
+const LIMIT = 24;
+export const COMBINA_BASE_HEIGHTS = Object.freeze({legs:100,pads:PAD_HEIGHT_MM,body:0,pads7:7,pads3old:3,legacy:0});
+export const combinaBaseMode = value=>Object.hasOwn(COMBINA_BASE_HEIGHTS,value) ? value : "legacy";
+export const combinaColumnBase = (draft,col)=>combinaBaseMode(col.baseMode ?? draft.baseMode);
+// Only a real carcass touching the column's floor can carry its foundation.
+// Col.cells is ordered from top to bottom, even when the draft is bottom-up.
+export function combinaFloorModuleBase(group,moduleId) {
+  if(!group||!moduleId)return null;
+  const index=group.columns.findIndex(col=>{
+    const bottom=col.cells.at(-1)?.module;
+    return bottom&&!bottom.empty&&bottom.id===moduleId;
+  });
+  return index<0?null:{index,mode:combinaBaseMode(group.columns[index].baseMode)};
+}
+export const COMBINA_BASE_OPTIONS=Object.freeze([
+  ["legs","Ножки · 100 мм"],["pads","Подпятник · 7 мм (+93 мм, без дна)"],["body","Просто корпус"]
+]);
+export function combinaBaseOptions(mode) {
+  const legacy={pads3old:"Подпятник · 3 мм (старый)",pads7:"Подпятник · 7 мм (старый)",legacy:"Без учёта основания (старый)"};
+  return [...COMBINA_BASE_OPTIONS,...(Object.hasOwn(legacy,mode)?[[mode,legacy[mode]]]:[])];
+}
+
+export const combinaBodyExtension = (draft,col)=>draft.heightModel==="body" && combinaColumnBase(draft,col)==="pads" ? BASE_SIDE_EXTENSION_MM : 0;
+export function combinaColumnOuterHeight(draft,col) {
+  return round1(combinaColumnHeight(col)+(draft.heightModel==="body"?COMBINA_BASE_HEIGHTS[combinaColumnBase(draft,col)]+combinaBodyExtension(draft,col):0));
+}
+export function combinaDraftOuterHeight(draft) {
+  return Math.max(0,...draft.columns.map(col=>combinaColumnOuterHeight(draft,col)));
+}
+export function combinaColumnHeight(col) {
+  return round1((col.rows||[]).reduce((sum,h)=>sum+Number(h),0));
+}
+export function setCombinaColumnHeight(col, height) {
+  if(!col.rows?.length || !Number.isFinite(Number(height)))return;
+  // The row list in the new editor starts at the floor; the uppermost
+  // cabinet takes the difference, so lower cabinets never move down.
+  const last=col.rows.length-1;
+  col.rows[last]=round1(Number(height)-col.rows.slice(0,last).reduce((sum,h)=>sum+Number(h),0));
+}
+export function combinaRowDepth(draft,col,row) {
+  const v=col.rowDepths?.[row];
+  return v===undefined||v===null||v==="" ? Number(draft.depth) : Number(v);
+}
+// Row-level construction choices are coupled to the row ID (not the
+// column's dimensions). An empty object means project defaults.
+export function combinaRowOptions(module) {
+  return {
+    ...(typeof module?.backPanelEnabled==="boolean"?{backPanelEnabled:module.backPanelEnabled}:{}),
+    ...(module?.bottomPanelEnabled===false?{bottomPanelEnabled:false}:{}),
+    ...([0,1,2].includes(module?.rearRailCount)?{rearRailCount:module.rearRailCount}:{}),
+    ...(module?.bottomModule===true?{legacyBottomModule:true}:{}),
+    ...(module?.type?{type:module.type}:{})
+  };
+}
+export function combinaRowPreviewOptions(draft,col,row) {
+  const options=col.rowOptions?.[row]??{};
+  const base=combinaColumnBase(draft,col),isBottom=draft.bottomUp?row===0:row===col.rows.length-1;
+  return {...options,
+    bottomModule:(isBottom&&base==="legs")||(base==="legacy"&&options.legacyBottomModule===true),
+    openBottomRearRail:isBottom&&combinaBodyExtension(draft,col)>0
+  };
+}
+export function setCombinaRowOption(col,row,key,value) {
+  col.rowOptions=col.rows.map((_,i)=>({...col.rowOptions?.[i]}));
+  const entry=col.rowOptions[row];
+  if(value===undefined||value===null)delete entry[key];else entry[key]=value;
+}
+export function combinaDraftDepth(draft) {
+  return Math.max(0,...draft.columns.flatMap(col=>col.rows.map((_,j)=>col.emptyRows?.[j]?0:combinaRowDepth(draft,col,j))));
+}
+export function combinaDraftHeight(draft) {
+  return draft.differentHeights ? Math.max(0,...draft.columns.map(combinaColumnHeight)) : Number(draft.height);
+}
+
+// These are decorative, front-only closing strips. They are not cabinet
+// panels and must never be passed to detail, strip or nesting calculations.
+export function sanitizeCombinaTrim(value) {
+  if(value?.enabled!==true)return null;
+  const size=(v,fallback)=>Number.isFinite(Number(v))&&Number(v)>0?round1(Math.min(300,Number(v))):fallback;
+  return {enabled:true,side_mm:size(value.side_mm,30),top_mm:size(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight"};
+}
+export function combinaOuterDimensions(group) {
+  const trim=sanitizeCombinaTrim(group?.trim);
+  return {width:round1(group.width+(trim?2*trim.side_mm:0)),height:round1(group.height+(trim?trim.top_mm:0)),depth:group.depth};
+}
+
+// The physical cabinet width is always the sum of independent carcasses.
+// Opening measurements include only the decorative strips on the outside.
+export function combinaInputDimensions(draft) {
+  const envelope=combinaOuterDimensions({width:Number(draft.width),height:combinaDraftOuterHeight(draft),depth:Number(draft.depth),trim:draft.trim});
+  return draft.dimensionMode==="opening"?envelope:{width:Number(draft.width),height:combinaDraftHeight(draft),depth:Number(draft.depth)};
+}
+
+export function combinaWidthWeight(value) {
+  const raw=String(value??"").trim().replace(",",".");
+  if(!raw)return 1;
+  const fraction=raw.match(/^([0-9]+(?:\.[0-9]+)?)\s*\/\s*([0-9]+(?:\.[0-9]+)?)$/);
+  const n=fraction?Number(fraction[1])/Number(fraction[2]):/^\d+(?:\.\d+)?%$/.test(raw)?Number(raw.slice(0,-1))/100:/^\d+(?:\.\d+)?$/.test(raw)?Number(raw):NaN;
+  return Number.isFinite(n)&&n>0&&n<=100000?n:NaN;
+}
+export function distributeCombinaWidths(draft) {
+  const free=draft.columns.filter(c=>!c.widthLocked);
+  const fixed=draft.columns.filter(c=>c.widthLocked).reduce((s,c)=>s+Number(c.width),0);
+  if(!free.length)return;
+  const remainder=round1(Number(draft.width)-fixed);
+  const weights=free.map(c=>combinaWidthWeight(c.widthShare)||1);
+  const widths=resizeDimension(weights,remainder);
+  free.forEach((c,i)=>{c.width=widths[i]??0;});
+}
+
+export function setCombinaInputWidth(draft,value) {
+  const side=draft.dimensionMode==="opening"?(sanitizeCombinaTrim(draft.trim)?.side_mm??0):0;
+  draft.width=value===""?"":round1(Number(value)-2*side);
+  distributeCombinaWidths(draft);
+}
+
+export function setCombinaInputHeight(draft,value) {
+  const n=Number(value);
+  if(!Number.isFinite(n))return;
+  if(draft.dimensionMode==="opening"){
+    const delta=round1(n-combinaInputDimensions(draft).height);
+    if(draft.differentHeights)draft.columns.forEach(c=>setCombinaColumnHeight(c,round1(combinaColumnHeight(c)+delta)));
+    else {
+      draft.height=round1(Number(draft.height)+delta);
+      draft.columns.forEach(c=>setCombinaColumnHeight(c,draft.height));
+    }
+  }else {
+    draft.height=n;
+    draft.columns.forEach(c=>setCombinaColumnHeight(c,n));
+  }
+}
+
+export function sanitizeCombinaMeta(value) {
+  if (!value || typeof value.id !== "string" || !value.id || value.id.length > 100) return null;
+  if (!Number.isInteger(value.column) || value.column < 0 || value.column >= LIMIT ||
+      !Number.isInteger(value.row) || value.row < 0 || value.row >= LIMIT) return null;
+  const corrected=value.baseMode==="pads"&&value.base_mm===3&&value.extension_mm===97;
+  const baseMode=value.baseMode==="pads"&&!value.extension_mm&&value.base_mm===7?"pads7":value.baseMode==="pads"&&!value.extension_mm&&value.base_mm===3?"pads3old":combinaBaseMode(value.baseMode);
+  const base_mm = corrected?PAD_HEIGHT_MM:value.base_mm === COMBINA_BASE_HEIGHTS[baseMode] && baseMode!=="legacy" ? value.base_mm : 0;
+  return { id: value.id, name: String(value.name || "Комбина").slice(0, 80), column: value.column, row: value.row,
+    ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),
+    ...((value.extension_mm===BASE_SIDE_EXTENSION_MM||corrected) && baseMode==="pads" && base_mm===PAD_HEIGHT_MM?{extension_mm:BASE_SIDE_EXTENSION_MM}:{}),
+    ...(value.dimensionMode==="opening"||value.dimensionMode==="cabinet"?{dimensionMode:value.dimensionMode}:{}),
+    ...(typeof value.widthLocked==="boolean"?{widthLocked:value.widthLocked}:{}),
+    ...(typeof value.widthShare==="string"&&value.widthShare.length<=24&&Number.isFinite(combinaWidthWeight(value.widthShare))?{widthShare:value.widthShare}:{}),
+    ...(value.differentHeights===true?{differentHeights:true}:{}),
+    ...(Number.isFinite(value.defaultDepth_mm)&&value.defaultDepth_mm>0&&value.defaultDepth_mm<=100000?{defaultDepth_mm:round1(value.defaultDepth_mm)}:{}),
+    ...(sanitizeCombinaTrim(value.trim)?{trim:sanitizeCombinaTrim(value.trim)}:{}) };
+}
+
+// A rename is deliberately independent from the dimensional editor. Keep
+// module IDs, geometry, shelf settings and every opening exactly as stored.
+export function renameCombina(project,id,value) {
+  const name=String(value ?? "").trim().slice(0,80);
+  if(!name || !id || !(project.modules||[]).some(m=>m.combina?.id===id)) return false;
+  let changed=false;
+  for(const m of [...project.modules,...(project.combinaVoids||[])]) {
+    if(m.combina?.id===id&&m.combina.name!==name) {
+      m.combina={...m.combina,name};
+      changed=true;
+    }
+  }
+  return changed;
+}
+
+// Deletion preserves the arrangement of every surviving cabinet. A partial
+// deletion turns the vacated slot into an opening; deleting every physical
+// cabinet of a combination removes that combination and all its openings.
+export function planModuleDeletion(project, ids = [], groupIds = []) {
+  const requested = new Set(ids), groups = new Set(groupIds);
+  const removed = (project.modules || []).filter(m=>requested.has(m.id)||groups.has(m.combina?.id));
+  const removedIds = new Set(removed.map(m=>m.id));
+  const modules = (project.modules || []).filter(m=>!removedIds.has(m.id));
+  const survivingGroups = new Set(modules.filter(m=>m.combina).map(m=>m.combina.id));
+  const removedGroups = new Set(removed.filter(m=>m.combina&&!survivingGroups.has(m.combina.id)).map(m=>m.combina.id));
+  const openings = sanitizeCombinaVoids(removed.filter(m=>m.combina&&survivingGroups.has(m.combina.id)).map(m=>{
+    const corrected=correctPadModule(m), meta=sanitizeCombinaMeta(corrected.combina);
+    // A vacated floor slot is empty, including its former legs/pads. Fold
+    // their height into the opening so neighboring geometry stays unchanged.
+    return {...corrected,height_mm:round1(corrected.height_mm+(meta?.base_mm||0)),combina:{...meta,baseMode:meta?.base_mm?"body":meta?.baseMode,base_mm:0,extension_mm:undefined}};
+  }));
+  const voids = sanitizeCombinaVoids([...(project.combinaVoids||[]).filter(v=>!removedGroups.has(v.combina?.id)),...openings]);
+  const customDetails = (project.customDetails||[]).filter(d=>!removedIds.has(d.moduleId));
+  const deletedCustomIds=new Set((project.customDetails||[]).filter(d=>removedIds.has(d.moduleId)).map(d=>d.id));
+  // IDs can be reused after a deletion. Do not leave overrides or exclusions
+  // for the removed cabinet to affect a newly created cabinet with that ID.
+  const owners=[...(project.modules||[])].sort((a,b)=>String(b.id).length-String(a.id).length);
+  const isDeletedDetail=id=>deletedCustomIds.has(id)||removedIds.has(owners.find(m=>id.startsWith(`auto:${m.id}:`))?.id);
+  const detailOverrides=Object.fromEntries(Object.entries(project.detailOverrides||{}).filter(([id])=>!isDeletedDetail(id)));
+  const excludedDetailIds=(project.excludedDetailIds||[]).filter(id=>!isDeletedDetail(id));
+  return {removed,removedGroups,openings,modules,voids,customDetails,detailOverrides,excludedDetailIds,removedCustomCount:(project.customDetails||[]).length-customDetails.length};
+}
+
+// Voids live separately from the physical module list. They cannot reach
+// detailing, drilling, labels, or cutting even when exporting an old project.
+export function sanitizeCombinaVoids(value) {
+  const seen=new Set();
+  return (Array.isArray(value)?value:[]).flatMap(raw=>{
+    const v=correctPadModule(raw);
+    const meta=sanitizeCombinaMeta(v?.combina);
+    const dimensions=[v?.width_mm,v?.height_mm,v?.depth_mm].map(Number);
+    if(!meta||dimensions.some(n=>!Number.isFinite(n)||n<=0||n>100000))return [];
+    const key=`${meta.id}:${meta.column}:${meta.row}`;
+    if(seen.has(key))return [];
+    seen.add(key);
+    return [{id:`void:${key}`,empty:true,width_mm:round1(dimensions[0]),height_mm:round1(dimensions[1]),depth_mm:round1(dimensions[2]),combina:meta}];
+  });
+}
+
+export function splitDimension(total, count) {
+  const ticks = Math.round(Number(total) * 10);
+  if (!Number.isFinite(ticks) || count < 1) return [];
+  return Array.from({ length: count }, (_, i) => (Math.round(ticks*(i+1)/count)-Math.round(ticks*i/count))/10);
+}
+
+export function resizeDimension(values, total) {
+  const sum = values.reduce((s, x) => s + Number(x), 0);
+  if (!(sum > 0) || !Number.isFinite(total)) return splitDimension(total, values.length);
+  let prev = 0, next = 0;
+  return values.map(value => {
+    next += Number(value);
+    const end = round1(next/sum*total);
+    const result = round1(end-prev);
+    prev = end;
+    return result;
+  });
+}
+
+export function validateCombina(draft, thickness = 17) {
+  const errors = [];
+  const number = value => Number(value);
+  const valid = value => value !== "" && Number.isFinite(number(value)) && number(value) > 0 && number(value) <= 100000;
+  const width = number(draft.width), height = combinaDraftHeight(draft), depth = number(draft.depth);
+  const min = 2 * Math.max(0, Number(thickness) || 17);
+  if (![draft.width, height, draft.depth].every(valid)) errors.push("Введите положительные габариты изделия.");
+  if (!Array.isArray(draft.columns) || !draft.columns.length || draft.columns.length > LIMIT) return ["Добавьте от 1 до 24 колонок."];
+  if (Math.abs(draft.columns.reduce((s, col) => s+number(col.width),0)-width) > .05) errors.push("Сумма ширин колонок должна совпадать с общей шириной. Снимите фиксацию одной из колонок или измените ширину.");
+  if(draft.columns.some(c=>c.widthLocked) && draft.columns.some(c=>!c.widthLocked&&number(c.width)<=0))errors.push("Фиксированные колонки заняли всё доступное место. Уменьшите их ширину.");
+  for (const [i, col] of draft.columns.entries()) {
+    if(!col.widthLocked&&!Number.isFinite(combinaWidthWeight(col.widthShare)))errors.push(`Колонка ${i+1}: введите положительную долю, например 1/4.`);
+    if (!valid(col.width) || (col.rows?.some((_,j)=>!col.emptyRows?.[j]) && number(col.width) <= min)) errors.push(`Колонка ${i+1}: недостаточная ширина для двух боковин.`);
+    if (!Array.isArray(col.rows) || !col.rows.length || col.rows.length > LIMIT) { errors.push(`Колонка ${i+1}: добавьте шкафы.`); continue; }
+    if (!draft.differentHeights && Math.abs(col.rows.reduce((s,row)=>s+number(row),0)-height) > .05) errors.push(`Колонка ${i+1}: сумма высот должна быть ${height} мм.`);
+    const bottom = draft.bottomUp ? 0 : col.rows.length-1;
+    if(col.rows.some((_,j)=>!col.emptyRows?.[j]&&!valid(combinaRowDepth(draft,col,j)))) errors.push(`Колонка ${i+1}: глубина каждого шкафа должна быть больше нуля.`);
+    if (col.rows.some((row,j) => !valid(row) || number(row) <= (col.emptyRows?.[j]?0:min)+(j===bottom&&draft.heightModel!=="body"?COMBINA_BASE_HEIGHTS[combinaColumnBase(draft,col)]:0))) errors.push(`Колонка ${i+1}: каждый шкаф должен вмещать дно и крышку.`);
+  }
+  if (!draft.columns.some(col=>col.rows?.some((_,j)=>!col.emptyRows?.[j]))) errors.push("В комбине должен оставаться хотя бы один шкаф.");
+  if (draft.columns.reduce((s,col)=>s+(col.rows?.length||0),0)>100) errors.push("В прототипе не более 100 корпусов в одном изделии.");
+  if(draft.trim?.enabled && (![draft.trim.side_mm,draft.trim.top_mm].every(v=>valid(v)&&Number(v)<=300))) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
+  if (Number.isFinite(depth) && depth <= 0) errors.push("Глубина должна быть больше нуля.");
+  return errors;
+}
+
+export function collectCombinas(modules, voids=[]) {
+  const groups = new Map();
+  const physical = new Set();
+  for (const raw of modules || []) {
+    const module=correctPadModule(raw);
+    const meta=sanitizeCombinaMeta(module.combina);
+    if(!meta)continue;
+    const key=`${meta.id}:${meta.column}:${meta.row}`;
+    physical.add(key);
+    if (!groups.has(meta.id)) groups.set(meta.id, {id:meta.id,name:meta.name,modules:[],voids:[]});
+    groups.get(meta.id).modules.push(module);
+  }
+  for(const v of sanitizeCombinaVoids(voids)){
+    const meta=v.combina,key=`${meta.id}:${meta.column}:${meta.row}`;
+    if(!groups.has(meta.id)||physical.has(key))continue;
+    groups.get(meta.id).voids.push(v);
+  }
+  return [...groups.values()].map(group => {
+    const map = new Map();
+    for (const module of [...group.modules,...group.voids]) {
+      const {column} = module.combina;
+      if (!map.has(column)) map.set(column, []);
+      map.get(column).push(module);
+    }
+    let x = 0;
+    const columns = [...map.entries()].sort(([a],[b])=>a-b).map(([,modules]) => {
+      const sorted = [...modules].sort((a,b)=>a.combina.row-b.combina.row);
+      const width = Math.max(...sorted.map(m => m.width_mm));
+      let y = 0;
+      const cells = sorted.map((module,row) => {
+        const base_mm=Number(sanitizeCombinaMeta(module.combina)?.base_mm)||0;
+        const height=round1(module.height_mm+base_mm);
+        const cell = { module, x, y, width:module.width_mm, height, ...(base_mm?{bodyHeight:module.height_mm,base_mm}:{}) };
+        y = round1(y + height);
+        return cell;
+      });
+      const col = { x, width, height:y, cells, baseMode:sanitizeCombinaMeta(sorted.at(-1)?.combina)?.baseMode||"legacy", ...(typeof sorted[0]?.combina?.widthLocked==="boolean"?{widthLocked:sorted[0].combina.widthLocked}:{}), ...(typeof sorted[0]?.combina?.widthShare==="string"?{widthShare:sorted[0].combina.widthShare}:{}) };
+      x = round1(x+width);
+      return col;
+    });
+    const height=Math.max(...columns.map(c=>c.height));
+    // Column top positions are offset from the tallest column, bottoms align.
+    for(const col of columns)for(const cell of col.cells)cell.y=round1(cell.y+height-col.height);
+    const meta=group.modules[0].combina;
+    const depth=Math.max(...group.modules.map(m=>m.depth_mm));
+    return { ...group, columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
+      baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||columns.some(c=>c.height!==height),
+      ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}) };
+  });
+}
+
+export function draftFromCombina(group,{bottomUp=false}={}) {
+  if (!group) {
+    const draft={name:"Комбина",width:1600,height:2800,depth:580,
+      columns:[{width:400,rows:[1400,1400]},{width:800,rows:[1000,1800]},{width:400,rows:[1500,1300]}]};
+    if(bottomUp){draft.bottomUp=true;draft.heightModel="body";draft.baseMode="legs";draft.dimensionMode="cabinet";draft.differentHeights=false;draft.columns.forEach((c,i)=>{c.rows.reverse();c.widthLocked=false;c.widthShare=i===1?"1/2":"1/4";});}
+    return draft;
+  }
+  const draft={ name:group.name, width:group.width, height:group.height, depth:group.defaultDepth??group.depth,
+    columns:group.columns.map(col=>{
+      const cells=bottomUp?[...col.cells].reverse():col.cells;
+      const defaultDepth=group.defaultDepth??group.depth;
+      const rowDepths=cells.map(c=>!c.module.empty&&c.module.depth_mm!==defaultDepth?c.module.depth_mm:null);
+      return {width:col.width,...(typeof col.widthLocked==="boolean"?{widthLocked:col.widthLocked}:{}),...(typeof col.widthShare==="string"?{widthShare:col.widthShare}:{}),...(rowDepths.some(v=>v!==null)?{rowDepths}:{}),rows:cells.map(c=>bottomUp ? round1(c.module.height_mm-(c.module.combina?.extension_mm||0)) : c.height),...(cells.some(c=>c.module.empty)?{emptyRows:cells.map(c=>c.module.empty===true)}:{}),...(bottomUp?{baseMode:col.baseMode,rowIds:cells.map(c=>c.module.empty?null:c.module.id),rowOptions:cells.map(c=>c.module.empty?{}:combinaRowOptions(c.module))}:{})};
+    }) };
+  if(bottomUp){draft.dimensionMode=group.dimensionMode||"cabinet";
+    const equal=splitDimension(group.width,draft.columns.length);
+    const wasEqual=draft.columns.every((c,i)=>Math.abs(c.width-equal[i])<.05);
+    // Legacy projects had proportional resizing; retain that layout as ratios
+    // rather than unexpectedly locking old dimensions.
+    const gcd=(a,b)=>b?gcd(b,a%b):a;
+    draft.columns.forEach(c=>{
+      if(c.widthLocked===undefined){
+        c.widthLocked=false;
+        if(!wasEqual&&c.widthShare===undefined){
+          const n=Math.round(c.width*10),d=Math.round(group.width*10),g=gcd(n,d)||1;
+          c.widthShare=`${n/g}/${d/g}`;
+        }
+      }
+    });
+    draft.bottomUp=true;draft.heightModel="body";draft.baseMode=group.baseMode||"legacy";draft.height=Math.max(...draft.columns.map(combinaColumnHeight));draft.differentHeights=group.modules[0]?.combina?.differentHeights===true||draft.columns.some(c=>combinaColumnHeight(c)!==draft.height); if(group.trim) draft.trim={...group.trim};}
+  return draft;
+}
+
+export function modulesFromCombina(draft, { id, previous = [], makeModule, thickness }) {
+  const errors = validateCombina(draft, thickness);
+  if (errors.length) throw new Error(errors.join("\n"));
+  // Preserve every surviving physical module and its settings by its current
+  // column/row position. New cells are normal cabinet modules with unique IDs.
+  const old = new Map(previous.map(m=>[`${m.combina.column}:${m.combina.row}`,m]));
+  const modules = [], voids=[];
+  for (const [column,col] of draft.columns.entries()) {
+    for (const [row,height] of col.rows.entries()) {
+      const key = `${column}:${row}`;
+      const storedRow = draft.bottomUp ? col.rows.length-1-row : row;
+      const isBottom = draft.bottomUp ? row===0 : row===col.rows.length-1;
+      const oldKey=col.rowIds ? [...old].find(([,m])=>m.id===col.rowIds[row])?.[0] : key;
+      const former = old.get(oldKey);
+      const width = round1(Number(col.width)), slotHeight=round1(Number(height)), depth=round1(col.emptyRows?.[row]?Number(draft.depth):combinaRowDepth(draft,col,row));
+      const selectedBaseMode=combinaColumnBase(draft,col);
+      const baseMode=selectedBaseMode==="pads"&&draft.heightModel!=="body"?"pads7":selectedBaseMode;
+      const base_mm=isBottom?COMBINA_BASE_HEIGHTS[baseMode]:0;
+      const extension_mm=isBottom?combinaBodyExtension(draft,col):0;
+      const h=round1(draft.heightModel==="body"?slotHeight+extension_mm:slotHeight-base_mm);
+      const meta={id,name:String(draft.name || "Комбина").slice(0,80),column,row:storedRow,
+        ...(draft.dimensionMode?{dimensionMode:draft.dimensionMode}:{}),...(typeof col.widthLocked==="boolean"?{widthLocked:col.widthLocked}:{}),...(typeof col.widthShare==="string"&&col.widthShare.trim()?{widthShare:col.widthShare.trim()}:{}),defaultDepth_mm:round1(Number(draft.depth)),
+        ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),...(extension_mm?{extension_mm}:{}),...(draft.differentHeights?{differentHeights:true}:{}),
+        ...(sanitizeCombinaTrim(draft.trim)?{trim:sanitizeCombinaTrim(draft.trim)}:{})};
+      if(col.emptyRows?.[row]){
+        voids.push({id:`void:${id}:${column}:${storedRow}`,empty:true,width_mm:width,height_mm:h,depth_mm:depth,combina:meta});
+        // If the former cabinet was converted to a space, retain it in
+        // the removed set so the editor asks before deleting its settings.
+        continue;
+      }
+      const module = former ? structuredClone(former) : makeModule(modules, column, row);
+      Object.assign(module, {width_mm:width,height_mm:h,depth_mm:depth,qty:1,
+        ...(draft.bottomUp?{bottomModule:base_mm===100||(baseMode==="legacy"&&!!former?.bottomModule),openBottomRearRail:extension_mm===BASE_SIDE_EXTENSION_MM}:{}),
+        combina:meta});
+      // Apply only editable settings from the draft. Resetting to project
+      // defaults clears the explicit override instead of retaining stale data.
+      if(col.rowOptions?.[row]){
+        const options=col.rowOptions[row];
+        for(const key of ["backPanelEnabled","bottomPanelEnabled","rearRailCount"])delete module[key];
+        if(typeof options.backPanelEnabled==="boolean")module.backPanelEnabled=options.backPanelEnabled;
+        if(options.bottomPanelEnabled===false)module.bottomPanelEnabled=false;
+        if([0,1,2].includes(options.rearRailCount))module.rearRailCount=options.rearRailCount;
+      }
+      // Adding/removing the 93 mm pad extension does not change the usable
+      // interior. Keep all shelf positions/locks when only that extension changes.
+      if(former&&former.height_mm!==h&&Math.abs(moduleInteriorHeight(former,thickness??17)-moduleInteriorHeight(module,thickness??17))>0.05){
+        module.shelfGaps_mm=[];
+        module.shelfGapLocks=[];
+      }
+      modules.push(module);
+      old.delete(oldKey);
+    }
+  }
+  return {modules, voids, removed:[...old.values()]};
+}

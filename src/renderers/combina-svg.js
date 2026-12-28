@@ -1,0 +1,162 @@
+import { hasOpenBottom, hasBottomPanel, moduleLowerClearance, rearRailCount, REAR_BASE_RAIL_MM } from "../domain/cabinet-base.js";
+import { renderAdjustableLegFront } from "./adjustable-leg.js";
+import { escapeHtml } from "../ui/html.js";
+import { round1 } from "../utils.js";
+import { renderDrillingAnnotations } from "./drilling-annotations.js";
+import { renderFrontAnnotations } from "./front-annotations.js";
+import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
+
+// Shared visual trim geometry: these are display-only face rectangles,
+// not physical modules or parts. Coordinates are in millimeters from the
+// nominal upper-left, with the floor at y=group.height.
+export function combinaTrimGeometry(group) {
+  if (!group?.trim?.enabled) return null;
+  const width=Number(group.width), height=Number(group.height);
+  const size=(v)=>Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.max(0,Number(v)) : 30;
+  const side=size(group.trim.side_mm), top=size(group.trim.top_mm);
+  const stepped=group.trim.mode==="stepped";
+  const columns=group.columns || [];
+  const entries=[];
+  const add=(kind,x,y,w,h,corners=[])=>{
+    if(w>0 && h>0) entries.push({kind,x,y,w,h,corners});
+  };
+  const level=col=>stepped?Math.max(0,height-(Number(col?.height)||height)):0;
+  const first=level(columns[0]), last=level(columns.at(-1));
+  add("left",-side,first-top,side,height-first+top,["bl","tl"]);
+  add("right",width,last-top,side,height-last+top,["br","tr"]);
+  if (!stepped || !columns.length) {
+    add("top",0,-top,width,top,[]);
+  } else {
+    // Where an upper column ends, the short riser lies against the
+    // taller edge on the empty side of the neighboring column.
+    for(let i=1;i<columns.length;i++){
+      const left=columns[i-1], right=columns[i], a=level(left), b=level(right);
+      if(a===b) continue;
+      const w=Math.min(side,a<b?right.width:left.width);
+      const x=a<b?right.x:right.x-w;
+      add("riser",x,Math.min(a,b)-top,w,Math.abs(a-b),a<b?["tr"]:["tl"]);
+    }
+    for(const [i,col] of columns.entries()){
+      const isFirst=i===0,isLast=i===columns.length-1;
+      const corners=[...(!isFirst&&level(columns[i-1])>level(col)?["tl"]:[]),
+        ...(!isLast&&level(columns[i+1])>level(col)?["tr"]:[])];
+      add("top",col.x,level(col)-top,col.width,top,corners);
+    }
+  }
+  return {side,top,width:round1(width+2*side),height:round1(height+top),entries};
+}
+
+// Round only the specified outward corners, not the cabinet/trim seams.
+export function trimOutline(rect) {
+  const {x,y,w,h,corners}=rect, X=x+w,Y=y+h;
+  const r=c=>corners.includes(c)?Math.min(3,w/2,h/2):0;
+  const tl=r("tl"),tr=r("tr"),br=r("br"),bl=r("bl");
+  return `M${x+tl} ${y}H${X-tr}Q${X} ${y} ${X} ${y+tr}V${Y-br}Q${X} ${Y} ${X-br} ${Y}H${x+bl}Q${x} ${Y} ${x} ${Y-bl}V${y+tl}Q${x} ${y} ${x+tl} ${y}Z`;
+}
+
+export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null } = {}) {
+  const W=Number(group.width), H=Number(group.height);
+  if (!(W>0 && H>0)) return "";
+  const trim=compact?null:combinaTrimGeometry(group);
+  const scale=Math.min(700/(trim?.width||W),670/(trim?.height||H)), width=round1(W*scale), height=round1(H*scale);
+  const pad=compact?4:26, bottom=compact?4:(trim?57:43);
+  const sidePad=(trim?.side||0)*scale, topPad=(trim?.top||0)*scale;
+  const varied = group.columns.some(col => Number.isFinite(col.height) && Math.abs(col.height-H)>.05);
+  const rect=(x,y,w,h,extra="")=>`<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0,w))}" height="${round1(Math.max(0,h))}" ${extra}/>`;
+  const lines=[], drillLabels=[];
+  const dimInk=drillingSheet?"#a3a7aa":"#263435", sizeInk=drillingSheet?"#a3a7aa":"#253236", dimLine=drillingSheet?"#b8bbbd":"#4a5050";
+  for (const col of group.columns) for (const cell of col.cells) {
+    const m=cell.module, x=cell.x*scale, y=cell.y*scale, w=cell.width*scale, slotH=cell.height*scale;
+    const bodyHeight=cell.bodyHeight ?? m.height_mm ?? cell.height;
+    const h=bodyHeight*scale;
+    const base=Number(cell.base_mm ?? m.combina?.base_mm ?? 0);
+    const support=()=>{
+      if (![100,7,3].includes(base)) return;
+      const a=Math.min(hasOpenBottom(m)&&base!==100?thickness:36,cell.width/3)*scale, offset=Math.min(60,cell.width/3)*scale;
+      const xs=hasOpenBottom(m)&&base!==100?[thickness*scale/2,w-thickness*scale/2]:(cell.width>=LEG_CENTER_MIN_WIDTH_MM?[offset,w/2,w-offset]:[offset,w-offset]);
+      for(const at of xs) {
+        if(base===100)lines.push(renderAdjustableLegFront(x+at,y+slotH,base*scale,Math.min(55,cell.width/3)*scale));
+        else lines.push(rect(x+at-a/2,y+slotH-base*scale,a,base*scale,
+          `data-part="foot" fill="#303536" stroke="#303536" stroke-width=".5"`));
+      }
+    };
+    if(m.empty){
+      if(m.id===selectedId)lines.push(rect(x,y,w,slotH,'data-selected-opening="true" fill="#deebe6" stroke="#16806f" stroke-width="2" stroke-dasharray="4 2"'));
+      support();
+      if(!compact && w>36 && slotH>18) lines.push(`<text x="${round1(x+w/2)}" y="${round1(y+slotH/2)}" text-anchor="middle" font-size="11" fill="${drillingSheet?"#a3a7aa":"#798386"}">Проём</text>`);
+      if(drillingSheet && !compact && w>36 && slotH>32) lines.push(`<text data-opening-size="true" x="${round1(x+w/2)}" y="${round1(y+slotH/2+14)}" text-anchor="middle" font-size="${Math.min(12,w/9)}" fill="${sizeInk}">${cell.width} × ${bodyHeight}</text>`);
+      continue;
+    }
+    const active=m.id===selectedId, t=Math.max(1,Math.min(thickness*scale,w/2,h/2));
+    const light=active?"#deebe6":"#fff";
+    const board='fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"';
+    lines.push(`<g ${interactive?`data-combina-module="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="Открыть ${escapeHtml(m.id)}"`:""}>`);
+    lines.push(rect(x,y,w,h,`fill="${light}" stroke="${!compact&&!hasBottomPanel(m)?"none":"#333"}" stroke-width="1"`));
+    support();
+    if(!compact) {
+      // Each cell has its own pair of side panels and roof and bottom.
+      // Adjacent cells intentionally keep both panels at shared seams.
+      lines.push(rect(x,y,t,h,board),rect(x+w-t,y,t,h,board),rect(x+t,y,w-2*t,t,board));
+      if(rearRailCount(m)>=1)lines.push(rect(x+t,y+h-REAR_BASE_RAIL_MM*scale,w-2*t,REAR_BASE_RAIL_MM*scale,'data-part="rear-base-rail" fill="#e4e7e7" stroke="#687176" stroke-width=".7"'));
+      else if(hasBottomPanel(m)) lines.push(rect(x+t,y+h-t,w-2*t,t,board));
+      if(rearRailCount(m)===2)lines.push(rect(x+t,y+t,w-2*t,REAR_BASE_RAIL_MM*scale,'data-part="rear-top-rail" fill="#e4e7e7" stroke="#687176" stroke-width=".7"'));
+      let g;
+      if(geometry) try{g=geometry(m)}catch{}
+      for (const at of g?.shelves||[]) lines.push(rect(x+t,y+at*scale-t,w-2*t,t,board));
+      for (let i=1;i<=Number(m.partitions_count||0);i++) lines.push(rect(x+t+(w-2*t)*i/(m.partitions_count+1)-t/2,y+t,t,h-t-moduleLowerClearance(m,thickness)*scale,board));
+      for(const drawer of g?.drawers||[]) {
+        const bh=drawer.height*scale;
+        lines.push(rect(x+t+1,y+drawer.bottom*scale-bh,w-2*t-2,bh,'fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
+      }
+      for(const p of g?.drilling?.points||[])if(p.kind==="hanger"&&!p.invalid)lines.push(`<line data-part="hanger-rod" pointer-events="none" x1="${round1(x+t)}" y1="${round1(y+p.y*scale)}" x2="${round1(x+w-t)}" y2="${round1(y+p.y*scale)}" stroke="#626a6c" stroke-width="${Math.max(1.5,20*scale)}" stroke-linecap="round"/>`);
+      if(drillingSheet) drillLabels.push(renderDrillingAnnotations(g?.drilling,{x,y,width:w,height:h},scale));
+      if(visualEditor){
+        const selected=m.id===selectedId;
+        if(selected&&["shelves","facades"].includes(visualEditor.tab)) {
+          for(const [index,opening] of (g?.shelfOpenings||[]).entries()){
+            const a=opening[0]*scale, b=opening[1]*scale;
+            if(b<=a)continue;
+            const isOpen=visualEditor.openingIndex===index;
+            lines.push(rect(x+t,y+a,w-2*t,b-a,`data-visual-opening="${index}" data-visual-module="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="Выбрать проём ${index+1} в ${escapeHtml(m.id)}" fill="${isOpen?"#e9f5dc":"transparent"}" fill-opacity="${isOpen?".22":"1"}" stroke="${isOpen?"#659342":"none"}" stroke-dasharray="4 3"`));
+          }
+        }
+        for(const [index,at] of (g?.shelves||[]).entries()){
+          const sy=round1(y+(at-thickness/2)*scale);
+          const isSelected=selected&&visualEditor.shelfIndex===index&&visualEditor.tab==="shelves";
+          lines.push(`<g data-visual-shelf="${index}" data-visual-module="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="${escapeHtml(m.id)} · Полка ${index+1}"><rect x="${round1(x+t)}" y="${round1(sy-8)}" width="${round1(Math.max(0,w-2*t))}" height="16" fill="transparent" pointer-events="all"/><path d="M${round1(x+t)} ${sy}H${round1(x+w-t)}" stroke="${isSelected?"#38694e":"transparent"}" stroke-width="${isSelected?5:1}" vector-effect="non-scaling-stroke"/><path d="M${round1(x+t)} ${sy}H${round1(x+w-t)}" stroke="transparent" stroke-width="16" vector-effect="non-scaling-stroke" pointer-events="stroke"/></g>`);
+        }
+      }
+      const annotations=renderFrontAnnotations(g,(px,py)=>[x+px*scale,y+py*scale],{scale,overview:true,muted:drillingSheet,fontSize:Math.min(10,Math.max(7,w*.075))});
+      lines.push(visualEditor?`<g pointer-events="none">${annotations}</g>`:annotations);
+      if(w>33&&h>19) lines.push(`<text x="${round1(x+w/2)}" y="${round1(y+Math.min(h*.45,15))}" text-anchor="middle" font-size="${w<60?8:10}" font-weight="600" fill="#253236" paint-order="stroke" stroke="#fff" stroke-width="3">${escapeHtml(m.id)}</text>`);
+      if(w>39&&h>29) {
+        const depth=m.depth_mm!==group.defaultDepth && group.defaultDepth!=null ? ` × ${m.depth_mm}` : "";
+        const label=`${cell.width} × ${bodyHeight}${depth}`;
+        const font=Math.min(14,w/(label.length*.6+1),h*.3);
+        lines.push(`<text data-cabinet-size="true" x="${round1(x+w/2)}" y="${round1(y+Math.min(h*.82,15+font+3))}" text-anchor="middle" font-size="${round1(font)}" font-weight="700" fill="${sizeInk}" paint-order="stroke" stroke="#fff" stroke-width="2">${label}</text>`);
+      }
+    }
+    if(active) lines.push(rect(x+1,y+1,Math.max(0,w-2),Math.max(0,h-2),'fill="none" stroke="#16806f" stroke-width="2.2"'+(visualEditor?' pointer-events="none"':"")));
+    lines.push("</g>");
+  }
+  if(trim) {
+    lines.push(`<g data-combina-trim="true" pointer-events="none" transform="scale(${scale})" fill="#d9ddde" stroke="#4a5050" stroke-linejoin="round">`);
+    for(const plank of trim.entries) lines.push(`<path data-trim="${plank.kind}" d="${trimOutline(plank)}" vector-effect="non-scaling-stroke" stroke-width=".8"/>`);
+    lines.push("</g>");
+  }
+  if(!compact) {
+    for(const [ci,col] of group.columns.entries()) {
+      const x=col.x*scale,w=col.width*scale;
+      if(varied && Number.isFinite(col.height)){
+        const top=(H-col.height)*scale;
+        lines.push(`<text x="${round1(x+w/2)}" y="${round1(top-6-topPad)}" data-column-height="${col.height}" text-anchor="middle" font-size="11" font-weight="700" fill="${dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.height} мм</text>`);
+      }
+      lines.push(`<path d="M${x} ${height+3}v17 M${x+w} ${height+3}v17 M${x} ${height+12}H${x+w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
+      lines.push(`<text x="${x+w/2}" y="${height+10}" text-anchor="middle" font-size="${visualEditor?18:11}"${visualEditor?` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="Изменить ширину колонки ${ci+1}"`:""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
+    }
+    lines.push(`<path d="M0 ${height+25}v12 M${width} ${height+25}v12 M0 ${height+31}H${width} M${-20-sidePad} 0h16 M${-20-sidePad} ${height}h16 M${-14-sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width/2}" y="${height+28}" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="width" tabindex="0" role="button" aria-label="Изменить общую ширину"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W} мм</text><text transform="translate(${-17-sidePad} ${height/2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="height" tabindex="0" role="button" aria-label="Изменить высоту от пола"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H} мм</text>`);
+  }
+  if(trim) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">С планками: ${trim.width} × ${trim.height} мм</text>`);
+  lines.push(...drillLabels);
+  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+2*sidePad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${trim?` · с планками ${trim.width} × ${trim.height} мм`:""}">${lines.join("")}</svg>`;
+}

@@ -1,0 +1,14 @@
+/* Keep the full editing area above the mobile keyboard. Sticky chrome is
+   restored as soon as editing ends; desktop layout is unchanged. */
+@media (max-width:760px), (max-width:1024px) and (pointer:coarse) {
+  :is(.app-shell,.visual-page,.drawer-page,.modal-backdrop,.visual-create-dialog,.template-manager) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea) { font-size:16px;scroll-margin-block:12px; }
+  html.is-mobile-input-active body { padding-bottom:calc(68px + var(--mobile-input-inset,0px)); }
+  html.is-mobile-input-active :is(.v2-nav,.fab,.strip-mixer-actionbar) { visibility:hidden;pointer-events:none; }
+  html.is-mobile-input-active :is(.visual-canvas-card,.visual-sidebar,.visual-inspector-tabs,.cloud-editor-bar,.strip-mixer-head,.strip-mixer-buffer,.facade-content [data-diagram],.shelf-side-preview,.combina-modal .modal-form-actions) { position:static;top:auto;bottom:auto; }
+  html.is-mobile-input-active .visual-inspector { overflow:visible; }
+  html.is-mobile-input-active :is(.modal-backdrop,.cloud-modal-backdrop,.visual-page [data-visual-history-host]) { top:var(--mobile-input-top,0px);bottom:auto;height:var(--mobile-input-height,100dvh);max-height:var(--mobile-input-height,100dvh);padding:8px;place-items:center; }
+  html.is-mobile-input-active :is(.modal-panel,.cloud-cut-share-modal,.visual-history-panel) { max-height:calc(var(--mobile-input-height,100dvh) - 16px);overflow-y:auto;overscroll-behavior:contain; }
+  html.is-mobile-input-active :is(.visual-create-dialog[open],.template-manager[open]) { position:fixed;top:calc(var(--mobile-input-top,0px) + 8px);bottom:auto;margin-block:0;max-height:calc(var(--mobile-input-height,100dvh) - 16px); }
+  html.is-mobile-input-active .visual-create-form { max-height:calc(var(--mobile-input-height,100dvh) - 18px); }
+  html.is-mobile-input-active .template-manager footer { position:static; }
+}

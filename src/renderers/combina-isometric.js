@@ -1,0 +1,123 @@
+import { renderAdjustableLegIso } from "./adjustable-leg.js";
+import { combinaTrimGeometry, trimOutline } from "./combina-svg.js";
+import { modulePaint } from "./module-appearance.js";
+import { renderModuleIsometric } from "./module-isometric.js";
+import { escapeHtml } from "../ui/html.js";
+import { round1 } from "../utils.js";
+
+const FRONT_SLOPE = .15;
+const DEPTH_SHIFT = .45;
+const DEPTH_SLOPE = .24;
+
+/** The cell elevation is top-down while the module renderer starts at its bottom. */
+export function combinaModuleTranslation(groupHeight, cell) {
+  return [round1(cell.x), round1(FRONT_SLOPE * cell.x + cell.y + (cell.bodyHeight ?? cell.module?.height_mm ?? cell.height) - groupHeight)];
+}
+
+function readModuleDrawing(module, project, settings, defaultDepth) {
+  // A regular module already uses the correct physical geometry, depth and
+  // palette. Retain its SVG contents in that local coordinate system, but do
+  // not keep its viewport scaling or floating per-module ground plane.
+  const source = renderModuleIsometric(module, project, settings, false, {overview:true, showDepth:defaultDepth!=null&&module.depth_mm!==defaultDepth});
+  const start = source.indexOf(">");
+  const end = source.lastIndexOf("</svg>");
+  if (start < 0 || end < start) return null;
+  const header = source.slice(0, start);
+  const bounds = header.match(/\bviewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
+  if (!bounds || bounds.length !== 4 || bounds.some(n => !Number.isFinite(n))) return null;
+  const stroke = header.match(/\bstroke-width="([^"]+)"/)?.[1] || ".95";
+  // The first standalone polygon after optional gradient defs is the ground
+  // plane: the module renderer always emits it with stroke="none". Never
+  // remove later polygons (for example the induction cutout).
+  const body = source.slice(start + 1, end).replace(/^(\s*(?:<defs>[\s\S]*?<\/defs>)?\s*)<polygon\b[^>]*stroke="none"[^>]*\/>/, "$1");
+  return { body, bounds, stroke };
+}
+
+function frontPolygon(w, h) {
+  return `0,0 ${w},${round1(FRONT_SLOPE * w)} ${w},${round1(FRONT_SLOPE * w - h)} 0,${-h}`;
+}
+
+/** Render a group using exactly the same cabinet projection as the normal thumbnails. */
+export function renderCombinaIsometric(group, {
+  project, settings, selectedId = "", interactive = false
+} = {}) {
+  const width = Number(group?.width);
+  const height = Number(group?.height);
+  const depth = Math.max(0, Number(group?.depth) || 0);
+  if (!(width > 0 && height > 0) || !project) return "";
+
+  // Include the nominal envelope even if an outer opening is empty, so
+  // switching between front and 3D views keeps the same apparent scale.
+  let xMin = 0, yMin = -height - DEPTH_SLOPE * depth;
+  let xMax = width + DEPTH_SHIFT * depth, yMax = FRONT_SLOPE * width;
+  const lines = [];
+  const cells = (group.columns || []).flatMap(col => col.cells || [])
+    .filter(cell => cell?.module);
+  // At this projection right-hand faces and tops are visible. Paint from
+  // left to right, and bottom to top within a column so nearer solids cover
+  // the outer depth faces of adjacent cabinets without merging their seams.
+  cells.sort((a, b) => a.x - b.x || b.y - a.y);
+
+  for (const cell of cells) {
+    const module = cell.module;
+    const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
+    if (!(w > 0 && h > 0)) continue;
+    if(module.empty){
+      const base=Number(cell.base_mm)||0,d=Number(module.depth_mm)||depth;
+      if(![3,7,100].includes(base))continue;
+      const a=Math.min(36,w/3,d/3),ix=Math.min(60,w/3),iy=Math.min(40,d/3);
+      const xs=w>=700?[ix,w/2,w-ix]:[ix,w-ix];
+      const projectPoint=(x,y,z)=>[round1(cell.x+x+DEPTH_SHIFT*y),round1(FRONT_SLOPE*(cell.x+x)-DEPTH_SLOPE*y-z)];
+      const point=(x,y,z)=>projectPoint(x,y,z).join(",");
+      const face=coords=>coords.map(c=>point(...c)).join(" ");
+      const fill="#303536", part="foot";
+      for(const y of [d-iy,iy])for(const x of xs){
+        if(base===100){lines.push(renderAdjustableLegIso({x,y,floor:0,height:base,maxDiameter:Math.min(55,w/3,d/3),projectPoint}));continue;}
+        const l=x-a/2,r=x+a/2,Y=y+a;
+        lines.push(`<g data-part="${part}" stroke="#303536" stroke-width=".8"><polygon points="${face([[l,y,0],[r,y,0],[r,y,base],[l,y,base]])}" fill="${fill}"/><polygon points="${face([[r,y,0],[r,Y,0],[r,Y,base],[r,y,base]])}" fill="${fill}"/><polygon points="${face([[l,y,base],[r,y,base],[r,Y,base],[l,Y,base]])}" fill="${fill}"/></g>`);
+      }
+      continue;
+    }
+    let drawing;
+    try { drawing = readModuleDrawing(module, project, settings, group.defaultDepth); } catch { continue; }
+    if (!drawing) continue;
+    const [tx, ty] = combinaModuleTranslation(height, cell);
+    const [bx, by, bw, bh] = drawing.bounds;
+    xMin = Math.min(xMin, tx + bx);
+    yMin = Math.min(yMin, ty + by);
+    xMax = Math.max(xMax, tx + bx + bw);
+    yMax = Math.max(yMax, ty + by + bh);
+    const active = module.id === selectedId;
+    const attrs = interactive
+      ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Открыть ${escapeHtml(module.id)}"`
+      : "";
+    const points = frontPolygon(w, h);
+    // A clear front hit region allows opening an otherwise unfilled cabinet.
+    const hit = interactive ? `<polygon points="${points}" fill="transparent" stroke="none"/>` : "";
+    const highlight = active ? `<polygon points="${points}" fill="none" stroke="#16806f" stroke-width="2" vector-effect="non-scaling-stroke"/>` : "";
+    lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`);
+  }
+
+  const trim=combinaTrimGeometry(group);
+  if(trim){
+    const t=Math.max(0,Number(project.materialThickness_mm)||17);
+    const paint=modulePaint(project.moduleAppearance);
+    const point=(x,y,z=0)=>[round1(x+DEPTH_SHIFT*z),round1(FRONT_SLOPE*x+y-height-DEPTH_SLOPE*z)];
+    const pts=coords=>coords.map(a=>point(...a).join(",")).join(" ");
+    lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
+    for(const plank of trim.entries){
+      const {x,y,w,h}=plank,X=x+w,Y=y+h;
+      for(const a of [[x,y,0],[X,y,0],[X,Y,0],[x,Y,0],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]]){
+        const [u,v]=point(...a);
+        xMin=Math.min(xMin,u); xMax=Math.max(xMax,u);
+        yMin=Math.min(yMin,v); yMax=Math.max(yMax,v);
+      }
+      lines.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,0],[X,y,0],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,0],[X,Y,0],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 0 ${-height})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+    }
+    lines.push("</g>");
+  }
+
+  const margin = Math.max(12, Math.max(width, height, depth) * .014);
+  const bounds = [xMin - margin, yMin - margin, xMax - xMin + 2 * margin, yMax - yMin + 2 * margin].map(round1);
+  return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} · 3D · ${width} × ${height} мм${trim?` · с планками ${trim.width} × ${trim.height} мм`:""}">${lines.join("")}</svg>`;
+}

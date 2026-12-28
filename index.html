@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cabinet Master 2</title>
+    <link rel="stylesheet" href="./assets/css/main.css" />
+  </head>
+  <body>
+    <section id="file-launch-warning" class="file-launch-warning" role="alert" hidden>
+      <h1>Cabinet Master нужно запустить через локальный сервер</h1>
+      <p>Браузер открыл <code>index.html</code> как локальный файл и заблокировал ES-модули, поэтому кнопки не могут работать.</p>
+      <p>Закройте эту вкладку и дважды нажмите <strong>start-cabinet-master.command</strong> в папке приложения.</p>
+      <p>Альтернатива в терминале: <code>python3 -m http.server 8080</code>, затем откройте <code>http://127.0.0.1:8080</code>.</p>
+    </section>
+    <script id="file-launch-guard">
+      (() => {
+        if (window.location.protocol !== "file:") return;
+        const showFileLaunchWarning = () => {
+          const warning = document.getElementById("file-launch-warning");
+          const application = document.getElementById("main-app");
+          if (warning) warning.hidden = false;
+          if (application) application.hidden = true;
+          document.title = "Cabinet Master — требуется запуск";
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", showFileLaunchWarning, { once: true });
+        } else {
+          showFileLaunchWarning();
+        }
+      })();
+    </script>
+    <nav class="v2-nav" aria-label="Разделы проекта">
+      <button type="button" data-workspace="main">Модули</button>
+      <button type="button" data-workspace="visual" aria-label="Визуальный редактор">Схема</button>
+      <button type="button" data-workspace="drawers">Ящики</button>
+      <button type="button" data-workspace="shelves">Присадка</button>
+      <button type="button" data-workspace="cut">Распил</button>
+      <button type="button" data-workspace="backs">Задники</button>
+      <button type="button" data-workspace="nesting">ЧПУ</button>
+    </nav>
+    <div id="main-app" class="app-shell">
+      <header class="hero">
+        <div class="hero-logo" aria-label="CabinetBuild Master">
+          <div class="hero-logo-top">
+            <span class="hero-logo-cabinet">CABINET</span><span class="hero-logo-build">BUILD</span>
+          </div>
+          <div class="hero-logo-line" aria-hidden="true"></div>
+          <div class="hero-logo-bottom">MASTER</div>
+        </div>
+        <div class="hero-actions">
+          <button id="visual-workspace-toggle" class="button button-light" type="button">Визуальный редактор</button>
+          <button id="add-module-top" class="button button-primary" type="button">Добавить модуль</button>
+          <button id="add-batch-top" class="button button-light" type="button">Пакетный ввод</button>
+          <button id="v2-demo" class="button button-light" type="button" hidden>Открыть пример</button>
+          <button id="drawer-workspace-toggle" type="button" hidden>Ящики</button>
+          <button id="shelf-workspace-toggle" type="button" hidden>Присадка</button>
+        </div>
+        <details id="project-menu">
+          <summary>Проект</summary>
+          <div class="project-menu-list">
+            <button id="cloud-save-project" type="button" data-cloud-only hidden>Сохранить проект</button>
+            <button id="cloud-open-projects" type="button" data-cloud-only hidden>Открыть проект</button>
+            <button id="export-pdf" type="button">PDF проекта</button>
+            <button id="label-pdf" type="button">Этикетки модулей</button>
+            <button id="save-project-file" type="button">Экспорт в файл</button>
+            <button id="open-project-file" type="button">Импорт из файла</button>
+            <button id="reset-project" type="button">Сбросить проект</button>
+          </div>
+        </details>
+        <input id="project-file-input" type="file" accept=".json,.cabphp.json,application/json" hidden />
+      </header>
+
+      <main class="layout">
+        <section class="panel project-panel">
+          <details class="project-details">
+            <summary class="project-summary">
+              <div>
+                <h2>Параметры проекта</h2>
+                <p>Материал, вид модулей и параметры распила.</p>
+              </div>
+            </summary>
+
+            <div class="project-details-body">
+              <div class="form-grid form-grid-3">
+                <label class="field">
+                  <span>Название проекта</span>
+                  <input id="project-name" type="text" />
+                </label>
+                <label class="field">
+                  <span>Компания</span>
+                  <input id="company-name" type="text" />
+                </label>
+                <label class="field">
+                  <span>Описание компании</span>
+                  <input id="company-description" type="text" />
+                </label>
+                <label class="field">
+                  <span>Толщина материала, мм</span>
+                  <input id="material-thickness" data-dimension-input type="number" min="0" step="0.1" />
+                </label>
+                <label class="field">
+                  <span>Толщина задника, мм</span>
+                  <input id="back-panel-thickness" data-dimension-input type="number" min="0" step="0.1" />
+                </label>
+                <label class="field">
+                  <span>Уменьшение задней стенки, мм</span>
+                  <input id="back-panel-inset" data-dimension-input type="number" min="0" step="0.1" />
+                </label>
+                <label class="field">
+                  <span>Направляющие ящиков</span>
+                  <select id="drawer-slide-system"><option value="dtc">DTC</option><option value="grass">Grass</option><option value="blum_tandem">Blum Tandem</option></select>
+                </label>
+              </div>
+
+              <div class="toolbar">
+                <label class="checkbox">
+                  <input id="back-panel-enabled" type="checkbox" />
+                  <span>Учитывать заднюю стенку по умолчанию</span>
+                </label>
+              </div>
+
+              <section class="module-appearance" aria-label="Вид модулей">
+                <div>
+                  <h3>Вид модулей</h3>
+                  <div class="appearance-fields">
+                    <label class="field"><span>Стиль отображения</span>
+                      <select id="module-style"><option value="drawing">Чертёж</option><option value="matte">Матовый объём</option></select>
+                    </label>
+                    <label class="field"><span>Цветовая палитра</span>
+                      <select id="module-palette"></select>
+                    </label>
+                  </div>
+                </div>
+                <div id="appearance-preview" aria-hidden="true"></div>
+              </section>
+
+              <div class="panel-header panel-header-secondary">
+                <h3>Параметры распила</h3>
+                <p>Полосы считаются по рабочей глубине модуля.</p>
+              </div>
+
+              <div class="form-grid form-grid-3">
+                <label class="field">
+                  <span>Длина полосы, мм</span>
+                  <input id="strip-length" data-dimension-input type="number" min="1" step="0.1" />
+                </label>
+                <label class="field">
+                  <span>Торцовка с края, мм</span>
+                  <input id="strip-trim-edge" data-dimension-input type="number" min="0" step="0.1" />
+                </label>
+                <label class="field">
+                  <span>Пропил, мм</span>
+                  <input id="strip-kerf" data-dimension-input type="number" min="0" step="0.1" />
+                </label>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel modules-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Модули</h2>
+              <p>Каждый модуль редактируется отдельно, превью обновляется сразу.</p>
+            </div>
+            <div class="batch-actions">
+              <button id="add-module" class="button button-primary" type="button">Добавить модуль</button>
+              <button id="add-batch" class="button button-light" type="button">Пакетный ввод</button>
+            </div>
+          </div>
+          <div class="module-tools">
+            <div id="bulk-toolbar" class="bulk-toolbar">
+              <strong id="bulk-selected-count">Выбрано: 0</strong>
+              <select id="bulk-field" aria-label="Параметр для массового изменения">
+                <option value="width_mm">Ширина</option>
+                <option value="height_mm">Высота</option>
+                <option value="depth_mm">Глубина</option>
+                <option value="qty">Количество</option>
+                <option value="shelves_count">Полки</option>
+                <option value="partitions_count">Перегородки</option>
+              </select>
+              <input id="bulk-value" type="number" min="0" step="0.1" placeholder="Значение" aria-label="Новое значение" />
+              <button id="bulk-apply" class="button button-light" type="button" disabled>Применить</button>
+              <button id="bulk-delete" class="button button-light button-delete" type="button" disabled>Удалить выбранные</button>
+              <button id="bulk-clear" class="button button-light" type="button" disabled>Снять выбор</button>
+            </div>
+            <div class="template-toolbar">
+              <select id="module-template-select" aria-label="Шаблон модуля"></select>
+              <button id="add-from-template" class="button button-light" type="button">Добавить из шаблона</button>
+              <button id="delete-template" class="button button-light" type="button">Удалить шаблон</button>
+            </div>
+          </div>
+          <div id="combina-overviews" class="combina-overviews"></div>
+          <div id="modules-list" class="modules-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Сводка проекта</h2>
+            <p>Модули, габариты и количество.</p>
+          </div>
+          <div id="summary-grid" class="project-summary-list"></div>
+        </section>
+
+        <section class="panel compact-panel">
+          <details id="warnings-panel">
+            <summary>Предупреждения</summary>
+            <div id="warnings-list" class="warnings-list"></div>
+          </details>
+        </section>
+
+        <section class="panel compact-panel">
+          <details id="details-panel">
+            <summary>Деталировка корпуса</summary>
+            <div id="detail-group-filters" class="detail-group-filters" aria-label="Группы деталей">
+              <label class="checkbox"><input data-detail-group-filter="horizontal" type="checkbox" /><span>Горизонтальные</span></label>
+              <label class="checkbox"><input data-detail-group-filter="vertical" type="checkbox" /><span>Вертикальные</span></label>
+              <label class="checkbox"><input data-detail-group-filter="custom" type="checkbox" /><span>Пользовательские</span></label>
+              <label class="checkbox"><input data-detail-group-filter="drawer" type="checkbox" /><span>Ящики</span></label>
+            </div>
+            <form id="custom-detail-form" class="custom-detail-form">
+              <label class="field">
+                <span>Название детали</span>
+                <input id="custom-detail-name" type="text" placeholder="Одиночная деталь" />
+              </label>
+              <label class="field">
+                <span>Группа</span>
+                <select id="custom-detail-group">
+                  <option value="horizontal" selected>Горизонталь</option>
+                  <option value="vertical">Вертикаль</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Ширина, мм</span>
+                <input id="custom-detail-width" data-dimension-input type="number" min="0" step="0.1" />
+              </label>
+              <label class="field">
+                <span>Высота, мм</span>
+                <input id="custom-detail-height" data-dimension-input type="number" min="0" step="0.1" />
+              </label>
+              <label class="field">
+                <span>Кол-во</span>
+                <div class="stepper">
+                  <button class="stepper-button" data-input-step="-1" type="button" aria-label="Уменьшить количество">−</button>
+                  <input id="custom-detail-qty" type="number" min="1" step="1" value="1" />
+                  <button class="stepper-button" data-input-step="1" type="button" aria-label="Увеличить количество">+</button>
+                </div>
+              </label>
+              <div class="custom-detail-actions">
+                <button class="button button-primary" type="submit">Добавить деталь</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table class="details-table">
+                <thead>
+                  <tr>
+                    <th>Расчет</th>
+                    <th>Модуль</th>
+                    <th>Деталь</th>
+                    <th>Размер, мм</th>
+                    <th>Кол-во</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="details-body"></tbody>
+              </table>
+            </div>
+            <div id="back-panels-section" class="back-panels-section"></div>
+          </details>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Полосы материала</h2>
+            <p>Нижняя сводка по количеству полос нужной ширины.</p>
+          </div>
+          <div id="strip-summary" class="strip-summary"></div>
+          <div id="strip-comparison" class="strip-comparison"></div>
+        </section>
+
+        <section class="panel compact-panel">
+          <details id="strip-maps-panel" open>
+            <summary>Карты полос</summary>
+            <div id="strip-filters" class="strip-filters" data-strip-filter-container aria-label="Фильтр деталей карт полос">
+              <strong>Детали на полосах</strong>
+              <label class="checkbox strip-filter-all"><input data-strip-filter-all type="checkbox" /><span>Все</span></label>
+              <label class="checkbox"><input data-strip-filter="vertical" type="checkbox" /><span>Вертикали</span></label>
+              <label class="checkbox"><input data-strip-filter="horizontal" type="checkbox" /><span>Горизонтали</span></label>
+              <label class="checkbox"><input data-strip-filter="custom" type="checkbox" /><span>Свои</span></label>
+              <label class="checkbox"><input data-strip-filter="shelves" type="checkbox" /><span>Полки</span></label>
+              <label class="checkbox"><input data-strip-filter="partitions" type="checkbox" /><span>Перегородки</span></label>
+              <label class="checkbox"><input data-strip-filter="drawerBottoms" type="checkbox" /><span>Дно ящиков</span></label>
+              <label class="checkbox"><input data-strip-filter="drawerRears" type="checkbox" /><span>Спинки ящиков</span></label>
+            </div>
+            <div class="strip-map-toolbar">
+              <label class="field strip-layout-field">
+                <span>Укладка деталей</span>
+                <select id="strip-layout-mode">
+                  <option value="grouped">Группировать одинаковые</option>
+                  <option value="strict">Максимально группировать</option>
+                  <option value="efficient">Экономный</option>
+                </select>
+              </label>
+              <button id="strip-checklist-toggle" class="button button-primary" type="button">Распил</button>
+              <button id="strip-mixer-toggle" class="button button-light" type="button">Миксер</button>
+              <button id="strip-mixer-reset" class="button button-light" type="button" hidden>Сбросить миксер</button>
+              <button id="back-cut-toggle" class="button button-light" type="button">Задники</button>
+              <button id="nesting-toggle" class="button button-light" type="button">Нестинг</button>
+            </div>
+            <div id="strip-maps" class="strip-maps"></div>
+          </details>
+        </section>
+
+      </main>
+
+      <button id="add-module-fab" class="fab" type="button" aria-label="Добавить модуль">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+        <span>Модуль</span>
+      </button>
+    </div>
+
+    <section id="visual-page" class="visual-page" hidden aria-label="Визуальный редактор"></section>
+    <div id="drawer-page" class="drawer-page" hidden>
+      <header class="drawer-page-head">
+        <button id="drawer-page-back" class="button button-light" type="button">Назад</button>
+        <div class="drawer-page-title">
+          <h1>Ящики</h1>
+          <p>Модули показаны без редактирования корпуса — здесь только настройка и расчёт ящиков.</p>
+        </div>
+        <label class="field drawer-page-system-field">
+          <span>Направляющие</span>
+          <select id="drawer-page-slide-system"><option value="dtc">DTC</option><option value="grass">Grass</option><option value="blum_tandem">Blum Tandem</option></select>
+        </label>
+      </header>
+      <div class="drawer-workspace-summary"><strong id="drawer-workspace-summary">0 ящиков</strong><span>Шкафы, мойки и индукции</span></div>
+      <div class="drawer-workspace">
+        <aside class="drawer-workspace-modules" aria-label="Модули проекта">
+          <div class="drawer-workspace-modules-head"><strong>Модули</strong><span>Выберите один</span></div>
+          <div id="drawer-module-list" class="drawer-module-list"></div>
+        </aside>
+        <main id="drawer-workspace-editor" class="drawer-workspace-editor"></main>
+      </div>
+    </div>
+
+    <div id="shelf-page" class="drawer-page shelf-page" hidden>
+      <header class="drawer-page-head shelf-page-head">
+        <button id="shelf-page-back" class="button button-light" type="button">Назад</button>
+        <div class="drawer-page-title">
+          <h1>Присадка</h1>
+          <p>Выберите модуль и настройте полки, отверстия и направляющие. Изменения сразу применяются во всём проекте.</p>
+        </div>
+      </header>
+      <div class="drawer-workspace-summary"><strong>Модули проекта</strong><span>Листайте список по горизонтали</span></div>
+      <div class="shelf-workspace">
+        <div id="shelf-module-list" class="shelf-module-list" aria-label="Модули проекта"></div>
+        <main id="shelf-workspace-editor" class="shelf-workspace-editor"></main>
+      </div>
+    </div>
+
+    <div id="cut-page" class="cut-page" hidden>
+      <header class="cut-page-head">
+        <button id="cut-page-back" class="button button-light" type="button">Карты полос</button>
+        <button id="cut-notes" class="button button-light" type="button">Примечания TXT</button>
+        <button id="cut-mixer" class="button button-light" type="button">Миксер</button>
+        <div>
+          <h1>Распил</h1>
+          <p>Отмечайте готовые полосы общим чекбоксом или отдельные размеры кликом по цифре.</p>
+        </div>
+        <details class="cut-strip-filter-disclosure">
+          <summary>Фильтр деталей</summary>
+          <div id="cut-strip-filters" class="strip-filters cut-strip-filters" data-strip-filter-container aria-label="Фильтр деталей распила">
+            <strong>Детали на полосах</strong>
+            <label class="checkbox strip-filter-all"><input data-strip-filter-all type="checkbox" /><span>Все</span></label>
+            <label class="checkbox"><input data-strip-filter="vertical" type="checkbox" /><span>Вертикали</span></label>
+            <label class="checkbox"><input data-strip-filter="horizontal" type="checkbox" /><span>Горизонтали</span></label>
+            <label class="checkbox"><input data-strip-filter="custom" type="checkbox" /><span>Свои</span></label>
+            <label class="checkbox"><input data-strip-filter="shelves" type="checkbox" /><span>Полки</span></label>
+            <label class="checkbox"><input data-strip-filter="partitions" type="checkbox" /><span>Перегородки</span></label>
+            <label class="checkbox"><input data-strip-filter="drawerBottoms" type="checkbox" /><span>Дно ящиков</span></label>
+            <label class="checkbox"><input data-strip-filter="drawerRears" type="checkbox" /><span>Спинки ящиков</span></label>
+          </div>
+        </details>
+        <label class="field strip-layout-field cut-layout-field">
+          <span>Укладка деталей</span>
+          <select id="cut-strip-layout-mode">
+            <option value="grouped">Группировать одинаковые</option>
+            <option value="strict">Максимально группировать</option>
+            <option value="efficient">Экономный</option>
+          </select>
+        </label>
+      </header>
+      <main id="cut-page-content" class="cut-page-content"></main>
+    </div>
+
+    <section id="back-cut-page" class="back-cut" aria-labelledby="back-cut-title" hidden>
+      <header class="bc-head">
+        <button id="back-cut-back" class="button button-light" type="button">Назад</button>
+        <h1 id="back-cut-title">Задники</h1>
+        <button id="back-cut-print" class="button button-primary" type="button">Печать</button>
+      </header>
+      <div id="back-cut-content"></div>
+    </section>
+
+    <div id="nesting-page" class="nesting-page" hidden>
+      <header class="nesting-page-head">
+        <button id="nesting-page-back" class="button button-light" type="button">Назад</button>
+        <div>
+          <h1>Нестинг</h1>
+          <p>Раскладка деталей по глубине на листы с траекториями инструмента.</p>
+        </div>
+        <div class="nesting-download-actions">
+          <button id="download-nesting-svg-no-lines" class="button button-light" type="button">SVG без линий разделения</button>
+          <button id="download-sheet-parts-svg" class="button button-light" type="button">Детали для CAM</button>
+          <button id="download-nesting-svg" class="button button-primary" type="button">Все карты одним SVG</button>
+        </div>
+      </header>
+      <div id="nesting-summary" class="nesting-summary"></div>
+      <details class="panel nesting-settings">
+        <summary><strong>Параметры нестинга</strong></summary>
+        <div class="form-grid nesting-settings-grid">
+          <label class="field">
+            <span>Раскладка</span>
+            <select id="nesting-layout-mode">
+              <option value="columns">Колонками, общий рез</option>
+              <option value="free">Свободная, только зазор</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Ширина листа, мм</span>
+            <input id="nesting-sheet-width" data-dimension-input type="number" min="1" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Длина листа, мм</span>
+            <input id="nesting-sheet-length" data-dimension-input type="number" min="1" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Диаметр инструмента, мм</span>
+            <input id="nesting-tool-diameter" data-dimension-input type="number" min="0.1" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Зазор между деталями/группами, мм</span>
+            <input id="nesting-group-spacing" data-dimension-input type="number" min="0" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Отступ сверху, мм</span>
+            <input id="nesting-margin-top" data-dimension-input type="number" min="30" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Отступ справа, мм</span>
+            <input id="nesting-margin-right" data-dimension-input type="number" min="30" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Отступ снизу, мм</span>
+            <input id="nesting-margin-bottom" data-dimension-input type="number" min="30" step="0.1" />
+          </label>
+          <label class="field">
+            <span>Отступ слева, мм</span>
+            <input id="nesting-margin-left" data-dimension-input type="number" min="30" step="0.1" />
+          </label>
+          <label class="checkbox nesting-mixed-toggle">
+            <input id="nesting-allow-mixed-depths" type="checkbox" />
+            <span>Разные глубины на одном листе</span>
+          </label>
+          <label class="checkbox nesting-mixed-toggle">
+            <input id="nesting-rotate-small-parts" type="checkbox" />
+            <span>Поворачивать детали на 90°</span>
+          </label>
+          <label class="field">
+            <span>Составные группы</span>
+            <select id="nesting-grouping-mode">
+              <option value="off">Выключены</option>
+              <option value="pairs">Только пары</option>
+              <option value="auto">Авто, до заданного числа</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Максимум деталей в группе</span>
+            <input id="nesting-max-group-members" type="number" min="2" max="12" step="1" />
+          </label>
+        </div>
+        <fieldset class="nesting-export-layers">
+          <legend>Слои экспортного SVG</legend>
+          <label class="checkbox"><input id="nesting-layer-external" type="checkbox" /><span>Внешний рабочий контур</span></label>
+          <label class="checkbox"><input id="nesting-layer-separation" type="checkbox" /><span>Внутренние линии разделения / реза</span></label>
+          <label class="checkbox"><input id="nesting-layer-individual" type="checkbox" /><span>Индивидуальные контуры деталей (legacy)</span></label>
+          <label class="checkbox"><input id="nesting-layer-drilling" type="checkbox" /><span>Сверление</span></label>
+          <label class="checkbox"><input id="nesting-layer-labels" type="checkbox" /><span>Подписи</span></label>
+          <label class="checkbox"><input id="nesting-layer-sheet" type="checkbox" /><span>Граница листа</span></label>
+        </fieldset>
+      </details>
+      <div id="nesting-filters" class="nesting-filters" aria-label="Фильтр деталей нестинга">
+        <strong>Детали на листах</strong>
+        <label class="checkbox nesting-filter-all"><input id="nesting-filter-all" type="checkbox" /><span>Все</span></label>
+        <label class="checkbox"><input data-nesting-filter="vertical" type="checkbox" /><span>Вертикали</span></label>
+        <label class="checkbox"><input data-nesting-filter="horizontal" type="checkbox" /><span>Горизонтали</span></label>
+        <label class="checkbox"><input data-nesting-filter="custom" type="checkbox" /><span>Свои</span></label>
+        <label class="checkbox"><input data-nesting-filter="shelves" type="checkbox" /><span>Полки</span></label>
+        <label class="checkbox"><input data-nesting-filter="partitions" type="checkbox" /><span>Перегородки</span></label>
+        <label class="checkbox"><input data-nesting-filter="drawerBottoms" type="checkbox" /><span>Дно ящиков</span></label>
+        <label class="checkbox"><input data-nesting-filter="drawerRears" type="checkbox" /><span>Спинки ящиков</span></label>
+      </div>
+      <main id="nesting-layouts" class="nesting-layouts"></main>
+    </div>
+
+    <div id="strip-mixer-page" class="strip-mixer-page" hidden>
+      <header class="strip-mixer-head">
+        <button id="strip-mixer-back" class="button button-light" type="button">Назад</button>
+        <div>
+          <h1>Миксер полос</h1>
+          <p>Переставляйте детали между совместимыми полосами и сохраняйте свою компоновку.</p>
+        </div>
+        <div class="strip-mixer-actions">
+          <button id="strip-mixer-undo" class="button button-light" type="button" aria-label="Отменить действие">↶</button>
+          <button id="strip-mixer-redo" class="button button-light" type="button" aria-label="Повторить действие">↷</button>
+          <button id="strip-mixer-save" class="button button-primary" type="button">Сохранить</button>
+        </div>
+      </header>
+      <div id="strip-mixer-status" class="strip-mixer-status" role="status"></div>
+      <div id="strip-mixer-tabs" class="strip-mixer-tabs" role="tablist" aria-label="Секции полос"></div>
+      <main id="strip-mixer-content" class="strip-mixer-content"></main>
+      <aside id="strip-mixer-buffer" class="strip-mixer-buffer" aria-label="Буфер деталей"></aside>
+      <div id="strip-mixer-actionbar" class="strip-mixer-actionbar" hidden></div>
+    </div>
+
+    <dialog id="batch-dialog" aria-labelledby="batch-title">
+      <form id="batch-form" novalidate>
+        <div class="modal-head">
+          <h2 id="batch-title">Пакетный ввод</h2>
+          <button type="button" class="icon-button" data-batch-cancel aria-label="Закрыть">×</button>
+        </div>
+        <div class="batch-body">
+          <div class="batch-defaults">
+            <label class="field"><span>Высота, мм</span><input name="height" type="number" step="0.1" inputmode="decimal" data-dimension-input /></label>
+            <label class="field"><span>Глубина, мм</span><input name="depth" type="number" step="0.1" inputmode="decimal" data-dimension-input /></label>
+            <label class="field"><span>Полки</span><input name="shelves" type="number" step="1" min="0" inputmode="numeric" /></label>
+          </div>
+          <label class="field">
+            <span>Ширина в мм · один модуль на строку</span>
+            <textarea name="rows" rows="5" autofocus spellcheck="false" aria-describedby="batch-hint" placeholder="600&#10;450&#10;800 Мойка&#10;600 × 720 × 580"></textarea>
+          </label>
+          <details id="batch-hint">
+            <summary>Как вставить таблицу из Excel</summary>
+            <p>Порядок столбцов — ширина, высота, глубина, полки, количество, тип. Достаточно одной ширины. Пропущенные значения высоты, глубины и полок берутся из полей выше.</p>
+            <p>Тип можно выбрать в списке ниже. Для ввода вручную разделяйте значения пробелом или точкой с запятой.</p>
+            <p>Пример строки для двух шкафов с одной полкой</p>
+            <code>600 × 720 × 580 × 1 × 2</code>
+          </details>
+          <div id="batch-summary" role="status"></div>
+          <div id="batch-preview"></div>
+        </div>
+        <div class="batch-actions">
+          <button type="button" class="button button-light" data-batch-cancel>Отмена</button>
+          <button id="batch-submit" class="button button-primary" type="submit" disabled>Добавить</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="module-modal" class="modal-backdrop" hidden>
+      <div class="modal-panel module-modal-panel" role="dialog" aria-modal="true" aria-labelledby="module-modal-title">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">Новый модуль</div>
+            <h2 id="module-modal-title">Параметры модуля</h2>
+          </div>
+          <div class="modal-head-actions">
+            <button
+              id="module-modal-close"
+              class="icon-button"
+              type="button"
+              aria-label="Закрыть"
+              title="Закрыть"
+            >×</button>
+          </div>
+        </div>
+        <form id="module-modal-form" class="modal-form">
+          <label class="field"><span>Тип модуля</span>
+            <select id="modal-type">
+              <option value="cabinet">Шкаф</option>
+              <option value="combina">Комбина · составная конструкция</option>
+              <option value="sink">Мойка</option>
+              <option value="induction">Индукция</option>
+              <option value="cheburashka">Чебурашка</option>
+            </select>
+          </label>
+          <div class="form-grid form-grid-2">
+            <label class="field">
+              <span>Ширина, мм</span>
+              <input id="modal-width" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field">
+              <span>Высота, мм</span>
+              <input id="modal-height" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field">
+              <span>Глубина, мм</span>
+              <input id="modal-depth" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field" data-modal-shelves-field>
+              <span>Полки</span>
+              <div class="stepper">
+                <button class="stepper-button" data-input-step="-1" type="button" aria-label="Уменьшить количество полок">−</button>
+                <input id="modal-shelves" type="number" min="0" step="1" />
+                <button class="stepper-button" data-input-step="1" type="button" aria-label="Увеличить количество полок">+</button>
+              </div>
+            </label>
+          </div>
+
+          <details id="module-modal-advanced" class="modal-advanced">
+            <summary>Дополнительно</summary>
+            <div class="form-grid form-grid-2">
+              <label class="field">
+                <span>Код</span>
+                <input id="modal-id" type="text" />
+              </label>
+              <label class="field" data-modal-interior-field>
+                <span>Перегородки</span>
+                <div class="stepper">
+                  <button class="stepper-button" data-input-step="-1" type="button" aria-label="Уменьшить количество перегородок">−</button>
+                  <input id="modal-partitions" type="number" min="0" step="1" />
+                  <button class="stepper-button" data-input-step="1" type="button" aria-label="Увеличить количество перегородок">+</button>
+                </div>
+              </label>
+              <label class="field">
+                <span>Количество</span>
+                <div class="stepper">
+                  <button class="stepper-button" data-input-step="-1" type="button" aria-label="Уменьшить количество">−</button>
+                  <input id="modal-qty" type="number" min="1" step="1" />
+                  <button class="stepper-button" data-input-step="1" type="button" aria-label="Увеличить количество">+</button>
+                </div>
+              </label>
+              <label class="field" data-modal-cheburashka-field hidden>
+                <span>Направление</span>
+                <select id="modal-cheburashka-direction">
+                  <option value="right">Правая</option>
+                  <option value="left">Левая</option>
+                </select>
+              </label>
+              <label class="field" data-modal-cheburashka-field hidden>
+                <span>Размер ушек, мм</span>
+                <input id="modal-cheburashka-ear" data-dimension-input type="number" min="0" step="0.1" />
+              </label>
+            </div>
+          </details>
+        </form>
+        <div class="modal-form-actions">
+          <button id="module-modal-cancel" class="button button-light" type="button">Отмена</button>
+          <button class="button button-primary" type="submit" form="module-modal-form">Добавить модуль</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="label-modal" class="modal-backdrop" hidden>
+      <div class="modal-panel label-modal-panel" role="dialog" aria-modal="true" aria-labelledby="label-modal-title">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">Label</div>
+            <h2 id="label-modal-title">Этикетки модулей</h2>
+          </div>
+          <button id="label-modal-close" class="button button-light" type="button">Закрыть</button>
+        </div>
+        <form id="label-modal-form" class="form-grid form-grid-2">
+          <label class="field">
+            <span>Компания</span>
+            <input id="label-company-name" type="text" />
+          </label>
+          <label class="field">
+            <span>Описание компании</span>
+            <input id="label-company-description" type="text" />
+          </label>
+          <label class="field">
+            <span>Проект</span>
+            <input id="label-project-name" type="text" />
+          </label>
+          <label class="field">
+            <span>Формат</span>
+            <select id="label-format">
+              <option value="100x100">100 × 100 мм</option>
+              <option value="50x30">50 × 30 мм</option>
+            </select>
+          </label>
+          <div class="modal-actions">
+            <button class="button button-primary" type="submit">Скачать</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="pdf-modal" class="modal-backdrop" hidden>
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">Экспорт</div>
+            <h2 id="pdf-modal-title">Состав PDF</h2>
+          </div>
+          <button id="pdf-modal-close" class="icon-button" type="button" aria-label="Закрыть" title="Закрыть">×</button>
+        </div>
+        <form id="pdf-modal-form" class="pdf-options">
+          <label class="checkbox"><input name="summary" type="checkbox" checked /><span>Сводка проекта</span></label>
+          <label class="checkbox"><input name="details" type="checkbox" checked /><span>Деталировка</span></label>
+          <label class="checkbox"><input name="modules" type="checkbox" checked /><span>Модули и присадка</span></label>
+          <label class="checkbox"><input name="drilling" type="checkbox" checked /><span>Присадочный лист (размеры на чертеже)</span></label>
+          <label class="checkbox"><input name="strips" type="checkbox" checked /><span>Карты распила</span></label>
+          <label class="checkbox"><input name="labels" type="checkbox" /><span>Этикетки отдельным файлом</span></label>
+          <div id="pdf-validation" class="export-validation" hidden></div>
+          <div class="modal-actions">
+            <button class="button button-primary" type="submit">Подготовить PDF</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <template id="module-card-template">
+      <article class="module-card">
+        <div class="module-preview-wrap">
+          <div class="module-preview-head">
+            <label class="module-select"><input class="module-select-input" type="checkbox" /><span class="module-title"></span></label>
+            <div class="module-card-actions">
+              <button class="button button-light module-copy" type="button">Копировать</button>
+              <button class="button button-light module-save-template" type="button">В шаблоны</button>
+              <button class="button button-danger module-remove" type="button">Удалить</button>
+            </div>
+          </div>
+          <button type="button" class="module-expand" aria-expanded="false"></button>
+          <button class="module-preview-box" type="button" aria-label="Увеличить схему модуля"></button>
+          <label class="checkbox module-bottom-toggle">
+            <input class="module-bottom-input" type="checkbox" />
+            <span>Нижний — на ножках 100 мм</span>
+          </label>
+        </div>
+
+        <div class="module-form">
+          <div class="form-grid form-grid-2">
+            <label class="field">
+              <span>Код</span>
+              <input data-field="id" type="text" />
+            </label>
+            <label class="field">
+              <span>Тип модуля</span>
+              <select data-field="type">
+                <option value="cabinet">Шкаф</option>
+                <option value="sink">Мойка</option>
+                <option value="induction">Индукция</option>
+                <option value="cheburashka">Чебурашка</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Ширина, мм</span>
+              <input data-field="width_mm" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field">
+              <span>Высота, мм</span>
+              <input data-field="height_mm" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field">
+              <span>Глубина, мм</span>
+              <input data-field="depth_mm" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+            <label class="field">
+              <span>Задняя стенка</span>
+              <select data-field="backPanelMode"><option value="inherit">По проекту</option><option value="on">Есть</option><option value="off">Без задника</option></select>
+            </label>
+            <label class="field">
+              <span>Дно корпуса</span>
+              <select data-field="bottomPanelMode"><option value="on">Есть</option><option value="off">Без дна</option></select><small data-bottom-hint hidden></small>
+            </label>
+            <label class="field" hidden>
+              <span>Задние планки · 100 мм</span>
+              <select data-field="rearRailCount"><option value="0">Без планок</option><option value="1">Одна нижняя</option><option value="2">Две: нижняя и верхняя</option></select>
+            </label>
+            <label class="field" data-shelves-field>
+              <span>Полки</span>
+              <div class="stepper">
+                <button class="stepper-button" data-step-field="shelves_count" data-step="-1" type="button">-</button>
+                <input data-field="shelves_count" type="number" min="0" step="1" />
+                <button class="stepper-button" data-step-field="shelves_count" data-step="1" type="button">+</button>
+              </div>
+            </label>
+            <label class="field" data-interior-field>
+              <span>Перегородки</span>
+              <div class="stepper">
+                <button class="stepper-button" data-step-field="partitions_count" data-step="-1" type="button">-</button>
+                <input data-field="partitions_count" type="number" min="0" step="1" />
+                <button class="stepper-button" data-step-field="partitions_count" data-step="1" type="button">+</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>Количество</span>
+              <div class="stepper">
+                <button class="stepper-button" data-step-field="qty" data-step="-1" type="button" aria-label="Уменьшить количество">−</button>
+                <input data-field="qty" type="number" min="1" step="1" />
+                <button class="stepper-button" data-step-field="qty" data-step="1" type="button" aria-label="Увеличить количество">+</button>
+              </div>
+            </label>
+            <label class="field" data-cheburashka-field hidden>
+              <span>Направление</span>
+              <select data-field="cheburashkaDirection">
+                <option value="right">Правая</option>
+                <option value="left">Левая</option>
+              </select>
+            </label>
+            <label class="field" data-cheburashka-field hidden>
+              <span>Размер ушек, мм</span>
+              <input data-field="cheburashkaEar_mm" data-dimension-input type="number" min="0" step="0.1" />
+            </label>
+          </div>
+          <div class="shelf-editor-host"></div>
+          <div class="guide-editor-host"></div>
+          <div class="drawer-editor-host"></div>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

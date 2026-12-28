@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateShelfDrilling, setHangerOpenings, removeShelfKeepingPositions } from '../src/domain/drilling.js';
+import { visualShelfOpenings, insertVisualShelf } from '../src/domain/visual-shelves.js';
+import { calculateExtendedDetails } from '../src/domain/extended-details.js';
+import { createDefaultProject } from '../src/domain/project.js';
+import { buildShelfSideSvg } from '../src/exports/shelf-side-svg.js';
+import { renderModuleIsometric,moduleGeometry } from '../src/renderers/module-isometric.js';
+import { renderProjectDrillingPages } from '../src/exports/project-drilling-pages.js';
+import { renderCombinaSvg } from '../src/renderers/combina-svg.js';
+import { standaloneVisualGroup } from '../src/ui/features/visual-workspace.js';
+import { renderShelfEditorHtml } from '../src/ui/features/module-editors.js';
+import { createProjectDocument, readProjectDocument } from '../src/data/project-document.js';
+const project=createDefaultProject(); project.materialThickness_mm=16.5;project.backPanelEnabled=true;project.backDepthAllowance_mm=5;
+const module={id:'m1',type:'cabinet',width_mm:600,height_mm:1800,depth_mm:580,qty:1,shelves_count:0,partitions_count:0,drawers:[]};
+const rods=(m,p=project)=>calculateShelfDrilling(m,p).points.filter(x=>x.kind==='hanger');
+test('empty cabinet rod is drilled once on each side at the centre of actual depth and 100 from the underside of roof',()=>{
+ const m=structuredClone(module);setHangerOpenings(m,[0]);const p={...project,modules:[m]};
+ assert.deepEqual(rods(m,p),[{kind:'hanger',openingIndex:0,x:287.5,y:116.5,invalid:false}]);
+ const side=calculateExtendedDetails(p).nestingPieces.filter(x=>/боковина/.test(x.partName));assert.equal(side.length,2);
+ for(const s of side)assert.deepEqual(s.drillPoints,[{kind:'hanger',x:287.5,y:116.5}]);
+ assert.match(buildShelfSideSvg(m,p),/cx="287.5" cy="116.5" r="2.5"/);
+ assert.match(renderModuleIsometric(m,p,{}),/data-part="hanger-rod"/);
+ assert.match(renderCombinaSvg(standaloneVisualGroup(m),{geometry:m=>moduleGeometry(m,p,{}),thickness:16.5}),/data-part="hanger-rod"/);
+ assert.match(renderProjectDrillingPages(p,{geometry:m=>moduleGeometry(m,p,{})}),/data-drill-kind="hanger" data-drill-from="top" data-drill-mm="116.5"/);
+ assert.deepEqual(rods(readProjectDocument(createProjectDocument(p)).data.modules[0],p),rods(m,p));
+ m.backPanelEnabled=false;assert.equal(rods(m,p)[0].x,290);
+ setHangerOpenings(m,[]);assert.deepEqual(rods(m,p),[]);
+});
+test('each shelf opening has its own rod; split and merge retain unaffected openings',()=>{
+ const m={...module,shelves_count:2};setHangerOpenings(m,[1,2]);let openings=visualShelfOpenings(m,project);
+ assert.deepEqual(rods(m).map(r=>r.y),[openings[1].start+100,openings[2].start+100]);
+ const original=rods(m).map(r=>r.y);
+ assert.ok(insertVisualShelf(m,project,0));assert.deepEqual(m.hangerOpenings,[2,3]);assert.deepEqual(rods(m).map(r=>r.y),original);
+ assert.ok(removeShelfKeepingPositions(m,16.5,0));assert.deepEqual(m.hangerOpenings,[1,2]);assert.deepEqual(rods(m).map(r=>r.y),original);
+ const short={...module,height_mm:100,hangerOpenings:[0]};assert.equal(rods(short).length,0);assert.match(calculateShelfDrilling(short,project).hangerError,/недостаточно/);
+});
+test('classic shelf editor has a checkbox even without shelves',()=>{
+ const html=renderShelfEditorHtml({moduleId:'m1',gaps:[],shelves:[],hangers:[{index:0,clearance:1767,checked:true,fits:true}]},true);
+ assert.match(html,/data-shelf-hanger="0" checked/);assert.match(html,/Штанга · проём 1/);
+});

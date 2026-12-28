@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1788244341514,
+      "tag": "0000_orange_aqueduct",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1788277507546,
+      "tag": "0001_light_domino",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1788293821533,
+      "tag": "0002_admin_panel",
+      "breakpoints": true
+    }
+  ]
+}

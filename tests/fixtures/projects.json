@@ -1,0 +1,45 @@
+{
+  "empty": {
+    "projectName": "Пустой проект",
+    "modules": []
+  },
+  "cabinetDtc": {
+    "projectName": "Шкаф DTC",
+    "materialThickness_mm": 16.5,
+    "backPanelThickness_mm": 5,
+    "backPanelInset_mm": 2,
+    "backPanelEnabled": true,
+    "drawerSlideSystem": "dtc",
+    "modules": [
+      {
+        "id": "m1",
+        "type": "cabinet",
+        "width_mm": 600,
+        "height_mm": 780,
+        "depth_mm": 580,
+        "qty": 1,
+        "shelves_count": 2,
+        "partitions_count": 1,
+        "drawers": [{ "id": "d1", "depth_mm": 550, "type": "high", "qty": 1 }]
+      }
+    ]
+  },
+  "sink": {
+    "projectName": "Мойка",
+    "modules": [{ "id": "sink", "type": "sink", "width_mm": 800, "height_mm": 780, "depth_mm": 580, "qty": 1 }]
+  },
+  "induction": {
+    "projectName": "Индукция",
+    "modules": [{ "id": "ind", "type": "induction", "width_mm": 900, "height_mm": 780, "depth_mm": 580, "qty": 1 }]
+  },
+  "cheburashka": {
+    "projectName": "Чебурашка",
+    "modules": [{ "id": "ch", "type": "cheburashka", "width_mm": 600, "height_mm": 780, "depth_mm": 580, "qty": 1, "cheburashkaDirection": "left", "cheburashkaEar_mm": 50 }]
+  },
+  "cabinetGrass": {
+    "projectName": "Шкаф Grass",
+    "drawerSlideSystem": "grass",
+    "modules": [{ "id": "grass", "type": "cabinet", "width_mm": 800, "height_mm": 780, "depth_mm": 580, "qty": 2, "drawers": [{ "id": "g1", "depth_mm": 500, "type": "medium", "qty": 2 }] }],
+    "customDetails": [{ "id": "custom:1", "moduleId": "ручная", "partName": "Планка", "width_mm": 100, "height_mm": 20, "qty": 3 }]
+  }
+}

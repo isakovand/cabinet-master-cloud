@@ -1,0 +1,74 @@
+.back-cut[hidden] { display: none; }
+.back-cut { max-width: 1280px; margin: auto; padding: 20px 24px 80px; font-variant-numeric: tabular-nums; color: var(--text); }
+.bc-head, .bc-config, .bc-info, .bc-summary, .bc-parts, .bc-sheet h2, .bc-row > :first-child {
+  display: flex; align-items: center; gap: 12px;
+}
+.bc-head { margin-bottom: 18px; }
+.bc-head h1 { font-size: clamp(1.35rem, 4vw, 1.8rem); margin: 0 auto 0 0; font-weight: 650; }
+.bc-head .button { min-height: 44px; }
+.bc-head button:disabled { opacity: .55; cursor: default; }
+.bc-config { flex-wrap: wrap; align-items: end; }
+.bc-config .field { flex: 0 1 170px; min-width: 0; gap: 6px; }
+.bc-config .field input { width: 100%; min-width: 0; padding: 10px 12px; background: white; }
+.bc-info { flex-direction: column; align-items: flex-start; gap: 4px; margin: auto 0 auto 10px; }
+.bc-info span, .bc-guide p, .bc-rest, .bc-sheet small { color: #665e52; font-size: .9rem; line-height: 1.45; font-weight: 400; }
+.bc-filter { margin-top: 16px; border-top: 1px solid var(--panel-border); padding-top: 12px; }
+.back-cut summary { font-weight: 650; cursor: pointer; font-size: 1rem; padding: 4px 0; }
+.bc-filter summary span { font-weight: 400; }
+.bc-table { max-height: 40vh; overflow: auto; margin-top: 10px; }
+.bc-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(118px,1fr) 44px; gap: 8px; align-items: center; min-height: 44px; border-top: 1px solid var(--panel-border); cursor: pointer; }
+.bc-row:first-child { position: sticky; top: 0; background: var(--panel); font-weight: 650; }
+.bc-row > :first-child { overflow-wrap: anywhere; }
+.bc-row input { flex: none; width: 19px; height: 19px; margin: 0; accent-color: var(--accent); }
+.bc-summary { flex-wrap: wrap; gap: 8px 22px; margin: 20px 0 8px; }
+.bc-summary strong { color: var(--accent); font-size: 1.125rem; }
+.bc-sizes > div { padding: 5px 0; overflow-wrap: anywhere; }
+.bc-sizes i { display: inline-block; border-radius: 4px; width: 14px; height: 14px; margin-right: 8px; }
+.bc-sizes strong { margin-right: 12px; }
+.bc-sheet { margin-top: 14px; }
+.bc-sheet h2 { flex-wrap: wrap; gap: 6px 16px; margin: 0 0 14px; font-size: 1.3rem; font-weight: 650; }
+.bc-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(315px, 1fr); gap: 22px; align-items: start; }
+.bc-grid > * { min-width: 0; }
+.bc-diagram { width: 100%; max-height: 65vh; display: block; background: white; border: 1px solid #867e71; }
+.bc-diagram g { cursor: pointer; }
+.bc-diagram .bc-done rect { fill: #e2e1dd; }
+.bc-diagram .bc-done text { text-decoration: line-through; }
+.bc-parts { flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bc-parts button { font-size: .9rem; font-weight: 500; padding: 9px; border-radius: 8px; border: 1px solid var(--panel-border); border-left: 7px solid var(--bc-tone); background: white; color: var(--text); cursor: pointer; min-height: 44px; overflow-wrap: anywhere; }
+.bc-parts button[aria-pressed=true] { text-decoration: line-through; background: #eeedea; border-left-color: #b7b5b0; }
+.bc-rest { margin: 12px 0 0; }
+.bc-guide h3 { font-size: 1.125rem; margin: 0; font-weight: 650; }
+.bc-guide p { margin: 6px 0 10px; }
+.bc-guide ol { list-style: none; padding: 0; margin: 0; }
+.bc-guide li { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-top: 1px solid var(--panel-border); overflow-wrap: anywhere; break-inside: avoid; }
+.bc-guide li > span { min-width: 24px; text-align: center; background: var(--accent-soft); color: #235536; font-weight: 700; border-radius: 6px; }
+.bc-guide small { display: block; margin-top: 2px; }
+.bc-print-meta { display: none; }
+.bc-error { color: #942f20; background: var(--danger-soft); padding: 12px; border-radius: 10px; margin-top: 12px; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  .bc-grid { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .back-cut { padding: 14px 10px 88px; }
+  .back-cut .panel { padding: 13px; }
+  .bc-config .field { flex: 1 1 40%; }
+  .bc-info { width: 100%; margin: 0; }
+  .bc-head { gap: 8px; margin-bottom: 12px; }
+  .bc-head .button { padding: 8px 12px; }
+  .bc-row, .bc-guide li { font-size: .925rem; }
+  .bc-row > :first-child { gap: 6px; }
+  .bc-parts { gap: 6px; }
+  .bc-parts button { flex: 1 1 155px; font-size: .875rem; padding: 6px; }
+}
+@media print {
+  body.is-back-cut :is(.cloud-editor-bar, .v2-nav, .bc-tools, .bc-head, .bc-summary, .bc-sizes) { display: none !important; }
+  body.is-back-cut, .back-cut { background: white; padding: 0; margin: 0; }
+  .bc-sheet.panel { margin: 0; padding: 0; border: 0; box-shadow: none; break-before: page; }
+  .bc-sheet.panel:first-of-type { break-before: auto; }
+  .bc-print-meta { display: block; font-size: 10pt; margin-bottom: 3mm; overflow-wrap: anywhere; }
+  .bc-grid { display: block; }
+  .bc-diagram { max-height: 95mm; print-color-adjust: exact; }
+  .bc-parts { margin: 2mm 0; }
+  .bc-parts button { font-size: 9pt; padding: 1mm; min-height: 0; flex: none; }
+  .bc-guide { margin-top: 3mm; }
+  .bc-guide li, .bc-guide small, .bc-guide p, .bc-rest { font-size: 10pt; padding: 1mm 0; margin: 0; }
+  .bc-guide small { display: inline; margin-left: 3mm; }
+}

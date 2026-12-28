@@ -1,0 +1,27 @@
+{
+  "projectName": "Extended parity",
+  "materialThickness_mm": 16.5,
+  "backPanelThickness_mm": 5,
+  "backPanelInset_mm": 2,
+  "backPanelEnabled": true,
+  "drawerSlideSystem": "dtc",
+  "strip": { "length_mm": 2440, "trimEdge_mm": 10, "kerf_mm": 4, "layoutMode": "grouped" },
+  "nesting": { "sheetWidth_mm": 1220, "sheetLength_mm": 2440, "toolDiameter_mm": 5, "marginTop_mm": 30, "marginRight_mm": 30, "marginBottom_mm": 30, "marginLeft_mm": 30, "allowMixedDepths": true, "depthTolerance_mm": 15, "filters": { "vertical": true, "horizontal": true, "custom": true, "shelves": true, "partitions": true, "drawerBottoms": true, "drawerRears": true } },
+  "modules": [
+    {
+      "id": "m1", "type": "cabinet", "width_mm": 600, "height_mm": 780, "depth_mm": 580, "qty": 1,
+      "shelves_count": 2, "partitions_count": 1,
+      "shelfGaps_mm": [100, 200, 414], "shelfGapLocks": [true, false, false],
+      "shelfHoleEdgeFront_mm": 37, "shelfHoleEdgeBack_mm": 37, "shelfHoleModes": [1, 3],
+      "shelfGuidesEnabled": true, "shelfGuides": [{ "id": "guide-1", "edge": "top", "axisOffset_mm": 100 }],
+      "shelfGuideHoleOffsets_mm": [0, 32, 256],
+      "drawers": [{ "id": "d1", "depth_mm": 550, "type": "high", "qty": 1 }]
+    },
+    { "id": "sink", "type": "sink", "width_mm": 800, "height_mm": 780, "depth_mm": 580, "qty": 1 },
+    { "id": "ind", "type": "induction", "width_mm": 900, "height_mm": 780, "depth_mm": 580, "qty": 1 }
+  ],
+  "detailOverrides": { "auto:m1:Дно": { "width_mm": 500, "height_mm": 570, "qty": 2 } },
+  "excludedDetailIds": ["auto:m1:Крыша", "removed:stale"],
+  "detailGroupEnabled": { "horizontal": true, "vertical": true, "custom": true, "drawer": false },
+  "customDetails": [{ "id": "custom:rail", "source": "custom", "moduleId": "ручная", "partName": "Планка", "width_mm": 100, "height_mm": 300, "qty": 2, "material": "ЛДСП 16.5 мм", "partGroup": "vertical" }]
+}

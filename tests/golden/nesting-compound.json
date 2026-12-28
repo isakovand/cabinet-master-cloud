@@ -1,0 +1,8 @@
+{
+  "sheetCount": 1,
+  "placementIds": ["p1", "p2", "p3", "p4", "p5"],
+  "groupMembers": [4],
+  "groupBounds": [[30, 30, 100, 415]],
+  "memberY": [30, 135, 240, 345],
+  "separatorY": [132.5, 237.5, 342.5]
+}

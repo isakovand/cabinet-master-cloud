@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {batchFacades,presetFacades,planOpeningFacades,facadeFrameHeight,combineOpeningGuides,copyOpeningFacades} from '../src/domain/facades.js';
+import {visualShelfOpenings,insertVisualShelf} from '../src/domain/visual-shelves.js';
+import {calculateShelfDrilling,removeShelfKeepingPositions} from '../src/domain/drilling.js';
+import {moduleGeometry,renderModuleIsometric} from '../src/renderers/module-isometric.js';
+import {createProjectDocument,readProjectDocument} from '../src/data/project-document.js';
+const t=16.5;
+const module={id:'m7',type:'cabinet',width_mm:600,height_mm:1500,depth_mm:580,qty:1,shelves_count:2,partitions_count:0,drawers:[],shelfGuides:[{id:'above',edge:'top',axisOffset_mm:120},{id:'inside',edge:'top',axisOffset_mm:750},{id:'below',edge:'bottom',axisOffset_mm:110}]};
+const project={materialThickness_mm:t,drawerSlideSystem:'grass',backPanelEnabled:true,modules:[module]};
+test('equal fronts fill only selected opening with independent reveals and absolute guide coordinates',()=>{
+ const opening=visualShelfOpenings(module,project)[1];
+ const scheme=presetFacades(opening.clearance+2*t,[1,1],{inset:true,thickness:t});
+ const draft=batchFacades(scheme,facadeFrameHeight(module,scheme,t,opening),{count:2,gap:4,topGap:3,bottomGap:5,thickness:t});
+ const plan=planOpeningFacades(module,draft,opening,'grass',null,t);
+ assert.equal(plan.error,undefined);assert.equal(plan.fronts.length,2);assert.equal(plan.fronts[0].height,plan.fronts[1].height);
+ assert.equal(plan.fronts[0].top,Math.round((opening.start+draft.top)*10)/10);
+ assert.equal(Math.round((plan.fronts[1].top+plan.fronts[1].height+5)*10)/10,opening.end);
+ assert.equal(Math.round((plan.fronts[1].top-plan.fronts[0].top-plan.fronts[0].height)*10)/10,4);
+ assert.equal(plan.width,563);
+ assert.equal(plan.guides[0].axisOffset_mm,Math.round((module.height_mm-plan.fronts[0].top-plan.fronts[0].height+58)*10)/10);
+ const merged=combineOpeningGuides(module,opening,plan);
+ assert.deepEqual(merged.map(g=>g.id),['above','facade-opening-1-1','facade-opening-1-2','below']);
+ const actual=calculateShelfDrilling({...module,shelfGuidesEnabled:true,shelfGuides:merged},project);assert.ok(actual.points.some(p=>p.kind==='guide'&&p.y===Math.round((module.height_mm-plan.guides[0].axisOffset_mm)*10)/10));
+});
+test('two separate opening schemes coexist and follow surviving opening index',()=>{
+ const m=structuredClone(module),os=visualShelfOpenings(m,project);
+ const make=o=>presetFacades(o.clearance+2*t,[1,1],{inset:true,thickness:t});
+ m.openingFacadeSchemes={1:make(os[1]),2:make(os[2])};
+ const g=moduleGeometry(m,{...project,modules:[m]},null);assert.equal(g.facadePlan.fronts.length,4);assert.ok(g.facadePlan.fronts.every(f=>f.top>=os[1].start));
+ assert.equal((renderModuleIsometric(m,project,null).match(/data-facade-outline=/g)||[]).length,4);
+ const roundtrip=readProjectDocument(createProjectDocument({...project,modules:[m]})).data.modules[0];assert.deepEqual(copyOpeningFacades(roundtrip.openingFacadeSchemes,2),m.openingFacadeSchemes);
+ assert.equal(insertVisualShelf(m,project,1),false);assert.ok(insertVisualShelf(m,project,0));assert.deepEqual(Object.keys(m.openingFacadeSchemes),['2','3']);
+ assert.ok(removeShelfKeepingPositions(m,t,0));assert.deepEqual(Object.keys(m.openingFacadeSchemes),['1','2']);assert.equal(removeShelfKeepingPositions(m,t,0),false);
+});

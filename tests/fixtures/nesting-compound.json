@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "sheetWidth_mm": 500,
+    "sheetLength_mm": 1000,
+    "toolDiameter_mm": 5,
+    "marginTop_mm": 30,
+    "marginRight_mm": 30,
+    "marginBottom_mm": 30,
+    "marginLeft_mm": 30,
+    "allowMixedDepths": false,
+    "depthTolerance_mm": 0,
+    "groupingMode": "auto",
+    "maxGroupMembers": 4
+  },
+  "pieces": [
+    { "instanceId": "p1", "detailId": "rail", "moduleId": "m1", "material": "Корпус 16.5", "thickness_mm": 16.5, "stripWidth_mm": 100, "cutLength_mm": 100, "partName": "Планка", "partGroup": "horizontal" },
+    { "instanceId": "p2", "detailId": "rail", "moduleId": "m1", "material": "Корпус 16.5", "thickness_mm": 16.5, "stripWidth_mm": 100, "cutLength_mm": 100, "partName": "Планка", "partGroup": "horizontal" },
+    { "instanceId": "p3", "detailId": "rail", "moduleId": "m1", "material": "Корпус 16.5", "thickness_mm": 16.5, "stripWidth_mm": 100, "cutLength_mm": 100, "partName": "Планка", "partGroup": "horizontal" },
+    { "instanceId": "p4", "detailId": "rail", "moduleId": "m1", "material": "Корпус 16.5", "thickness_mm": 16.5, "stripWidth_mm": 100, "cutLength_mm": 100, "partName": "Планка", "partGroup": "horizontal" },
+    { "instanceId": "p5", "detailId": "rail", "moduleId": "m1", "material": "Корпус 16.5", "thickness_mm": 16.5, "stripWidth_mm": 100, "cutLength_mm": 100, "partName": "Планка", "partGroup": "horizontal" }
+  ]
+}

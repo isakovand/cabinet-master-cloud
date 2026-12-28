@@ -1,0 +1,18 @@
+{
+  "dtc": {
+    "projectName": "DTC 300",
+    "drawerSlideSystem": "dtc",
+    "modules": [{
+      "id": "dtc300", "type": "cabinet", "width_mm": 600, "height_mm": 780, "depth_mm": 580, "qty": 1,
+      "drawers": [{ "id": "d300", "depth_mm": 550, "type": "rear300", "qty": 1 }]
+    }]
+  },
+  "grass": {
+    "projectName": "Grass 300",
+    "drawerSlideSystem": "grass",
+    "modules": [{
+      "id": "grass300", "type": "cabinet", "width_mm": 800, "height_mm": 780, "depth_mm": 580, "qty": 1,
+      "drawers": [{ "id": "g300", "depth_mm": 500, "type": "rear300", "qty": 1 }]
+    }]
+  }
+}

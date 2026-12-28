@@ -1,0 +1,12 @@
+{
+  "dtc": {
+    "type": "rear300",
+    "calculated": { "bottomWidth": 548, "bottomDepth": 521, "rearWidth": 527, "rearHeight": 300 },
+    "parts": ["Дно ящика 1:548x521:1", "Спинка ящика 1:527x300:1"]
+  },
+  "grass": {
+    "type": "rear300",
+    "calculated": { "bottomWidth": 709, "bottomDepth": 481, "rearWidth": 709, "rearHeight": 300 },
+    "parts": ["Дно ящика 1:709x481:1", "Спинка ящика 1:709x300:1"]
+  }
+}

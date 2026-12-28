@@ -1,0 +1,11 @@
+{
+  "stripSettings": { "length_mm": 2440, "trimEdge_mm": 10, "kerf_mm": 4, "layoutMode": "grouped" },
+  "pieces": [
+    { "detailId": "a", "moduleId": "m1", "material": "ЛДСП 16.5 мм", "stripWidth_mm": 575, "cutLength_mm": 780, "partName": "Боковина", "partGroup": "vertical" },
+    { "detailId": "b", "moduleId": "m2", "material": "ЛДСП 16.5 мм", "stripWidth_mm": 575, "cutLength_mm": 780, "partName": "Боковина", "partGroup": "vertical" },
+    { "detailId": "c", "moduleId": "m3", "material": "ЛДСП 16.5 мм", "stripWidth_mm": 575, "cutLength_mm": 600, "partName": "Дно", "partGroup": "horizontal" },
+    { "detailId": "d", "moduleId": "m4", "material": "ЛДСП 16.5 мм", "stripWidth_mm": 300, "cutLength_mm": 1200, "partName": "Планка", "partGroup": "horizontal" }
+  ],
+  "nestingSettings": { "sheetWidth_mm": 1220, "sheetLength_mm": 2440, "toolDiameter_mm": 5, "marginTop_mm": 30, "marginRight_mm": 30, "marginBottom_mm": 30, "marginLeft_mm": 30, "allowMixedDepths": true, "depthTolerance_mm": 15 },
+  "oversizePiece": { "detailId": "x", "moduleId": "oversize", "material": "ЛДСП 16.5 мм", "stripWidth_mm": 575, "cutLength_mm": 2500, "partName": "Боковина", "partGroup": "vertical" }
+}
