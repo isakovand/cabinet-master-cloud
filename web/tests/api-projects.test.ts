@@ -300,3 +300,13 @@ test('изменяющие запросы проверяют источник, �
   assert.equal(futureVersion.body.code, 'FUTURE_VERSION');
   assert.equal((await api.get('alice', project.id)).body.revision, 1, 'отклонённый документ не меняет проект');
 });
+
+test('повтор уже сохранённых данных не считается конфликтом', async () => {
+  const project = await seed('alice', 'Потерянный ответ');
+  const payload = { document: documentFor('Правка'), baseRevision: 1, saveAttemptId: 'lost-1' };
+  assert.equal((await api.save('alice', project.id, payload)).status, 200);
+  const repeated = await api.save('alice', project.id, payload);
+  assert.equal(repeated.status, 200);
+  assert.equal(repeated.body.revision, 2);
+  assert.equal((await api.list('alice')).body.projects.length, 1);
+});
