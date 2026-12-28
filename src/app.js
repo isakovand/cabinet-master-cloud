@@ -1,4 +1,5 @@
 import { bindMobileInputVisibility } from "./ui/mobile-input.js";
+import { bindFloatingAddButton, bindKeyboardShortcuts } from "./ui/workspace-comfort.js";
 import { createVisualHistory } from "./domain/visual-history.js";
 import { moveVisualShelf, insertVisualShelf, visualShelfOpenings } from "./domain/visual-shelves.js";
 import { renderVisualHistory } from "./ui/features/visual-history.js";
@@ -1447,6 +1448,12 @@ function renderSummary() {
 }
 
 function renderWarnings(warnings) {
+  const badge = document.querySelector("#warnings-count");
+  if (badge) {
+    badge.textContent = String(warnings.length);
+    // В пустом проекте о первом модуле уже говорит подсказка в списке.
+    badge.hidden = warnings.length === 0 || state.modules.length === 0;
+  }
   renderWarningsFeature({
     host: elements?.warningsList,
     model: buildWarningsViewModel(warnings)
@@ -1862,6 +1869,8 @@ function revealWorkspaceSelection() {
 }
 function updateActivePage() {
   document.querySelector("#v2-demo").hidden = state.modules.length > 0;
+  const emptyState = document.querySelector("#modules-empty");
+  if (emptyState) emptyState.hidden = state.modules.length > 0;
   document.querySelectorAll("[data-workspace]").forEach((button) => {
     const current = state.activePage === "mixer" ? "cut" : state.activePage;
     button.setAttribute("aria-pressed", String(button.dataset.workspace === current));
@@ -2265,6 +2274,12 @@ function renderModuleTools() {
   state.selectedModuleIds = (state.selectedModuleIds || []).filter((id) => validIds.has(id));
   const count = state.selectedModuleIds.length;
   elements.bulkSelectedCount.textContent = `Выбрано: ${count}`;
+  // Панели показываем, только когда с ними есть что делать.
+  const bulkToolbar = document.querySelector("#bulk-toolbar");
+  if (bulkToolbar) bulkToolbar.hidden = count === 0;
+  const moduleTools = document.querySelector(".module-tools");
+  if (moduleTools) moduleTools.hidden = state.moduleTemplates.length === 0;
+  document.querySelector("#main-app")?.classList.toggle("has-module-selection", count > 0);
   elements.bulkApply.disabled = count === 0;
   elements.bulkClear.disabled = count === 0;
   elements.bulkDelete.disabled = count === 0;
@@ -2817,6 +2832,10 @@ function bindProjectActions() {
   });
 
   elements.bulkDelete.addEventListener("click", () => deleteProjectModules(state.selectedModuleIds));
+  document.querySelector("#bulk-all")?.addEventListener("click", () => {
+    state.selectedModuleIds = state.modules.map((module) => module.id);
+    rerender();
+  });
   elements.bulkClear.addEventListener("click", () => {
     state.selectedModuleIds = [];
     rerender();
@@ -3113,6 +3132,8 @@ function init() {
   bindStandaloneSteppers();
   bindMobileDimensionSelection();
   bindMobileInputVisibility();
+  bindFloatingAddButton();
+  bindKeyboardShortcuts();
   rerender();
   if (storageWritesEnabled) projectStore.finishLoading?.(buildPersistedState());
   globalThis.__CABINET_CUT_SHARE_SNAPSHOT__ = buildCutShareSnapshot;

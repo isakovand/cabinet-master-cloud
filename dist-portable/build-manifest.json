@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "c4779cf0a6b843f01b3114eabfec86e5bae35985984e00941262c759b31a40b8",
-  "outputHash": "a2772f5eda8c54aea9556f8a9934e34ce66738afc599066654e3285ab7059e09",
+  "sourceHash": "d5e10d5f15abd09ee2f0788d2370a4eaa4e8316ce938bffe28f6c8d64c127b6b",
+  "outputHash": "6845edbec40d4cf035d64d8c212d25a4537fcd324520cff0b92cc6ae557571b8",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -80,9 +80,11 @@
     "src/ui/mobile-input.js",
     "src/ui/view-models/details-table.js",
     "src/ui/view-models/project-overview.js",
+    "src/ui/workspace-comfort.js",
     "src/utils.js",
     "assets/css/back-cut.css",
     "assets/css/base.css",
+    "assets/css/comfort.css",
     "assets/css/components.css",
     "assets/css/main.css",
     "assets/css/mobile-input.css",

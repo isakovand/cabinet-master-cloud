@@ -124,6 +124,44 @@
     if (isEditable(documentRef.activeElement)) activate(documentRef.activeElement);
   }
 
+  // src/ui/workspace-comfort.js
+  var DIALOG_CLOSE_BUTTONS = [
+    ["#module-modal", "#module-modal-close"],
+    ["#label-modal", "#label-modal-close"],
+    ["#pdf-modal", "#pdf-modal-close"]
+  ];
+  var TEXT_FIELD = "input, select, textarea, [contenteditable=true]";
+  var OPEN_OVERLAY = ".modal-backdrop:not([hidden]), dialog[open], [data-visual-history-host]:not([hidden])";
+  function historyShortcut(event) {
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) return null;
+    if (event.code === "KeyZ") return event.shiftKey ? "redo" : "undo";
+    if (event.code === "KeyY" && !event.shiftKey) return "redo";
+    return null;
+  }
+  function bindKeyboardShortcuts({ documentRef = document } = {}) {
+    documentRef.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        const open = DIALOG_CLOSE_BUTTONS.find(([modal]) => documentRef.querySelector(modal)?.hidden === false);
+        if (open) documentRef.querySelector(open[1])?.click();
+        return;
+      }
+      const action = historyShortcut(event);
+      if (!action) return;
+      const page = documentRef.querySelector("#visual-page");
+      if (!page || page.hidden || event.target?.closest?.(TEXT_FIELD) || documentRef.querySelector(OPEN_OVERLAY)) return;
+      event.preventDefault();
+      const button2 = page.querySelector(`[data-visual-action="${action}"]`);
+      if (button2 && !button2.disabled) button2.click();
+    });
+  }
+  function bindFloatingAddButton({ documentRef = document, Observer = globalThis.IntersectionObserver } = {}) {
+    const main = documentRef.querySelector("#add-module");
+    const fab = documentRef.querySelector("#add-module-fab");
+    if (!main || !fab || !Observer) return;
+    new Observer(([entry]) => fab.classList.toggle("is-redundant", entry.isIntersecting)).observe(main);
+  }
+
   // src/domain/visual-history.js
   var VISUAL_HISTORY_VERSION = 1;
   var VISUAL_HISTORY_MAX_BYTES = 384 * 1024;
@@ -9818,6 +9856,11 @@ ${xrefOffset}
     });
   }
   function renderWarnings2(warnings) {
+    const badge = document.querySelector("#warnings-count");
+    if (badge) {
+      badge.textContent = String(warnings.length);
+      badge.hidden = warnings.length === 0 || state.modules.length === 0;
+    }
     renderWarnings({
       host: elements?.warningsList,
       model: buildWarningsViewModel(warnings)
@@ -10212,6 +10255,8 @@ ${xrefOffset}
   }
   function updateActivePage() {
     document.querySelector("#v2-demo").hidden = state.modules.length > 0;
+    const emptyState = document.querySelector("#modules-empty");
+    if (emptyState) emptyState.hidden = state.modules.length > 0;
     document.querySelectorAll("[data-workspace]").forEach((button2) => {
       const current = state.activePage === "mixer" ? "cut" : state.activePage;
       button2.setAttribute("aria-pressed", String(button2.dataset.workspace === current));
@@ -10812,6 +10857,11 @@ ${xrefOffset}
     state.selectedModuleIds = (state.selectedModuleIds || []).filter((id) => validIds.has(id));
     const count2 = state.selectedModuleIds.length;
     elements.bulkSelectedCount.textContent = `\u0412\u044B\u0431\u0440\u0430\u043D\u043E: ${count2}`;
+    const bulkToolbar = document.querySelector("#bulk-toolbar");
+    if (bulkToolbar) bulkToolbar.hidden = count2 === 0;
+    const moduleTools = document.querySelector(".module-tools");
+    if (moduleTools) moduleTools.hidden = state.moduleTemplates.length === 0;
+    document.querySelector("#main-app")?.classList.toggle("has-module-selection", count2 > 0);
     elements.bulkApply.disabled = count2 === 0;
     elements.bulkClear.disabled = count2 === 0;
     elements.bulkDelete.disabled = count2 === 0;
@@ -11347,6 +11397,10 @@ ${xrefOffset}
       });
     });
     elements.bulkDelete.addEventListener("click", () => deleteProjectModules(state.selectedModuleIds));
+    document.querySelector("#bulk-all")?.addEventListener("click", () => {
+      state.selectedModuleIds = state.modules.map((module) => module.id);
+      rerender();
+    });
     elements.bulkClear.addEventListener("click", () => {
       state.selectedModuleIds = [];
       rerender();
@@ -11639,6 +11693,8 @@ ${issues}
     bindStandaloneSteppers();
     bindMobileDimensionSelection();
     bindMobileInputVisibility();
+    bindFloatingAddButton();
+    bindKeyboardShortcuts();
     rerender();
     if (storageWritesEnabled) projectStore.finishLoading?.(buildPersistedState());
     globalThis.__CABINET_CUT_SHARE_SNAPSHOT__ = buildCutShareSnapshot;
