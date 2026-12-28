@@ -104,15 +104,6 @@ export function bindStandaloneSteppers() {
   });
 }
 
-export function bindMobileDimensionSelection() {
-  document.addEventListener("pointerup", (event) => {
-    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-    const input = event.target.closest?.("input[data-dimension-input]");
-    if (!input || input.disabled) return;
-    window.setTimeout(() => input.select(), 0);
-  });
-}
-
 export function positiveOrFallback(value, fallback) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;

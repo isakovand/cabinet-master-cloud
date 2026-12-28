@@ -124,6 +124,54 @@
     if (isEditable(documentRef.activeElement)) activate(documentRef.activeElement);
   }
 
+  // src/ui/numeric-input.js
+  var NUMERIC_FIELD = 'input[type="number"]';
+  function numericInputMode({ min = "", step = "" } = {}) {
+    if (min !== "" && Number(min) < 0) return null;
+    return step !== "" && step !== "any" && Number.isInteger(Number(step)) ? "numeric" : "decimal";
+  }
+  function bindNumericInputs({ documentRef = document, defer = (callback) => setTimeout(callback, 0) } = {}) {
+    let selectOnClick = null;
+    const field2 = (event) => {
+      const input = event.target?.closest?.(NUMERIC_FIELD);
+      return input && !input.disabled && !input.readOnly ? input : null;
+    };
+    const prepare = (input) => {
+      if (input.hasAttribute("inputmode")) return;
+      const mode = numericInputMode(input);
+      if (mode) input.setAttribute("inputmode", mode);
+    };
+    const select = (input) => defer(() => {
+      if (documentRef.activeElement === input) input.select();
+    });
+    const onPointerDown = (event) => {
+      const input = field2(event);
+      selectOnClick = null;
+      if (!input) return;
+      prepare(input);
+      if (event.pointerType !== "mouse" || documentRef.activeElement !== input) selectOnClick = input;
+    };
+    const onFocus = (event) => {
+      const input = field2(event);
+      if (!input) return;
+      prepare(input);
+      select(input);
+    };
+    const onClick = (event) => {
+      const input = field2(event);
+      if (input && input === selectOnClick) select(input);
+      selectOnClick = null;
+    };
+    documentRef.addEventListener("pointerdown", onPointerDown, true);
+    documentRef.addEventListener("focusin", onFocus);
+    documentRef.addEventListener("click", onClick);
+    return () => {
+      documentRef.removeEventListener("pointerdown", onPointerDown, true);
+      documentRef.removeEventListener("focusin", onFocus);
+      documentRef.removeEventListener("click", onClick);
+    };
+  }
+
   // src/ui/workspace-comfort.js
   var DIALOG_CLOSE_BUTTONS = [
     ["#module-modal", "#module-modal-close"],
@@ -575,14 +623,6 @@
         input.value = String(nextValue);
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
-    });
-  }
-  function bindMobileDimensionSelection() {
-    document.addEventListener("pointerup", (event) => {
-      if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-      const input = event.target.closest?.("input[data-dimension-input]");
-      if (!input || input.disabled) return;
-      window.setTimeout(() => input.select(), 0);
     });
   }
   function positiveOrFallback(value, fallback) {
@@ -11691,7 +11731,7 @@ ${issues}
     });
     bindProjectControllers();
     bindStandaloneSteppers();
-    bindMobileDimensionSelection();
+    bindNumericInputs();
     bindMobileInputVisibility();
     bindFloatingAddButton();
     bindKeyboardShortcuts();

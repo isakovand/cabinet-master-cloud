@@ -1,4 +1,5 @@
 import { bindMobileInputVisibility } from "./ui/mobile-input.js";
+import { bindNumericInputs } from "./ui/numeric-input.js";
 import { bindFloatingAddButton, bindKeyboardShortcuts } from "./ui/workspace-comfort.js";
 import { createVisualHistory } from "./domain/visual-history.js";
 import { moveVisualShelf, insertVisualShelf, visualShelfOpenings } from "./domain/visual-shelves.js";
@@ -27,7 +28,7 @@ import {
   SHELF_HOLE_VERTICAL_OFFSET_MM, SHELF_HOLE_DIAMETER_MM, DEFAULT_MODULE_DIMENSIONS_MM
 } from "./config.js";
 import {
-  clampNumber, round1, displayMaterial, bindTap, bindStandaloneSteppers, bindMobileDimensionSelection,
+  clampNumber, round1, displayMaterial, bindTap, bindStandaloneSteppers,
   positiveOrFallback, nonNegativeInteger, positiveInteger
 } from "./utils.js";
 import { calculateDrawerParts as calculateDrawerPartsDomain } from "./domain/details.js";
@@ -3130,7 +3131,7 @@ function init() {
   });
   bindProjectControllers();
   bindStandaloneSteppers();
-  bindMobileDimensionSelection();
+  bindNumericInputs();
   bindMobileInputVisibility();
   bindFloatingAddButton();
   bindKeyboardShortcuts();
