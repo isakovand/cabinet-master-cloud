@@ -3,7 +3,7 @@ import { bindNumericInputs } from "./ui/numeric-input.js";
 import { bindFloatingAddButton, bindKeyboardShortcuts } from "./ui/workspace-comfort.js";
 import { createVisualHistory } from "./domain/visual-history.js";
 import {
-  copySectionShelves, countSectionShelves, drillingFaces, equalizeSectionShelves, hasSectionShelves, MAX_SECTION_SHELVES,
+  copySectionShelves, copySectionWidths, setSectionWidth, countSectionShelves, drillingFaces, equalizeSectionShelves, hasSectionShelves, MAX_SECTION_SHELVES,
   moveSectionShelf, sectionLayout, sectionShelfProblems, setSectionShelfCount, setSectionShelfMode, splitCommonShelves
 } from "./domain/section-shelves.js";
 import { renderSectionShelvesFeature } from "./ui/features/section-shelves.js";
@@ -408,6 +408,7 @@ function sanitizeModule(module, index) {
     shelves_count: shelvesCount,
     partitions_count: interiorEnabled ? nonNegativeInteger(module?.partitions_count, 0) : 0,
     ...(interiorEnabled&&hasSectionShelves({...module,type})?{sectionShelves:copySectionShelves({...module,type})}:{}),
+    ...(copySectionWidths({...module,type}).length?{sectionWidths_mm:copySectionWidths({...module,type})}:{}),
     cheburashkaDirection: normalizeCheburashkaDirection(module?.cheburashkaDirection),
     cheburashkaEar_mm: round1(
       Math.max(
@@ -2224,6 +2225,11 @@ function renderSectionShelves(module,host,redraw){
       if(count===(sectionLayout(module,state.materialThickness_mm)[index]?.marks.length||0))return;
       setSectionShelfCount(module,index,count);commit(`Полки части ${index+1}`);
     },
+    onWidth(index,width){
+      if(!setSectionWidth(module,state,index,width)){browserIo.alert("Такая ширина не помещается: остальным частям не хватает места.");redraw();return;}
+      commit(`Ширина части ${index+1}`);
+    },
+    onEqualWidths(){delete module.sectionWidths_mm;commit("Одинаковые части");},
     onMark(index,shelf,mark){
       if(!moveSectionShelf(module,state,index,shelf,mark)){browserIo.alert("Полка пересекает соседнюю деталь или выходит за границы части.");redraw();return;}
       commit(`Перемещена полка части ${index+1}`);

@@ -143,6 +143,7 @@ export function renderSectionShelvesPdfPage(module, project) {
     <style>.pdf-section-shelves-page .pdf-module-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); break-inside: auto; } .pdf-section-shelves-page figure { break-inside: avoid; } .pdf-section-shelves-page .pdf-module-figures svg { height: 84mm; }</style>
     <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">Присадка полок в частях</div><h1>${escapeHtml(module.id)}</h1></div></div>
     <p class="pdf-drill-note">Части считаются слева направо. Каждая сторона показана так, как её видно изнутри части. Жирная линия: передняя кромка. Числа: от верхнего торца этой детали до центра отверстия, мм.</p>
+    <p class="pdf-drill-note">Ширина частей в свету слева направо: ${sectionLayout(module, project.materialThickness_mm).map((section) => section.width).join(" / ")} мм.</p>
     ${problems.length ? `<p class="pdf-drill-note pdf-drill-warning">${problems.map(escapeHtml).join("<br>")}</p>` : ""}
     <div class="pdf-module-figures">${faces.map((face) => `<figure><figcaption>${escapeHtml(face.title)}</figcaption>${renderDrillingFacePreview(face)}</figure>`).join("")}</div>
     <div class="pdf-module-tables"><table class="pdf-table"><thead><tr><th>Часть</th><th>Ширина</th><th>Полка</th><th>От верха боковины</th><th>От верха перегородки</th><th>Отверстий в ряду</th></tr></thead><tbody>${rows}</tbody></table></div>

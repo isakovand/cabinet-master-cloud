@@ -1220,11 +1220,50 @@
   }
   var hasSectionShelves = (module) => Object.keys(copySectionShelves(module)).length > 0;
   var countSectionShelves = (module) => Object.values(copySectionShelves(module)).reduce((sum, section) => sum + section.count, 0);
-  function partitionLayout(count2, innerX, innerWidth, thickness) {
-    const partitions = Math.max(0, Math.round(Number(count2) || 0));
-    const width = (innerWidth - partitions * thickness) / (partitions + 1);
+  function copySectionWidths(module) {
+    const count2 = sectionCount(module);
+    if (!count2 || !Array.isArray(module.sectionWidths_mm)) return [];
+    const widths = Array.from({ length: count2 }, (_, i) => {
+      const value = Number(module.sectionWidths_mm[i]);
+      return Number.isFinite(value) && value > 0 ? round1(value) : null;
+    });
+    if (!widths.includes(null)) widths[count2 - 1] = null;
+    return widths.some((width) => width !== null) ? widths : [];
+  }
+  function clearWidths(module, thickness) {
+    const fixed = copySectionWidths(module);
+    if (!fixed.length) return null;
+    const free = Number(module.width_mm) - (fixed.length + 1) * thickness - fixed.reduce((sum, width) => sum + (width ?? 0), 0);
+    const share = free / fixed.filter((width) => width === null).length;
+    return share > 0 ? fixed.map((width) => width ?? share) : [];
+  }
+  function setSectionWidth(module, project, index, width) {
+    const count2 = sectionCount(module);
+    if (!(index >= 0 && index < count2) || !(width > 0)) return false;
+    const widths = Array.from({ length: count2 }, (_, i) => copySectionWidths(module)[i] ?? null);
+    widths[index] = round1(width);
+    if (!widths.includes(null)) widths[index === count2 - 1 ? count2 - 2 : count2 - 1] = null;
+    if (!clearWidths({ ...module, sectionWidths_mm: widths }, Number(project.materialThickness_mm)).length) return false;
+    module.sectionWidths_mm = widths;
+    return true;
+  }
+  function partitionLayout(module, innerX, innerWidth, thickness, materialThickness_mm = thickness) {
+    const partitions = Math.max(0, sectionCount(module) - 1);
+    const space = innerWidth - partitions * thickness;
+    const real = clearWidths(module, materialThickness_mm);
+    if (real?.length) {
+      const total = real.reduce((sum, width2) => sum + width2, 0);
+      const widths = real.map((width2) => width2 / total * space);
+      const sections = [];
+      widths.reduce((x, width2) => {
+        sections.push(x);
+        return x + width2 + thickness;
+      }, innerX);
+      return { widths, sections, partitions: sections.slice(1).map((x) => x - thickness) };
+    }
+    const width = space / (partitions + 1);
     return {
-      width,
+      widths: Array.from({ length: partitions + 1 }, () => width),
       partitions: Array.from({ length: partitions }, (_, i) => innerX + innerWidth * ((i + 1) / (partitions + 1)) - thickness * ((partitions - i) / (partitions + 1))),
       sections: Array.from({ length: partitions + 1 }, (_, i) => innerX + i * (width + thickness))
     };
@@ -1237,7 +1276,8 @@
     const count2 = sectionCount(module);
     if (!count2) return [];
     const t = Math.max(0, clampNumber(materialThickness_mm, 0));
-    const { width, sections } = partitionLayout(count2 - 1, t, Number(module.width_mm) - 2 * t, t);
+    const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
+    const fixed = copySectionWidths(module), badWidths = clearWidths(module, t)?.length === 0;
     const settings = copySectionShelves(module);
     const lower = Number(module.height_mm) - moduleLowerClearance(module, t);
     return sections.map((x, index) => {
@@ -1251,11 +1291,12 @@
       return {
         index,
         x,
-        width: round1(width),
+        width: round1(widths[index]),
+        fixedWidth: fixed[index] != null,
         marks,
         modes: marks.map((_, i) => setting.modes?.[i] === 1 ? 1 : 3),
         custom: Boolean(setting?.marks_mm),
-        error: !marks.length ? "" : width <= 0 ? "\u0447\u0430\u0441\u0442\u044C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0443\u0437\u043A\u0430\u044F \u0434\u043B\u044F \u043F\u043E\u043B\u043A\u0438" : fits2 ? "" : "\u043F\u043E\u043B\u043A\u0438 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435"
+        error: badWidths ? "\u0437\u0430\u0434\u0430\u043D\u043D\u0430\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0435\u0439 \u0431\u043E\u043B\u044C\u0448\u0435 \u0448\u0438\u0440\u0438\u043D\u044B \u043C\u043E\u0434\u0443\u043B\u044F" : !marks.length ? "" : widths[index] <= 0 ? "\u0447\u0430\u0441\u0442\u044C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0443\u0437\u043A\u0430\u044F \u0434\u043B\u044F \u043F\u043E\u043B\u043A\u0438" : fits2 ? "" : "\u043F\u043E\u043B\u043A\u0438 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435"
       };
     });
   }
@@ -1345,8 +1386,10 @@
     return { points: face.points, mirrored: face.mirrored, note };
   }
   function sectionShelfProblems(module, project) {
-    if (!hasSectionShelves(module)) return [];
     const sections = sectionLayout(module, project.materialThickness_mm);
+    const widthError = clearWidths(module, Number(project.materialThickness_mm))?.length === 0;
+    if (widthError) return ["\u0417\u0430\u0434\u0430\u043D\u043D\u0430\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0435\u0439 \u0431\u043E\u043B\u044C\u0448\u0435 \u0448\u0438\u0440\u0438\u043D\u044B \u043C\u043E\u0434\u0443\u043B\u044F. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0435\u0451 \u0432 \xAB\u041F\u043E\u043B\u043A\u0430\u0445 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445\xBB."];
+    if (!hasSectionShelves(module)) return [];
     const problems = sections.filter((section) => section.error).map((section) => `\u0427\u0430\u0441\u0442\u044C ${section.index + 1}: ${section.error}.`);
     if (nonNegativeInteger(module.shelves_count, 0)) {
       problems.push("\u0417\u0430\u0434\u0430\u043D\u044B \u0438 \u043F\u043E\u043B\u043A\u0438 \u043D\u0430 \u0432\u0441\u044E \u0448\u0438\u0440\u0438\u043D\u0443, \u0438 \u043F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445. \u041E\u0431\u0449\u0438\u0435 \u043F\u043E\u043B\u043A\u0438 \u043F\u0440\u043E\u0445\u043E\u0434\u044F\u0442 \u0441\u043A\u0432\u043E\u0437\u044C \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443, \u0443\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0445.");
@@ -1378,16 +1421,19 @@
     const hasAny = sections.some((section) => section.marks.length);
     const conflict = common ? `<p class="section-shelves-note">\u0412 \u043C\u043E\u0434\u0443\u043B\u0435 ${shelves(common)} \u043D\u0430 \u0432\u0441\u044E \u0448\u0438\u0440\u0438\u043D\u0443, \u043E\u043D\u0438 \u043F\u0440\u043E\u0445\u043E\u0434\u044F\u0442 \u0441\u043A\u0432\u043E\u0437\u044C \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443.${hasAny ? " \u0423\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0445, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0447\u0430\u0441\u0442\u0435\u0439 \u0431\u044B\u043B\u0430 \u0432\u0435\u0440\u043D\u043E\u0439." : ""}</p>
       ${hasAny ? "" : '<button type="button" class="button button-light" data-section-split>\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043F\u043E\u043B\u043A\u0438 \u0432 \u043A\u0430\u0436\u0434\u0443\u044E \u0447\u0430\u0441\u0442\u044C</button>'}` : "";
-    const editor = common && !hasAny ? "" : `
+    const widthsText = copySectionWidths(module).length ? `\u0448\u0438\u0440\u0438\u043D\u0430 ${sections.map((section) => section.width).join(" / ")} \u043C\u043C` : "";
+    const editor = `
       <div class="section-shelves-parts" role="group" aria-label="\u0427\u0430\u0441\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u044F">${sections.map((section) => `<button type="button" class="button button-light${section === current ? " is-selected" : ""}" data-section-index="${section.index}" aria-pressed="${section === current}">\u0427\u0430\u0441\u0442\u044C ${section.index + 1}${section.marks.length ? ` \xB7 ${section.marks.length}` : ""}</button>`).join("")}</div>
-      <label class="field"><span>\u041F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u0438 ${current.index + 1}</span><div class="stepper"><button class="stepper-button" data-section-step="-1" type="button" aria-label="\u041C\u0435\u043D\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">\u2212</button><input data-section-count type="number" inputmode="numeric" min="0" max="${MAX_SECTION_SHELVES}" step="1" value="${current.marks.length}"><button class="stepper-button" data-section-step="1" type="button" aria-label="\u0411\u043E\u043B\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">+</button></div></label>
-      <p class="section-shelves-note">\u0428\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 \u0432 \u0441\u0432\u0435\u0442\u0443 ${current.width} \u043C\u043C. \u0427\u0430\u0441\u0442\u0438 \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E, \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E\u0439 \u0448\u0438\u0440\u0438\u043D\u044B.</p>
+      <label class="field"><span>\u0428\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${current.index + 1} \u0432 \u0441\u0432\u0435\u0442\u0443, \u043C\u043C</span><input data-section-width type="number" inputmode="decimal" min="0.1" step="0.1" value="${current.width}"></label>
+      <p class="section-shelves-note">${current.fixedWidth ? "\u0420\u0430\u0437\u043C\u0435\u0440 \u0437\u0430\u0434\u0430\u043D." : "\u0420\u0430\u0437\u043C\u0435\u0440 \u0441\u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044F \u0438\u0437 \u043E\u0441\u0442\u0430\u0442\u043A\u0430."} \u0427\u0430\u0441\u0442\u0438 \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E, \u0431\u0435\u0437 \u0442\u043E\u043B\u0449\u0438\u043D\u044B \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043E\u043A. ${widthsText ? "" : "\u0421\u0435\u0439\u0447\u0430\u0441 \u0432\u0441\u0435 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u044B\u0435."}</p>
+      ${widthsText ? '<button type="button" class="button button-light" data-section-equal-widths>\u0421\u0434\u0435\u043B\u0430\u0442\u044C \u0447\u0430\u0441\u0442\u0438 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u044B\u043C\u0438</button>' : ""}
+      ${common && !hasAny ? "" : `<label class="field"><span>\u041F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u0438 ${current.index + 1}</span><div class="stepper"><button class="stepper-button" data-section-step="-1" type="button" aria-label="\u041C\u0435\u043D\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">\u2212</button><input data-section-count type="number" inputmode="numeric" min="0" max="${MAX_SECTION_SHELVES}" step="1" value="${current.marks.length}"><button class="stepper-button" data-section-step="1" type="button" aria-label="\u0411\u043E\u043B\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">+</button></div></label>`}
       ${current.error ? `<p class="section-shelves-error" role="alert">${escapeHtml(current.error[0].toUpperCase() + current.error.slice(1))}.</p>` : ""}
       ${current.marks.length ? `<div class="section-shelves-marks">${current.marks.map((mark, i) => `<label class="field"><span>\u041F\u043E\u043B\u043A\u0430 ${i + 1}, \u043C\u043C</span><input data-section-mark="${i}" type="number" inputmode="decimal" step="0.1" min="0" value="${mark}"></label>`).join("")}</div>
       <p class="section-shelves-note">\u0420\u0430\u0437\u043C\u0435\u0440 \u043E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u0442\u043E\u0440\u0446\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B \u0434\u043E \u0446\u0435\u043D\u0442\u0440\u0430 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F.</p>
       <label class="field"><span>\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u0434 \u043F\u043E\u043B\u043A\u0443</span><select data-section-mode><option value="3"${current.modes.includes(3) ? " selected" : ""}>\u041F\u043E 3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F</option><option value="1"${current.modes.includes(3) ? "" : " selected"}>\u041F\u043E 1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044E</option></select></label>
       <div class="section-shelves-actions">${current.custom ? '<button type="button" class="button button-light" data-section-equal>\u0420\u0430\u0441\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443</button>' : ""}<button type="button" class="button button-light" data-section-download>SVG \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438</button></div>` : ""}`;
-    return `<details class="section-shelves"${open ? " open" : ""}><summary><span>\u041F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445</span><small>${escapeHtml(sectionShelvesSummary(module) || "\u043D\u0435\u0442")}</small></summary><div class="section-shelves-body">${conflict}${editor}</div></details>`;
+    return `<details class="section-shelves"${open ? " open" : ""}><summary><span>\u041F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445</span><small>${escapeHtml([sectionShelvesSummary(module), widthsText].filter(Boolean).join(" \xB7 ") || "\u043D\u0435\u0442")}</small></summary><div class="section-shelves-body">${conflict}${editor}</div></details>`;
   }
   function renderSectionShelvesFeature({ host, module, project, ui, callbacks = {} }) {
     if (!host) return;
@@ -1405,6 +1451,8 @@
     on("[data-section-count]", "change", (input) => callbacks.onCount?.(index, input.value === "" ? NaN : Number(input.value)));
     on("[data-section-mark]", "change", (input) => callbacks.onMark?.(index, Number(input.dataset.sectionMark), input.value === "" ? NaN : Number(input.value)));
     on("[data-section-mode]", "change", (select) => callbacks.onMode?.(index, Number(select.value)));
+    on("[data-section-width]", "change", (input) => callbacks.onWidth?.(index, input.value === "" ? NaN : Number(input.value)));
+    on("[data-section-equal-widths]", "click", () => callbacks.onEqualWidths?.());
     on("[data-section-equal]", "click", () => callbacks.onEqual?.(index));
     on("[data-section-split]", "click", () => callbacks.onSplit?.());
     on("[data-section-download]", "click", () => callbacks.onDownload?.());
@@ -2412,13 +2460,13 @@
         } catch {
         }
         for (const at of g?.shelves || []) lines.push(rect(x + t, y + at * scale - t, w - 2 * t, t, board2));
-        const parts = partitionLayout(m.partitions_count, x + t, w - 2 * t, t), sections = sectionLayout(m, thickness);
+        const parts = partitionLayout(m, x + t, w - 2 * t, t, thickness), sections = sectionLayout(m, thickness);
         for (const at of parts.partitions) lines.push(rect(at, y + t, t, h - t - moduleLowerClearance(m, thickness) * scale, board2));
         for (const section of sections) {
           if (section.error || !section.marks.length) continue;
-          const left = parts.sections[section.index];
-          for (const mark of section.marks) lines.push(rect(left, y + (mark - 5) * scale - t, parts.width, t, 'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
-          if (drillingSheet) drillLabels.push(renderDrillingAnnotations({ height: bodyHeight, marksTop: section.marks, points: [] }, { x: left, y, width: parts.width, height: h }, scale));
+          const left = parts.sections[section.index], partWidth = parts.widths[section.index];
+          for (const mark of section.marks) lines.push(rect(left, y + (mark - 5) * scale - t, partWidth, t, 'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
+          if (drillingSheet) drillLabels.push(renderDrillingAnnotations({ height: bodyHeight, marksTop: section.marks, points: [] }, { x: left, y, width: partWidth, height: h }, scale));
         }
         for (const drawer of g?.drawers || []) {
           const bh = drawer.height * scale;
@@ -2437,7 +2485,7 @@
             }
           }
           if (selected && visualEditor.tab === "shelves" && visualEditor.sectionIndex != null && sections[visualEditor.sectionIndex])
-            lines.push(rect(parts.sections[visualEditor.sectionIndex], y + t, parts.width, h - t - moduleLowerClearance(m, thickness) * scale, 'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
+            lines.push(rect(parts.sections[visualEditor.sectionIndex], y + t, parts.widths[visualEditor.sectionIndex], h - t - moduleLowerClearance(m, thickness) * scale, 'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
           for (const [index, at] of (g?.shelves || []).entries()) {
             const sy = round1(y + (at - thickness / 2) * scale);
             const isSelected = selected && visualEditor.shelfIndex === index && visualEditor.tab === "shelves";
@@ -2676,7 +2724,21 @@
       }
       const sectionShelves = countSectionShelves(module);
       if (sectionShelves) {
-        items.push(item(module.id, "\u041F\u043E\u043B\u043A\u0430", DETAIL_GROUP_HORIZONTAL, sectionLayout(module, project.materialThickness_mm)[0].width, Math.max(0, workingDepth2 - 5), sectionShelves * qty, material, `auto:${module.id}:\u041F\u043E\u043B\u043A\u0430:sections`));
+        const byWidth = /* @__PURE__ */ new Map();
+        for (const { width, marks } of sectionLayout(module, project.materialThickness_mm)) {
+          if (marks.length) byWidth.set(width, (byWidth.get(width) || 0) + marks.length);
+        }
+        const customWidths = copySectionWidths(module).length > 0;
+        byWidth.forEach((count2, width) => items.push(item(
+          module.id,
+          "\u041F\u043E\u043B\u043A\u0430",
+          DETAIL_GROUP_HORIZONTAL,
+          width,
+          Math.max(0, workingDepth2 - 5),
+          count2 * qty,
+          material,
+          `auto:${module.id}:\u041F\u043E\u043B\u043A\u0430:sections${customWidths ? `:${width}` : ""}`
+        )));
       }
       if (cabinet && module.partitions_count > 0) {
         if (sectionShelves && module.partitions_count > 1) {
@@ -2912,7 +2974,7 @@
       } });
     });
     layers.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
-    const parts = partitionLayout(m.partitions_count, t, w - 2 * t, t), sections = sectionLayout(m, t);
+    const parts = partitionLayout(m, t, w - 2 * t, t), sections = sectionLayout(m, t);
     for (let i = 0; i <= parts.partitions.length; i++) {
       const section = sections[i];
       if (section && !section.error) for (const mark of [...section.marks].reverse())
@@ -8611,10 +8673,10 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     }
     if (moduleType === MODULE_TYPE_CABINET) {
       buildModulePreviewOffsets(module, innerY, innerHeight, thickness, options.workingShelfGaps || []).forEach((top) => commands.push(board(innerX, top, innerWidth, thickness)));
-      const parts = partitionLayout(module.partitions_count, innerX, innerWidth, thickness);
+      const parts = partitionLayout(module, innerX, innerWidth, thickness, Number(options.materialThicknessMm) || 16.5);
       parts.partitions.forEach((position2) => commands.push(board(position2, innerY, thickness, innerHeight)));
       for (const section of sectionLayout(module, Number(options.materialThicknessMm) || 16.5)) {
-        if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.width, thickness)));
+        if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.widths[section.index], thickness)));
       }
     }
     if (hangerOpeningIndices(module).length) {
@@ -9532,6 +9594,7 @@ ${xrefOffset}
     <style>.pdf-section-shelves-page .pdf-module-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); break-inside: auto; } .pdf-section-shelves-page figure { break-inside: avoid; } .pdf-section-shelves-page .pdf-module-figures svg { height: 84mm; }</style>
     <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u044F\u0445</div><h1>${escapeHtml2(module.id)}</h1></div></div>
     <p class="pdf-drill-note">\u0427\u0430\u0441\u0442\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E. \u041A\u0430\u0436\u0434\u0430\u044F \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u0442\u0430\u043A, \u043A\u0430\u043A \u0435\u0451 \u0432\u0438\u0434\u043D\u043E \u0438\u0437\u043D\u0443\u0442\u0440\u0438 \u0447\u0430\u0441\u0442\u0438. \u0416\u0438\u0440\u043D\u0430\u044F \u043B\u0438\u043D\u0438\u044F: \u043F\u0435\u0440\u0435\u0434\u043D\u044F\u044F \u043A\u0440\u043E\u043C\u043A\u0430. \u0427\u0438\u0441\u043B\u0430: \u043E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u0442\u043E\u0440\u0446\u0430 \u044D\u0442\u043E\u0439 \u0434\u0435\u0442\u0430\u043B\u0438 \u0434\u043E \u0446\u0435\u043D\u0442\u0440\u0430 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F, \u043C\u043C.</p>
+    <p class="pdf-drill-note">\u0428\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0435\u0439 \u0432 \u0441\u0432\u0435\u0442\u0443 \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E: ${sectionLayout(module, project.materialThickness_mm).map((section) => section.width).join(" / ")} \u043C\u043C.</p>
     ${problems.length ? `<p class="pdf-drill-note pdf-drill-warning">${problems.map(escapeHtml2).join("<br>")}</p>` : ""}
     <div class="pdf-module-figures">${faces.map((face) => `<figure><figcaption>${escapeHtml2(face.title)}</figcaption>${renderDrillingFacePreview(face)}</figure>`).join("")}</div>
     <div class="pdf-module-tables"><table class="pdf-table"><thead><tr><th>\u0427\u0430\u0441\u0442\u044C</th><th>\u0428\u0438\u0440\u0438\u043D\u0430</th><th>\u041F\u043E\u043B\u043A\u0430</th><th>\u041E\u0442 \u0432\u0435\u0440\u0445\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B</th><th>\u041E\u0442 \u0432\u0435\u0440\u0445\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438</th><th>\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0439 \u0432 \u0440\u044F\u0434\u0443</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -9847,6 +9910,7 @@ ${xrefOffset}
       shelves_count: shelvesCount,
       partitions_count: interiorEnabled ? nonNegativeInteger(module?.partitions_count, 0) : 0,
       ...interiorEnabled && hasSectionShelves({ ...module, type }) ? { sectionShelves: copySectionShelves({ ...module, type }) } : {},
+      ...copySectionWidths({ ...module, type }).length ? { sectionWidths_mm: copySectionWidths({ ...module, type }) } : {},
       cheburashkaDirection: normalizeCheburashkaDirection(module?.cheburashkaDirection),
       cheburashkaEar_mm: round1(
         Math.max(
@@ -11606,6 +11670,18 @@ ${xrefOffset}
         if (count2 === (sectionLayout(module, state.materialThickness_mm)[index]?.marks.length || 0)) return;
         setSectionShelfCount(module, index, count2);
         commit(`\u041F\u043E\u043B\u043A\u0438 \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onWidth(index, width) {
+        if (!setSectionWidth(module, state, index, width)) {
+          browserIo.alert("\u0422\u0430\u043A\u0430\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F: \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u043C \u0447\u0430\u0441\u0442\u044F\u043C \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043C\u0435\u0441\u0442\u0430.");
+          redraw();
+          return;
+        }
+        commit(`\u0428\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onEqualWidths() {
+        delete module.sectionWidths_mm;
+        commit("\u041E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u044B\u0435 \u0447\u0430\u0441\u0442\u0438");
       },
       onMark(index, shelf, mark) {
         if (!moveSectionShelf(module, state, index, shelf, mark)) {

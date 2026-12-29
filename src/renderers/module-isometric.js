@@ -206,7 +206,7 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
   });
   layers.sort((a,b)=>b.offset-a.offset).forEach(layer=>layer.draw());
   // Left to right: each partition hides what stands behind it on its left.
-  const parts=partitionLayout(m.partitions_count,t,w-2*t,t), sections=sectionLayout(m,t);
+  const parts=partitionLayout(m,t,w-2*t,t), sections=sectionLayout(m,t);
   for (let i=0;i<=parts.partitions.length;i++) {
     const section=sections[i];
     if (section && !section.error) for (const mark of [...section.marks].reverse())

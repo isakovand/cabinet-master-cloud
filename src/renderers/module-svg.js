@@ -125,13 +125,13 @@ export function renderModuleSvg(module, options = {}) {
   const shelfOffsets = interiorEnabled
     ? buildModulePreviewOffsets(module, innerY, innerHeight, boardThickness, options.workingShelfGaps || [])
     : [];
-  const parts = partitionLayout(interiorEnabled ? module.partitions_count : 0, innerX, innerWidth, boardThickness);
+  const parts = partitionLayout({ ...module, type: moduleType }, innerX, innerWidth, boardThickness, Number(options.materialThicknessMm) || 16.5);
   const shelvesSvg = shelfOffsets.map((top) =>
     `<rect class="module-shelf" x="${innerX}" y="${top}" width="${innerWidth}" height="${boardThickness}" />`
   ).join("");
   const rodsSvg=hangerOpeningIndices(module).length?calculateShelfDrilling(module,{materialThickness_mm:Number(options.materialThicknessMm)||16.5,backPanelEnabled:false}).points.filter(p=>p.kind==="hanger"&&!p.invalid).map(p=>`<line data-part="hanger-rod" x1="${innerX}" y1="${y+p.y*scale}" x2="${innerX+innerWidth}" y2="${y+p.y*scale}" stroke="#626a6c" stroke-width="${Math.max(1.5,20*scale)}"/>`).join(""):"";
   const sectionShelvesSvg = sectionLayout(module, Number(options.materialThicknessMm) || 16.5).flatMap((section) => section.error ? [] : section.marks.map((mark) =>
-    `<rect class="module-shelf" x="${parts.sections[section.index]}" y="${y + (mark - 5) * scale - boardThickness}" width="${parts.width}" height="${boardThickness}" />`
+    `<rect class="module-shelf" x="${parts.sections[section.index]}" y="${y + (mark - 5) * scale - boardThickness}" width="${parts.widths[section.index]}" height="${boardThickness}" />`
   )).join("");
   const partitionsSvg = sectionShelvesSvg + parts.partitions.map((position) =>
     `<rect class="module-partition" x="${position}" y="${innerY}" width="${boardThickness}" height="${innerHeight}" />`

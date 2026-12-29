@@ -104,14 +104,14 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       let g;
       if(geometry) try{g=geometry(m)}catch{}
       for (const at of g?.shelves||[]) lines.push(rect(x+t,y+at*scale-t,w-2*t,t,board));
-      const parts=partitionLayout(m.partitions_count,x+t,w-2*t,t), sections=sectionLayout(m,thickness);
+      const parts=partitionLayout(m,x+t,w-2*t,t,thickness), sections=sectionLayout(m,thickness);
       for (const at of parts.partitions) lines.push(rect(at,y+t,t,h-t-moduleLowerClearance(m,thickness)*scale,board));
       for (const section of sections) {
         if(section.error||!section.marks.length)continue;
-        const left=parts.sections[section.index];
-        for (const mark of section.marks) lines.push(rect(left,y+(mark-5)*scale-t,parts.width,t,'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
+        const left=parts.sections[section.index], partWidth=parts.widths[section.index];
+        for (const mark of section.marks) lines.push(rect(left,y+(mark-5)*scale-t,partWidth,t,'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
         // Same datum as the side panel: from its top end to the hole centre.
-        if(drillingSheet) drillLabels.push(renderDrillingAnnotations({height:bodyHeight,marksTop:section.marks,points:[]},{x:left,y,width:parts.width,height:h},scale));
+        if(drillingSheet) drillLabels.push(renderDrillingAnnotations({height:bodyHeight,marksTop:section.marks,points:[]},{x:left,y,width:partWidth,height:h},scale));
       }
       for(const drawer of g?.drawers||[]) {
         const bh=drawer.height*scale;
@@ -130,7 +130,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
           }
         }
         if(selected&&visualEditor.tab==="shelves"&&visualEditor.sectionIndex!=null&&sections[visualEditor.sectionIndex])
-          lines.push(rect(parts.sections[visualEditor.sectionIndex],y+t,parts.width,h-t-moduleLowerClearance(m,thickness)*scale,'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
+          lines.push(rect(parts.sections[visualEditor.sectionIndex],y+t,parts.widths[visualEditor.sectionIndex],h-t-moduleLowerClearance(m,thickness)*scale,'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
         for(const [index,at] of (g?.shelves||[]).entries()){
           const sy=round1(y+(at-thickness/2)*scale);
           const isSelected=selected&&visualEditor.shelfIndex===index&&visualEditor.tab==="shelves";

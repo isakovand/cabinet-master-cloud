@@ -3,8 +3,8 @@ import { calculateShelfDrilling, hangerOpeningIndices } from "./drilling.js";
 import { DEFAULT_SHELF_HOLE_EDGE_MM, MODULE_TYPE_CABINET, SHELF_HOLE_DIAMETER_MM, SHELF_HOLE_VERTICAL_OFFSET_MM } from "../config.js";
 import { clampNumber, nonNegativeInteger, round1 } from "../utils.js";
 
-// Полки в частях модуля. Вертикальные перегородки делят корпус на одинаковые
-// в свету части; у каждой части может быть свой набор полок:
+// Полки в частях модуля. Вертикальные перегородки делят корпус на части,
+// одинаковые или с заданной шириной (sectionWidths_mm); у каждой части может быть свой набор полок:
 //   module.sectionShelves = { "1": { count: 3, marks_mm?: [...], modes?: [1|3, ...] } }
 // Ключ — номер части слева с нуля. Без marks_mm полки стоят поровну и сами
 // пересчитываются при смене высоты. Метка — та же, что у обычных полок: от
@@ -38,12 +38,61 @@ export const hasSectionShelves = (module) => Object.keys(copySectionShelves(modu
 export const countSectionShelves = (module) =>
   Object.values(copySectionShelves(module)).reduce((sum, section) => sum + section.count, 0);
 
-/** Левые грани перегородок и ширина части в свету. Подходит и для мм, и для пикселей. */
-export function partitionLayout(count, innerX, innerWidth, thickness) {
-  const partitions = Math.max(0, Math.round(Number(count) || 0));
-  const width = (innerWidth - partitions * thickness) / (partitions + 1);
+/**
+ * Заданные ширины частей в свету: [300, null] — левая 300 мм, правая получает
+ * остаток. Хотя бы одна часть всегда без размера, поэтому при смене ширины
+ * модуля сумма остаётся верной. Пустой список — все части одинаковые.
+ */
+export function copySectionWidths(module) {
+  const count = sectionCount(module);
+  if (!count || !Array.isArray(module.sectionWidths_mm)) return [];
+  const widths = Array.from({ length: count }, (_, i) => {
+    const value = Number(module.sectionWidths_mm[i]);
+    return Number.isFinite(value) && value > 0 ? round1(value) : null;
+  });
+  if (!widths.includes(null)) widths[count - 1] = null;
+  return widths.some((width) => width !== null) ? widths : [];
+}
+
+/** Ширина каждой части в свету; null, если заданные размеры не оставляют места остальным. */
+function clearWidths(module, thickness) {
+  const fixed = copySectionWidths(module);
+  if (!fixed.length) return null;
+  const free = Number(module.width_mm) - (fixed.length + 1) * thickness - fixed.reduce((sum, width) => sum + (width ?? 0), 0);
+  const share = free / fixed.filter((width) => width === null).length;
+  return share > 0 ? fixed.map((width) => width ?? share) : [];
+}
+
+/** false — размер не помещается. Если заданы все части, освобождает последнюю из остальных. */
+export function setSectionWidth(module, project, index, width) {
+  const count = sectionCount(module);
+  if (!(index >= 0 && index < count) || !(width > 0)) return false;
+  const widths = Array.from({ length: count }, (_, i) => copySectionWidths(module)[i] ?? null);
+  widths[index] = round1(width);
+  if (!widths.includes(null)) widths[index === count - 1 ? count - 2 : count - 1] = null;
+  if (!clearWidths({ ...module, sectionWidths_mm: widths }, Number(project.materialThickness_mm)).length) return false;
+  module.sectionWidths_mm = widths;
+  return true;
+}
+
+/**
+ * Левые грани перегородок и частей в области рисунка (мм или пиксели).
+ * materialThickness_mm — настоящая толщина: в пикселях плита бывает утолщена.
+ */
+export function partitionLayout(module, innerX, innerWidth, thickness, materialThickness_mm = thickness) {
+  const partitions = Math.max(0, sectionCount(module) - 1);
+  const space = innerWidth - partitions * thickness;
+  const real = clearWidths(module, materialThickness_mm);
+  if (real?.length) {
+    const total = real.reduce((sum, width) => sum + width, 0);
+    const widths = real.map((width) => width / total * space);
+    const sections = [];
+    widths.reduce((x, width) => { sections.push(x); return x + width + thickness; }, innerX);
+    return { widths, sections, partitions: sections.slice(1).map((x) => x - thickness) };
+  }
+  const width = space / (partitions + 1);
   return {
-    width,
+    widths: Array.from({ length: partitions + 1 }, () => width),
     partitions: Array.from({ length: partitions }, (_, i) =>
       innerX + innerWidth * ((i + 1) / (partitions + 1)) - thickness * ((partitions - i) / (partitions + 1))),
     sections: Array.from({ length: partitions + 1 }, (_, i) => innerX + i * (width + thickness))
@@ -60,7 +109,8 @@ export function sectionLayout(module, materialThickness_mm) {
   const count = sectionCount(module);
   if (!count) return [];
   const t = Math.max(0, clampNumber(materialThickness_mm, 0));
-  const { width, sections } = partitionLayout(count - 1, t, Number(module.width_mm) - 2 * t, t);
+  const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
+  const fixed = copySectionWidths(module), badWidths = clearWidths(module, t)?.length === 0;
   const settings = copySectionShelves(module);
   const lower = Number(module.height_mm) - moduleLowerClearance(module, t);
   return sections.map((x, index) => {
@@ -72,10 +122,10 @@ export function sectionLayout(module, materialThickness_mm) {
       return underside - t >= ceiling - .05 && underside <= lower + .05;
     });
     return {
-      index, x, width: round1(width), marks,
+      index, x, width: round1(widths[index]), fixedWidth: fixed[index] != null, marks,
       modes: marks.map((_, i) => setting.modes?.[i] === 1 ? 1 : 3),
       custom: Boolean(setting?.marks_mm),
-      error: !marks.length ? "" : width <= 0 ? "часть слишком узкая для полки" : fits ? "" : "полки не помещаются по высоте"
+      error: badWidths ? "заданная ширина частей больше ширины модуля" : !marks.length ? "" : widths[index] <= 0 ? "часть слишком узкая для полки" : fits ? "" : "полки не помещаются по высоте"
     };
   });
 }
@@ -196,8 +246,10 @@ export function partitionMachining(module, project, partitionIndex) {
 
 /** Почему полки частей нельзя отправлять в работу. */
 export function sectionShelfProblems(module, project) {
-  if (!hasSectionShelves(module)) return [];
   const sections = sectionLayout(module, project.materialThickness_mm);
+  const widthError = clearWidths(module, Number(project.materialThickness_mm))?.length === 0;
+  if (widthError) return ["Заданная ширина частей больше ширины модуля. Уменьшите её в «Полках в частях»."];
+  if (!hasSectionShelves(module)) return [];
   const problems = sections.filter((section) => section.error).map((section) => `Часть ${section.index + 1}: ${section.error}.`);
   if (nonNegativeInteger(module.shelves_count, 0)) {
     problems.push("Заданы и полки на всю ширину, и полки в частях. Общие полки проходят сквозь перегородку, уберите их.");

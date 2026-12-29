@@ -6,7 +6,7 @@ import { calculateShelfDrilling } from "../src/domain/drilling.js";
 import { drillingExportProblems } from "../src/domain/drawer-sets.js";
 import {
   drillingFaces, equalizeSectionShelves, moveSectionShelf, sectionLayout, sectionShelfProblems,
-  setSectionShelfCount, setSectionShelfMode, splitCommonShelves
+  partitionLayout, setSectionWidth, setSectionShelfCount, setSectionShelfMode, splitCommonShelves
 } from "../src/domain/section-shelves.js";
 import { renderModuleIsometric } from "../src/renderers/module-isometric.js";
 import { renderProjectDrillingPages } from "../src/exports/project-drilling-pages.js";
@@ -127,4 +127,35 @@ test("the block is one collapsed line and drawings show the shelves", () => {
   assert.equal((page.match(/data-part="section-shelf"/g) || []).length, 3);
   assert.equal((page.match(/data-drill-kind="shelf"/g) || []).length, 3);
   assert.equal((renderSectionShelvesPdfPage(m, p).match(/<figure>/g) || []).length, 2);
+});
+
+test("unequal parts: fixed widths, the rest is shared, shelves are cut per part", () => {
+  const m = cabinet({ width_mm: 1000, partitions_count: 2 }), p = project(m); // в свету 936
+  assert.equal(setSectionWidth(m, p, 0, 300), true);
+  assert.deepEqual(sectionLayout(m, 16).map((section) => section.width), [300, 318, 318]);
+  assert.equal(setSectionWidth(m, p, 1, 200.5), true);
+  assert.deepEqual(sectionLayout(m, 16).map((section) => section.width), [300, 200.5, 435.5]);
+  assert.deepEqual(partitionLayout(m, 16, 968, 16).partitions.map(Math.round), [316, 533]);
+  setSectionShelfCount(m, 0, 2);
+  setSectionShelfCount(m, 2, 3);
+  const cut = calculateExtendedDetails(p).items.filter((item) => item.partName === "Полка");
+  assert.deepEqual(cut.map((item) => [item.width_mm, item.qty]), [[300, 2], [435.5, 3]]);
+  assert.equal(new Set(cut.map((item) => item.id)).size, 2);
+  // Последняя заданная часть освобождает соседнюю, сумма всегда сходится.
+  assert.equal(setSectionWidth(m, p, 2, 400), true);
+  assert.deepEqual(sectionLayout(m, 16).map((section) => section.width), [300, 236, 400]);
+  assert.equal(setSectionWidth(m, p, 0, 540), false);
+  m.width_mm = 1100;
+  assert.deepEqual(sectionLayout(m, 16).map((section) => section.width), [300, 336, 400]);
+  m.width_mm = 700;
+  assert.match(drillingExportProblems(m, p)[0], /больше ширины модуля/);
+});
+
+test("widths follow the partition count and pixels keep the same proportions", () => {
+  const m = cabinet({ sectionWidths_mm: [200, null] });
+  const px = partitionLayout(m, 0, 292, 8, 16);
+  assert.deepEqual(px.widths.map(Math.round), [100, 184]);
+  m.partitions_count = 0;
+  assert.deepEqual(sectionLayout(m, 16), []);
+  assert.deepEqual(partitionLayout(m, 0, 292, 8, 16).partitions, []);
 });

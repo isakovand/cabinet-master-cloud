@@ -108,10 +108,10 @@ export function buildModuleShapeCommands(module, box, options = {}) {
   if (moduleType === MODULE_TYPE_CABINET) {
     buildModulePreviewOffsets(module, innerY, innerHeight, thickness, options.workingShelfGaps || [])
       .forEach((top) => commands.push(board(innerX, top, innerWidth, thickness)));
-    const parts = partitionLayout(module.partitions_count, innerX, innerWidth, thickness);
+    const parts = partitionLayout(module, innerX, innerWidth, thickness, Number(options.materialThicknessMm) || 16.5);
     parts.partitions.forEach((position) => commands.push(board(position, innerY, thickness, innerHeight)));
     for (const section of sectionLayout(module, Number(options.materialThicknessMm) || 16.5)) {
-      if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.width, thickness)));
+      if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.widths[section.index], thickness)));
     }
   }
   if(hangerOpeningIndices(module).length){

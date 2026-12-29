@@ -14,7 +14,7 @@ import {
   MODULE_TYPE_SINK
 } from "../config.js";
 import { clampNumber, positiveInteger, round1 } from "../utils.js";
-import { countSectionShelves, sectionLayout } from "./section-shelves.js";
+import { copySectionWidths, countSectionShelves, sectionLayout } from "./section-shelves.js";
 import { backDepthAllowance, moduleHasBack, drawerSlideBaseSystem, moduleSupportsDrawers, moduleSupportsShelves, normalizeDrawer, normalizeProject } from "./project.js";
 
 /**
@@ -143,8 +143,14 @@ export function calculateBaseDetails(rawProject, options = {}) {
     }
     const sectionShelves = countSectionShelves(module);
     if (sectionShelves) {
-      // Части одинаковы по ширине, поэтому все их полки — одна деталь.
-      items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, sectionLayout(module, project.materialThickness_mm)[0].width, Math.max(0, workingDepth - 5), sectionShelves * qty, material, `auto:${module.id}:Полка:sections`));
+      // Полки одинаковой ширины — одна деталь, из какой бы части они ни были.
+      const byWidth = new Map();
+      for (const { width, marks } of sectionLayout(module, project.materialThickness_mm)) {
+        if (marks.length) byWidth.set(width, (byWidth.get(width) || 0) + marks.length);
+      }
+      const customWidths = copySectionWidths(module).length > 0;
+      byWidth.forEach((count, width) => items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, width, Math.max(0, workingDepth - 5), count * qty, material,
+        `auto:${module.id}:Полка:sections${customWidths ? `:${width}` : ""}`)));
     }
     if (cabinet && module.partitions_count > 0) {
       if (sectionShelves && module.partitions_count > 1) {
