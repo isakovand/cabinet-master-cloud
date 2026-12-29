@@ -349,3 +349,32 @@ test('переполненное хранилище не мешает облак
   assert.equal(statuses.at(-1)?.state, 'saved');
   store.dispose();
 });
+
+test('при полностью заблокированном хранилище проект открывается и сохраняется', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const server = installServer(1, 'Исходный');
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new Error('SecurityError'); }
+  });
+  t.after(() => Object.defineProperty(globalThis, 'localStorage', original));
+
+  const statuses: CloudProjectStatus[] = [];
+  const store = new CloudProjectStore(server.open(), (status) => statuses.push(status));
+  await store.prepare();
+  const { data } = store.load();
+  assert.equal(data.projectName, 'Исходный');
+  store.finishLoading(data);
+  store.save(doc('Правка').data);
+  await store.flushNow();
+  assert.deepEqual(server.projects.get('project-1'), { revision: 2, name: 'Правка' });
+  assert.equal(statuses.at(-1)?.state, 'saved');
+
+  server.offline = true;
+  store.save(doc('Без сети').data);
+  await store.flushNow();
+  assert.equal(statuses.at(-1)?.message, 'Не сохранено — не закрывайте страницу');
+  store.clear();
+  store.dispose();
+});

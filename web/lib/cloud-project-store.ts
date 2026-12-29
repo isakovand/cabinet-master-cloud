@@ -177,14 +177,20 @@ export class CloudProjectStore {
     else this.report('saved', 'Сохранено');
   }
 
+  // Any localStorage access throws when the browser blocks storage entirely.
   private readDraft(): Draft | null {
-    const raw = localStorage.getItem(this.draftKey);
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(this.draftKey);
+    } catch (error) {
+      console.warn('Cabinet Master browser storage is unavailable.', error);
+    }
     if (!raw) return null;
     try {
       const draft = JSON.parse(raw);
       if (draft?.data && typeof draft.data === 'object') return draft;
     } catch {
-      localStorage.removeItem(this.draftKey);
+      this.removeDraft();
     }
     return null;
   }
@@ -206,7 +212,12 @@ export class CloudProjectStore {
   }
 
   private removeDraft() {
-    if (!this.draftSlotBusy) localStorage.removeItem(this.draftKey);
+    if (this.draftSlotBusy) return;
+    try {
+      localStorage.removeItem(this.draftKey);
+    } catch {
+      // Nothing was stored, so there is nothing to remove.
+    }
   }
 
   private switchToCopy(id: string) {
