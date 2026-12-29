@@ -4,6 +4,7 @@ import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM, DRAWER_TYPE_REAR_300
 import { round1 } from "../utils.js";
 import { calculateDrawerParts } from "./details.js";
 import { calculateShelfDrilling, hangerOpeningIndices, shelfOpeningsFromMarks } from "./drilling.js";
+import { sectionShelfProblems } from "./section-shelves.js";
 import { drawerFloorOffset, drawerGuideSlots } from "./drawer-guides.js";
 import {
   clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
@@ -401,7 +402,7 @@ export function needsAxisOffset(project, settings) {
 /** Why this module's stored holes must not reach a CNC file, or "" when they are current. */
 export function drillingExportProblems(module, project, settings) {
   const drilling = calculateShelfDrilling(module, project);
-  const problems = [drilling.guidePatternError, drilling.hangerError];
+  const problems = [drilling.guidePatternError, drilling.hangerError, ...sectionShelfProblems(module, project)];
   if ((module.drawers || []).some(drawer => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
     // A failed recalculation leaves the previous axes in place.
     if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {

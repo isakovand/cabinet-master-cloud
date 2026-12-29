@@ -5,6 +5,7 @@ import { modulePaint } from "./module-appearance.js";
 import { DRAWER_TYPE_REAR_300, LEG_HEIGHT_MM, MODULE_TYPE_CHEBURASHKA } from "../config.js";
 import { calculateBaseDetails, calculateDrawerParts, countModuleLegs } from "../domain/details.js";
 import { calculateShelfDrilling, calculateBottomDrillShapes } from "../domain/drilling.js";
+import { drillingFaces, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { copyFacades, distributeFacades, facadeBottomThickness, facadeAxisRule, planFacades, copyOpeningFacades, planOpeningFacades } from "../domain/facades.js";
 import { normalizeModule } from "../domain/project.js";
 import { escapeHtml } from "../ui/html.js";
@@ -145,7 +146,7 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
     face([[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],front);
     const inner = name === "left" || (name === "drawer-side" && x < w/2);
     face([[X,y,z],[X,Y,z],[X,Y,Z],[X,y,Z]],name === "foot" ? "#303536" : inner ? paint.inner ?? side : side);
-    const floor = ["shelf","bottom","drawer-bottom"].includes(name);
+    const floor = ["shelf","section-shelf","bottom","drawer-bottom"].includes(name);
     face([[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z]],floor ? paint.floor ?? cap : cap);
     lines.push("</g>");
   }
@@ -177,7 +178,7 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
       face([[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]],"#729c95","none");
     }
   }
-  if (detailed) for (const p of g.drilling.points) {
+  if (detailed) for (const p of drillingFaces(m, project)[0].points) {
     const [cx,cy]=projectPoint(t,p.x,h-p.y);
     lines.push(`<circle cx="${cx}" cy="${cy}" r="4" fill="${p.invalid?"#ba3434":ink}"/>`);
   }
@@ -204,10 +205,16 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
     }});
   });
   layers.sort((a,b)=>b.offset-a.offset).forEach(layer=>layer.draw());
-  for (let i=1;i<=m.partitions_count;i++) {
-    const x=t+(w-2*t)*i/(m.partitions_count+1)-t/2;
-    const lower=moduleLowerClearance(m,t);
-    box("partition",x,0,lower,t,d,h-t-lower,edge,paper);
+  // Left to right: each partition hides what stands behind it on its left.
+  const parts=partitionLayout(m.partitions_count,t,w-2*t,t), sections=sectionLayout(m,t);
+  for (let i=0;i<=parts.partitions.length;i++) {
+    const section=sections[i];
+    if (section && !section.error) for (const mark of [...section.marks].reverse())
+      box("section-shelf",section.x,0,h-(mark-5),section.width,Math.max(0,d-5),t,edge,paper);
+    if (i<parts.partitions.length) {
+      const lower=moduleLowerClearance(m,t);
+      box("partition",parts.partitions[i],0,lower,t,d,h-t-lower,edge,paper);
+    }
   }
   if (right) box("right",w-t,0,moduleLowerClearance(m,t),t,d,h-t-moduleLowerClearance(m,t),paper,edge);
   if (rail) box("rail",t,0,h-rail.height_mm,rail.width_mm,t,rail.height_mm,paper,edge);

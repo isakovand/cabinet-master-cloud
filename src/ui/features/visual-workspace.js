@@ -53,7 +53,7 @@ function shelfPanel(m,project,ui){
  return `<div class="visual-shelf-panel"><div class="visual-panel-actions">${numberField("Количество полок","shelfCount",m.shelves_count||0)}${button("Разбить поровну",'data-visual-action="equal-shelves"')}</div>${field}
  <div class="visual-shelf-add"><label class="field"><span>Добавить полку в проём</span><select data-visual-gap>${openings.map(o=>option(o.index,`Проём ${o.index+1} · ${o.clearance} мм`,o.index===(gap?.index??Math.min((index??-1)+1,openings.length-1)))).join("")}</select></label>${button("+ Полка в проём",'data-visual-action="insert-shelf"',false,true)}</div>
  ${gap?"":`<h3>Штанги в проёмах</h3><div class="hanger-options">${openings.map(rodOption).join("")}</div>`}<h3>Все полки корпуса</h3><div class="visual-shelf-list">${marks.map((mark,i)=>button(`Полка ${i+1} · ${mark} мм от верха`,`data-visual-shelf-list="${i}"`,i===index)).join("")||'<p class="empty">В корпусе нет полок.</p>'}</div>
- ${button("Точные зазоры и присадка полок",'data-visual-action="advanced-shelves"')}</div>`;
+ ${button("Точные зазоры и присадка полок",'data-visual-action="advanced-shelves"')}<div data-section-shelves-host></div></div>`;
 }
 
 export function renderVisualWorkspace({host,project,groups,module,group,ui,history,geometry,settings,callbacks}){
@@ -101,7 +101,7 @@ export function renderVisualWorkspace({host,project,groups,module,group,ui,histo
    g.querySelectorAll("[data-visual-select]").forEach(b=>b.hidden=!!query&&!b.textContent.toLowerCase().includes(query)&&!g.querySelector("summary").textContent.toLowerCase().includes(query));
   });
  });
- return {embedded:host.querySelector("[data-visual-embedded]"),historyHost:host.querySelector("[data-visual-history-host]")};
+ return {sectionHost:host.querySelector("[data-section-shelves-host]"),embedded:host.querySelector("[data-visual-embedded]"),historyHost:host.querySelector("[data-visual-history-host]")};
 }
 
 export function openVisualDimension(documentRef,{label,value,submit}){

@@ -14,6 +14,7 @@ import {
   MODULE_TYPE_SINK
 } from "../config.js";
 import { clampNumber, positiveInteger, round1 } from "../utils.js";
+import { countSectionShelves, sectionLayout } from "./section-shelves.js";
 import { backDepthAllowance, moduleHasBack, drawerSlideBaseSystem, moduleSupportsDrawers, moduleSupportsShelves, normalizeDrawer, normalizeProject } from "./project.js";
 
 /**
@@ -140,8 +141,20 @@ export function calculateBaseDetails(rawProject, options = {}) {
     if (moduleSupportsShelves(module) && module.shelves_count > 0) {
       items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, innerWidth, Math.max(0, workingDepth - 5), module.shelves_count * qty, material));
     }
+    const sectionShelves = countSectionShelves(module);
+    if (sectionShelves) {
+      // Части одинаковы по ширине, поэтому все их полки — одна деталь.
+      items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, sectionLayout(module, project.materialThickness_mm)[0].width, Math.max(0, workingDepth - 5), sectionShelves * qty, material, `auto:${module.id}:Полка:sections`));
+    }
     if (cabinet && module.partitions_count > 0) {
-      items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material));
+      if (sectionShelves && module.partitions_count > 1) {
+        // Присадка у перегородок разная, их нельзя считать копиями одной детали.
+        for (let index = 1; index <= module.partitions_count; index += 1) {
+          items.push(item(module.id, `Внутренняя перегородка ${index}`, DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, qty, material, null, { partitionIndex: index }));
+        }
+      } else {
+        items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material, null, sectionShelves ? { partitionIndex: 1 } : {}));
+      }
     }
     if (moduleSupportsDrawers(module)) {
       module.drawers.forEach((rawDrawer, drawerIndex) => {

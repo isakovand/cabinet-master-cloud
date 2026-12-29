@@ -1,4 +1,5 @@
 import { escapeHtml } from "../html.js";
+import { countSectionShelves } from "../../domain/section-shelves.js";
 
 export function buildShelfWorkspaceViewModel({ modules = [], activeModuleId = "", thumbnail, getTypeLabel = (type) => String(type || "") } = {}) {
   const active = modules.find((module) => String(module.id) === String(activeModuleId)) || modules[0] || null;
@@ -10,7 +11,7 @@ export function buildShelfWorkspaceViewModel({ modules = [], activeModuleId = ""
       id: String(module.id),
       typeLabel: getTypeLabel(module.type),
       dimensions: `${module.width_mm} × ${module.height_mm} × ${module.depth_mm} мм`,
-      shelvesCount: Math.max(0, Number(module.shelves_count) || 0),
+      shelvesCount: Math.max(0, Number(module.shelves_count) || 0) + countSectionShelves(module),
       guidesCount: Array.isArray(module.shelfGuides) ? module.shelfGuides.length : 0,
       active: module === active
     })),
@@ -47,6 +48,7 @@ export function renderShelfWorkspaceFeature({ moduleListHost, editorHost, model,
       <label class="field shelf-workspace-count"><span>Количество полок</span><div class="stepper"><button class="stepper-button" data-shelf-count-step="-1" type="button">−</button><input data-shelf-count type="number" min="0" step="1" value="${module.shelvesCount}" /><button class="stepper-button" data-shelf-count-step="1" type="button">+</button></div></label>
     </div>
     <div class="drawer-workspace-readonly">Габариты корпуса изменяются на основной странице. Настройки ниже сразу используются в проекте и расчётах.</div>
+    <div data-section-shelves-host></div>
     <div data-facade-host></div>
     <div data-shelf-editor-host></div>
     <div data-guide-editor-host></div>`;
@@ -59,6 +61,7 @@ export function renderShelfWorkspaceFeature({ moduleListHost, editorHost, model,
   countInput?.addEventListener("blur", commit);
 
   return {
+    sectionHost: editorHost.querySelector("[data-section-shelves-host]"),
     facadeHost: editorHost.querySelector("[data-facade-host]"),
     shelfHost: editorHost.querySelector("[data-shelf-editor-host]"),
     guideHost: editorHost.querySelector("[data-guide-editor-host]")

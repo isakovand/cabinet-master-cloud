@@ -3,6 +3,7 @@ import { renderAdjustableLegFront } from "./adjustable-leg.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
 import { renderDrillingAnnotations } from "./drilling-annotations.js";
+import { partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
 
@@ -103,7 +104,15 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       let g;
       if(geometry) try{g=geometry(m)}catch{}
       for (const at of g?.shelves||[]) lines.push(rect(x+t,y+at*scale-t,w-2*t,t,board));
-      for (let i=1;i<=Number(m.partitions_count||0);i++) lines.push(rect(x+t+(w-2*t)*i/(m.partitions_count+1)-t/2,y+t,t,h-t-moduleLowerClearance(m,thickness)*scale,board));
+      const parts=partitionLayout(m.partitions_count,x+t,w-2*t,t), sections=sectionLayout(m,thickness);
+      for (const at of parts.partitions) lines.push(rect(at,y+t,t,h-t-moduleLowerClearance(m,thickness)*scale,board));
+      for (const section of sections) {
+        if(section.error||!section.marks.length)continue;
+        const left=parts.sections[section.index];
+        for (const mark of section.marks) lines.push(rect(left,y+(mark-5)*scale-t,parts.width,t,'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
+        // Same datum as the side panel: from its top end to the hole centre.
+        if(drillingSheet) drillLabels.push(renderDrillingAnnotations({height:bodyHeight,marksTop:section.marks,points:[]},{x:left,y,width:parts.width,height:h},scale));
+      }
       for(const drawer of g?.drawers||[]) {
         const bh=drawer.height*scale;
         lines.push(rect(x+t+1,y+drawer.bottom*scale-bh,w-2*t-2,bh,'fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
@@ -120,6 +129,8 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
             lines.push(rect(x+t,y+a,w-2*t,b-a,`data-visual-opening="${index}" data-visual-module="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="Выбрать проём ${index+1} в ${escapeHtml(m.id)}" fill="${isOpen?"#e9f5dc":"transparent"}" fill-opacity="${isOpen?".22":"1"}" stroke="${isOpen?"#659342":"none"}" stroke-dasharray="4 3"`));
           }
         }
+        if(selected&&visualEditor.tab==="shelves"&&visualEditor.sectionIndex!=null&&sections[visualEditor.sectionIndex])
+          lines.push(rect(parts.sections[visualEditor.sectionIndex],y+t,parts.width,h-t-moduleLowerClearance(m,thickness)*scale,'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
         for(const [index,at] of (g?.shelves||[]).entries()){
           const sy=round1(y+(at-thickness/2)*scale);
           const isSelected=selected&&visualEditor.shelfIndex===index&&visualEditor.tab==="shelves";

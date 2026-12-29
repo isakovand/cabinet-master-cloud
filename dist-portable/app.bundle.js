@@ -1191,10 +1191,223 @@
   }
   var MIRRORED_SIDE_PART_NAME = "\u041F\u0440\u0430\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430";
   function isMirroredSidePart(piece) {
-    return piece?.partName === MIRRORED_SIDE_PART_NAME;
+    return piece?.partName === MIRRORED_SIDE_PART_NAME || piece?.mirrored === true;
   }
   function drillLocalX(placement, x) {
     return isMirroredSidePart(placement) ? placement.width_mm - x : x;
+  }
+
+  // src/domain/section-shelves.js
+  var MARK_BELOW_SHELF_MM = 5;
+  var MAX_SECTION_SHELVES = 100;
+  function sectionCount(module) {
+    const partitions = module?.type === MODULE_TYPE_CABINET ? nonNegativeInteger(module.partitions_count, 0) : 0;
+    return partitions ? partitions + 1 : 0;
+  }
+  function copySectionShelves(module) {
+    const result = {};
+    const source = module?.sectionShelves;
+    if (!source || typeof source !== "object") return result;
+    for (let index = 0; index < sectionCount(module); index += 1) {
+      const raw = source[index];
+      const custom = Array.isArray(raw?.marks_mm) && raw.marks_mm.length && raw.marks_mm.every((mark) => Number.isFinite(Number(mark))) ? raw.marks_mm.slice(0, MAX_SECTION_SHELVES).map((mark) => round1(Number(mark))) : null;
+      const count2 = custom ? custom.length : Math.min(MAX_SECTION_SHELVES, nonNegativeInteger(raw?.count, 0));
+      if (!count2) continue;
+      const modes = Array.from({ length: count2 }, (_, i) => raw.modes?.[i] === 1 ? 1 : 3);
+      result[index] = { count: count2, ...custom ? { marks_mm: custom } : {}, ...modes.includes(1) ? { modes } : {} };
+    }
+    return result;
+  }
+  var hasSectionShelves = (module) => Object.keys(copySectionShelves(module)).length > 0;
+  var countSectionShelves = (module) => Object.values(copySectionShelves(module)).reduce((sum, section) => sum + section.count, 0);
+  function partitionLayout(count2, innerX, innerWidth, thickness) {
+    const partitions = Math.max(0, Math.round(Number(count2) || 0));
+    const width = (innerWidth - partitions * thickness) / (partitions + 1);
+    return {
+      width,
+      partitions: Array.from({ length: partitions }, (_, i) => innerX + innerWidth * ((i + 1) / (partitions + 1)) - thickness * ((partitions - i) / (partitions + 1))),
+      sections: Array.from({ length: partitions + 1 }, (_, i) => innerX + i * (width + thickness))
+    };
+  }
+  function equalMarks(module, thickness, count2) {
+    const gap = (moduleInteriorHeight(module, thickness) - count2 * thickness) / (count2 + 1);
+    return Array.from({ length: count2 }, (_, i) => round1(thickness + (i + 1) * (gap + thickness) + MARK_BELOW_SHELF_MM));
+  }
+  function sectionLayout(module, materialThickness_mm) {
+    const count2 = sectionCount(module);
+    if (!count2) return [];
+    const t = Math.max(0, clampNumber(materialThickness_mm, 0));
+    const { width, sections } = partitionLayout(count2 - 1, t, Number(module.width_mm) - 2 * t, t);
+    const settings = copySectionShelves(module);
+    const lower = Number(module.height_mm) - moduleLowerClearance(module, t);
+    return sections.map((x, index) => {
+      const setting = settings[index];
+      const marks = !setting ? [] : setting.marks_mm ?? equalMarks(module, t, setting.count);
+      const fits2 = marks.every((mark, i) => {
+        const underside = mark - MARK_BELOW_SHELF_MM;
+        const ceiling = i ? marks[i - 1] - MARK_BELOW_SHELF_MM : t;
+        return underside - t >= ceiling - 0.05 && underside <= lower + 0.05;
+      });
+      return {
+        index,
+        x,
+        width: round1(width),
+        marks,
+        modes: marks.map((_, i) => setting.modes?.[i] === 1 ? 1 : 3),
+        custom: Boolean(setting?.marks_mm),
+        error: !marks.length ? "" : width <= 0 ? "\u0447\u0430\u0441\u0442\u044C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0443\u0437\u043A\u0430\u044F \u0434\u043B\u044F \u043F\u043E\u043B\u043A\u0438" : fits2 ? "" : "\u043F\u043E\u043B\u043A\u0438 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435"
+      };
+    });
+  }
+  function setSectionShelfCount(module, index, count2) {
+    const next = copySectionShelves(module);
+    const modes = next[index]?.modes;
+    next[index] = { count: count2, ...modes ? { modes: Array.from({ length: count2 }, (_, i) => modes[i] ?? modes.at(-1)) } : {} };
+    store(module, next);
+  }
+  function setSectionShelfMode(module, index, mode) {
+    const next = copySectionShelves(module);
+    if (!next[index]) return;
+    next[index].modes = Array.from({ length: next[index].count }, () => mode === 1 ? 1 : 3);
+    store(module, next);
+  }
+  function moveSectionShelf(module, project, index, shelfIndex, mark) {
+    const section = sectionLayout(module, project.materialThickness_mm)[index];
+    if (!section || !(shelfIndex in section.marks) || !Number.isFinite(mark)) return false;
+    const marks = [...section.marks];
+    marks[shelfIndex] = round1(mark);
+    const draft = { ...module, sectionShelves: { ...copySectionShelves(module) } };
+    draft.sectionShelves[index] = { ...draft.sectionShelves[index], marks_mm: marks };
+    if (sectionLayout(draft, project.materialThickness_mm)[index].error) return false;
+    store(module, draft.sectionShelves);
+    return true;
+  }
+  function equalizeSectionShelves(module, index) {
+    const next = copySectionShelves(module);
+    if (next[index]) delete next[index].marks_mm;
+    store(module, next);
+  }
+  function splitCommonShelves(module, project) {
+    const count2 = nonNegativeInteger(module?.shelves_count, 0);
+    if (!count2 || !sectionCount(module) || hangerOpeningIndices(module).length || Object.keys(module.openingFacadeSchemes || {}).length) return false;
+    const marks = calculateShelfDrilling(module, project).marksTop;
+    const modes = marks.map((_, i) => module.shelfHoleModes?.[i] === 1 ? 1 : 3);
+    store(module, Object.fromEntries(Array.from({ length: sectionCount(module) }, (_, i) => [i, { count: count2, marks_mm: marks, modes }])));
+    Object.assign(module, { shelves_count: 0, shelfGaps_mm: [], shelfGapLocks: [], shelfHoleModes: [] });
+    return true;
+  }
+  function store(module, value) {
+    module.sectionShelves = value;
+    const clean = copySectionShelves(module);
+    if (Object.keys(clean).length) module.sectionShelves = clean;
+    else delete module.sectionShelves;
+  }
+  function sectionPoints(section, board2, offsetY = 0) {
+    const radius = SHELF_HOLE_DIAMETER_MM / 2;
+    return (section?.marks || []).flatMap((mark, shelfIndex) => {
+      const rows = section.modes[shelfIndex] === 1 ? [0] : [-SHELF_HOLE_VERTICAL_OFFSET_MM, 0, SHELF_HOLE_VERTICAL_OFFSET_MM];
+      return rows.flatMap((dy) => [board2.edgeFront, board2.width - board2.edgeBack].map((x) => {
+        const point = { sectionIndex: section.index, shelfIndex, x: round1(x), y: round1(mark + dy - offsetY) };
+        point.invalid = point.x < radius || point.x > board2.width - radius || point.y < radius || point.y > board2.height - radius;
+        return point;
+      }));
+    });
+  }
+  function drillingFaces(module, project) {
+    const base = calculateShelfDrilling(module, project);
+    const t = Math.max(0, clampNumber(project?.materialThickness_mm, 0));
+    const sections = sectionLayout(module, t);
+    const edges = { edgeFront: round1(Math.max(0, clampNumber(module.shelfHoleEdgeFront_mm, DEFAULT_SHELF_HOLE_EDGE_MM))), edgeBack: round1(Math.max(0, clampNumber(module.shelfHoleEdgeBack_mm, DEFAULT_SHELF_HOLE_EDGE_MM))) };
+    const side = { ...edges, width: base.width, height: base.height };
+    const partition = { ...edges, width: base.width, height: round1(moduleInteriorHeight(module, t)) };
+    const face = (key, title, board2, points, mirrored, partitionIndex) => ({ key, title, width: board2.width, height: board2.height, points, mirrored, ...partitionIndex ? { partitionIndex } : {} });
+    const single = sections.length === 2;
+    return [
+      face("left", "\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430", side, [...base.points, ...sectionPoints(sections[0], side)], false),
+      ...sections.slice(1).flatMap((section, i) => {
+        const name = single ? "\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430" : `\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430 ${i + 1}`;
+        return [
+          face(`partition${i + 1}-left`, `${name}, \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${i + 1}`, partition, sectionPoints(sections[i], partition, t), true, i + 1),
+          face(`partition${i + 1}-right`, `${name}, \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${i + 2}`, partition, sectionPoints(section, partition, t), false, i + 1)
+        ];
+      }),
+      face("right", "\u041F\u0440\u0430\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430", side, [...base.points, ...sectionPoints(sections.at(-1), side)], true)
+    ];
+  }
+  var pointsKey = (points) => points.map((point) => `${point.x}:${point.y}`).sort().join("|");
+  function partitionMachining(module, project, partitionIndex) {
+    const [left, right] = drillingFaces(module, project).filter((face2) => face2.partitionIndex === partitionIndex);
+    if (!left) return { points: [], mirrored: false, note: "" };
+    const face = right.points.length ? right : left;
+    const other = face === right ? left : right;
+    const name = left.title.split(",")[0];
+    const note = !other.points.length ? "" : pointsKey(left.points) === pointsKey(right.points) ? `${module.id}: ${name}, \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0442. \u0412 \u0444\u0430\u0439\u043B \u0427\u041F\u0423 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u043E\u0434\u0438\u043D \u0440\u0430\u0437: \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043D\u0430\u0441\u043A\u0432\u043E\u0437\u044C \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0432\u0435\u0440\u043D\u0438\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u044C.` : `${module.id}: ${name}, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0440\u0430\u0437\u043D\u0430\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D. \u0412 \u0444\u0430\u0439\u043B\u0435 \u0427\u041F\u0423 \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${partitionIndex + 1}, \u0432\u0442\u043E\u0440\u0443\u044E \u0441\u0442\u043E\u0440\u043E\u043D\u0443 \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043F\u043E \xABSVG \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438\xBB \u0438\u043B\u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043E\u0447\u043D\u043E\u043C\u0443 \u043B\u0438\u0441\u0442\u0443.`;
+    return { points: face.points, mirrored: face.mirrored, note };
+  }
+  function sectionShelfProblems(module, project) {
+    if (!hasSectionShelves(module)) return [];
+    const sections = sectionLayout(module, project.materialThickness_mm);
+    const problems = sections.filter((section) => section.error).map((section) => `\u0427\u0430\u0441\u0442\u044C ${section.index + 1}: ${section.error}.`);
+    if (nonNegativeInteger(module.shelves_count, 0)) {
+      problems.push("\u0417\u0430\u0434\u0430\u043D\u044B \u0438 \u043F\u043E\u043B\u043A\u0438 \u043D\u0430 \u0432\u0441\u044E \u0448\u0438\u0440\u0438\u043D\u0443, \u0438 \u043F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445. \u041E\u0431\u0449\u0438\u0435 \u043F\u043E\u043B\u043A\u0438 \u043F\u0440\u043E\u0445\u043E\u0434\u044F\u0442 \u0441\u043A\u0432\u043E\u0437\u044C \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443, \u0443\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0445.");
+    }
+    if (!problems.length && drillingFaces(module, project).some((face) => face.points.some((point) => point.sectionIndex !== void 0 && point.invalid))) {
+      problems.push("\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u044F\u0445 \u0432\u044B\u0445\u043E\u0434\u044F\u0442 \u0437\u0430 \u043A\u0440\u0430\u0439 \u0434\u0435\u0442\u0430\u043B\u0438.");
+    }
+    return problems;
+  }
+
+  // src/ui/html.js
+  function escapeHtml(value) {
+    return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  }
+
+  // src/ui/features/section-shelves.js
+  var shelves = (count2) => {
+    const last = count2 % 10, tens = count2 % 100;
+    return `${count2} ${last === 1 && tens !== 11 ? "\u043F\u043E\u043B\u043A\u0430" : last > 1 && last < 5 && (tens < 12 || tens > 14) ? "\u043F\u043E\u043B\u043A\u0438" : "\u043F\u043E\u043B\u043E\u043A"}`;
+  };
+  function sectionShelvesSummary(module) {
+    return Object.entries(copySectionShelves(module)).map(([index, section]) => `\u0447\u0430\u0441\u0442\u044C ${Number(index) + 1}: ${shelves(section.count)}`).join(", ");
+  }
+  function sectionShelvesHtml(module, project, { open = false, index = 0 } = {}) {
+    const sections = sectionLayout(module, project.materialThickness_mm);
+    if (!sections.length) return "";
+    const current = sections[index] || sections[0];
+    const common = Number(module.shelves_count) || 0;
+    const hasAny = sections.some((section) => section.marks.length);
+    const conflict = common ? `<p class="section-shelves-note">\u0412 \u043C\u043E\u0434\u0443\u043B\u0435 ${shelves(common)} \u043D\u0430 \u0432\u0441\u044E \u0448\u0438\u0440\u0438\u043D\u0443, \u043E\u043D\u0438 \u043F\u0440\u043E\u0445\u043E\u0434\u044F\u0442 \u0441\u043A\u0432\u043E\u0437\u044C \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443.${hasAny ? " \u0423\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0445, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0447\u0430\u0441\u0442\u0435\u0439 \u0431\u044B\u043B\u0430 \u0432\u0435\u0440\u043D\u043E\u0439." : ""}</p>
+      ${hasAny ? "" : '<button type="button" class="button button-light" data-section-split>\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043F\u043E\u043B\u043A\u0438 \u0432 \u043A\u0430\u0436\u0434\u0443\u044E \u0447\u0430\u0441\u0442\u044C</button>'}` : "";
+    const editor = common && !hasAny ? "" : `
+      <div class="section-shelves-parts" role="group" aria-label="\u0427\u0430\u0441\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u044F">${sections.map((section) => `<button type="button" class="button button-light${section === current ? " is-selected" : ""}" data-section-index="${section.index}" aria-pressed="${section === current}">\u0427\u0430\u0441\u0442\u044C ${section.index + 1}${section.marks.length ? ` \xB7 ${section.marks.length}` : ""}</button>`).join("")}</div>
+      <label class="field"><span>\u041F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u0438 ${current.index + 1}</span><div class="stepper"><button class="stepper-button" data-section-step="-1" type="button" aria-label="\u041C\u0435\u043D\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">\u2212</button><input data-section-count type="number" inputmode="numeric" min="0" max="${MAX_SECTION_SHELVES}" step="1" value="${current.marks.length}"><button class="stepper-button" data-section-step="1" type="button" aria-label="\u0411\u043E\u043B\u044C\u0448\u0435 \u043F\u043E\u043B\u043E\u043A">+</button></div></label>
+      <p class="section-shelves-note">\u0428\u0438\u0440\u0438\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 \u0432 \u0441\u0432\u0435\u0442\u0443 ${current.width} \u043C\u043C. \u0427\u0430\u0441\u0442\u0438 \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E, \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E\u0439 \u0448\u0438\u0440\u0438\u043D\u044B.</p>
+      ${current.error ? `<p class="section-shelves-error" role="alert">${escapeHtml(current.error[0].toUpperCase() + current.error.slice(1))}.</p>` : ""}
+      ${current.marks.length ? `<div class="section-shelves-marks">${current.marks.map((mark, i) => `<label class="field"><span>\u041F\u043E\u043B\u043A\u0430 ${i + 1}, \u043C\u043C</span><input data-section-mark="${i}" type="number" inputmode="decimal" step="0.1" min="0" value="${mark}"></label>`).join("")}</div>
+      <p class="section-shelves-note">\u0420\u0430\u0437\u043C\u0435\u0440 \u043E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u0442\u043E\u0440\u0446\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B \u0434\u043E \u0446\u0435\u043D\u0442\u0440\u0430 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F.</p>
+      <label class="field"><span>\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u0434 \u043F\u043E\u043B\u043A\u0443</span><select data-section-mode><option value="3"${current.modes.includes(3) ? " selected" : ""}>\u041F\u043E 3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F</option><option value="1"${current.modes.includes(3) ? "" : " selected"}>\u041F\u043E 1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044E</option></select></label>
+      <div class="section-shelves-actions">${current.custom ? '<button type="button" class="button button-light" data-section-equal>\u0420\u0430\u0441\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443</button>' : ""}<button type="button" class="button button-light" data-section-download>SVG \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438</button></div>` : ""}`;
+    return `<details class="section-shelves"${open ? " open" : ""}><summary><span>\u041F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445</span><small>${escapeHtml(sectionShelvesSummary(module) || "\u043D\u0435\u0442")}</small></summary><div class="section-shelves-body">${conflict}${editor}</div></details>`;
+  }
+  function renderSectionShelvesFeature({ host, module, project, ui, callbacks = {} }) {
+    if (!host) return;
+    host.innerHTML = sectionShelvesHtml(module, project, ui);
+    const details = host.querySelector("details");
+    if (!details) return;
+    details.addEventListener("toggle", () => {
+      if (details.open !== ui.open) callbacks.onToggle?.(details.open);
+    });
+    const index = sectionLayout(module, project.materialThickness_mm)[ui.index] ? ui.index : 0;
+    const count2 = host.querySelector("[data-section-count]");
+    const on = (selector, event, handler) => host.querySelectorAll(selector).forEach((element) => element.addEventListener(event, () => handler(element)));
+    on("[data-section-index]", "click", (button2) => callbacks.onSelect?.(Number(button2.dataset.sectionIndex)));
+    on("[data-section-step]", "click", (button2) => callbacks.onCount?.(index, Number(count2.value) + Number(button2.dataset.sectionStep)));
+    on("[data-section-count]", "change", (input) => callbacks.onCount?.(index, input.value === "" ? NaN : Number(input.value)));
+    on("[data-section-mark]", "change", (input) => callbacks.onMark?.(index, Number(input.dataset.sectionMark), input.value === "" ? NaN : Number(input.value)));
+    on("[data-section-mode]", "change", (select) => callbacks.onMode?.(index, Number(select.value)));
+    on("[data-section-equal]", "click", () => callbacks.onEqual?.(index));
+    on("[data-section-split]", "click", () => callbacks.onSplit?.());
+    on("[data-section-download]", "click", () => callbacks.onDownload?.());
   }
 
   // src/domain/visual-shelves.js
@@ -1238,11 +1451,6 @@
     setHangerOpenings(module, rods.map((i) => i > openingIndex ? i + 1 : i));
     renumberOpeningFacades(module, (i) => i > openingIndex ? i + 1 : i);
     return true;
-  }
-
-  // src/ui/html.js
-  function escapeHtml(value) {
-    return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
   }
 
   // src/ui/features/visual-history.js
@@ -2028,7 +2236,7 @@
   function drillingAxes(drilling) {
     if (!drilling || !(drilling.height > 0)) return { shelves: [], guides: [], hangers: [] };
     const inside = (y) => Number.isFinite(y) && y >= 0 && y <= drilling.height;
-    const shelves = (drilling.marksTop || []).filter(inside).map((y) => ({ y: round1(y), size: round1(y), invalid: (drilling.points || []).some((p) => p.kind !== "guide" && p.invalid && p.shelfIndex === (drilling.marksTop || []).indexOf(y)) }));
+    const shelves2 = (drilling.marksTop || []).filter(inside).map((y) => ({ y: round1(y), size: round1(y), invalid: (drilling.points || []).some((p) => p.kind !== "guide" && p.invalid && p.shelfIndex === (drilling.marksTop || []).indexOf(y)) }));
     const axes = /* @__PURE__ */ new Map();
     for (const point of drilling.points || []) {
       if (point.kind !== "guide" || !inside(point.y)) continue;
@@ -2040,11 +2248,11 @@
       });
     }
     const hangers = (drilling.points || []).filter((p) => p.kind === "hanger" && inside(p.y)).map((p) => ({ y: round1(p.y), size: round1(p.y), invalid: p.invalid, hanger: true }));
-    return { shelves, hangers, guides: [...axes.values()].sort((a, b) => a.y - b.y) };
+    return { shelves: shelves2, hangers, guides: [...axes.values()].sort((a, b) => a.y - b.y) };
   }
   function renderDrillingAnnotations(drilling, box, scale) {
-    const { shelves, guides, hangers } = drillingAxes(drilling);
-    const upper = [...shelves, ...hangers];
+    const { shelves: shelves2, guides, hangers } = drillingAxes(drilling);
+    const upper = [...shelves2, ...hangers];
     if (!(box.width > 0 && box.height > 0 && scale > 0)) return "";
     const result = [];
     const opposingRows = upper.some((s) => guides.some((g) => Math.abs(s.y - g.y) * scale < 24));
@@ -2079,7 +2287,7 @@
   // src/renderers/front-annotations.js
   function renderFrontAnnotations(g, projectPoint, { fontSize, scale = 1, overview = false, muted = false } = {}) {
     if (!g || !(g.w > 0 && g.h > 0)) return "";
-    const { w, t, shelves, shelfOpenings, facadePlan } = g;
+    const { w, t, shelves: shelves2, shelfOpenings, facadePlan } = g;
     const point = (x, y) => projectPoint(x, y).map(round1);
     const line = (x, y) => point(x, y).join(" ");
     const lines = [];
@@ -2090,7 +2298,7 @@
         lines.push(`<polygon data-facade-outline="${i + 1}" points="${[[a, f.top], [b, f.top], [b, end], [a, end]].map((p) => point(...p).join(",")).join(" ")}" fill="none" stroke="${muted ? "#c4c7c8" : "#436f68"}" stroke-width="1.25" stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none"><title>\u0424\u0430\u0441\u0430\u0434 ${i + 1}: ${width} \xD7 ${f.height} \u043C\u043C</title></polygon>`);
       }
     }
-    if (shelves?.length && shelfOpenings?.length) {
+    if (shelves2?.length && shelfOpenings?.length) {
       const inside = Math.max(0, w - 2 * t);
       const x = t + inside * (muted ? 0.5 : 0.22);
       const F = fontSize ?? Math.min(Math.max(w, g.h) * 0.052, w * 0.105) * scale;
@@ -2204,7 +2412,14 @@
         } catch {
         }
         for (const at of g?.shelves || []) lines.push(rect(x + t, y + at * scale - t, w - 2 * t, t, board2));
-        for (let i = 1; i <= Number(m.partitions_count || 0); i++) lines.push(rect(x + t + (w - 2 * t) * i / (m.partitions_count + 1) - t / 2, y + t, t, h - t - moduleLowerClearance(m, thickness) * scale, board2));
+        const parts = partitionLayout(m.partitions_count, x + t, w - 2 * t, t), sections = sectionLayout(m, thickness);
+        for (const at of parts.partitions) lines.push(rect(at, y + t, t, h - t - moduleLowerClearance(m, thickness) * scale, board2));
+        for (const section of sections) {
+          if (section.error || !section.marks.length) continue;
+          const left = parts.sections[section.index];
+          for (const mark of section.marks) lines.push(rect(left, y + (mark - 5) * scale - t, parts.width, t, 'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
+          if (drillingSheet) drillLabels.push(renderDrillingAnnotations({ height: bodyHeight, marksTop: section.marks, points: [] }, { x: left, y, width: parts.width, height: h }, scale));
+        }
         for (const drawer of g?.drawers || []) {
           const bh = drawer.height * scale;
           lines.push(rect(x + t + 1, y + drawer.bottom * scale - bh, w - 2 * t - 2, bh, 'fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
@@ -2221,6 +2436,8 @@
               lines.push(rect(x + t, y + a, w - 2 * t, b - a, `data-visual-opening="${index}" data-visual-module="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u043F\u0440\u043E\u0451\u043C ${index + 1} \u0432 ${escapeHtml(m.id)}" fill="${isOpen ? "#e9f5dc" : "transparent"}" fill-opacity="${isOpen ? ".22" : "1"}" stroke="${isOpen ? "#659342" : "none"}" stroke-dasharray="4 3"`));
             }
           }
+          if (selected && visualEditor.tab === "shelves" && visualEditor.sectionIndex != null && sections[visualEditor.sectionIndex])
+            lines.push(rect(parts.sections[visualEditor.sectionIndex], y + t, parts.width, h - t - moduleLowerClearance(m, thickness) * scale, 'data-selected-section="true" pointer-events="none" fill="#e9f5dc" fill-opacity=".35" stroke="#659342" stroke-dasharray="4 3"'));
           for (const [index, at] of (g?.shelves || []).entries()) {
             const sy = round1(y + (at - thickness / 2) * scale);
             const isSelected = selected && visualEditor.shelfIndex === index && visualEditor.tab === "shelves";
@@ -2337,18 +2554,18 @@
     const axes = guideAxes(holes);
     const t = project.materialThickness_mm;
     const rule = facadeAxisRule(project.drawerSlideSystem, settings);
-    const shelves = marksTop.map((y) => round1(y - 5));
+    const shelves2 = marksTop.map((y) => round1(y - 5));
     let limit = MODULE_TYPE_RAIL_HEIGHTS_MM[module.type] || t;
     const slots = [];
     for (const y of axes) {
       const base = round1(y + drawerFloorOffset(project.drawerSlideSystem, settings));
-      for (const shelf of shelves) {
+      for (const shelf of shelves2) {
         if (shelf <= y) limit = Math.max(limit, shelf);
         else if (base > shelf - t) return { error: "\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u043F\u0435\u0440\u0435\u0441\u0435\u043A\u0430\u0435\u0442\u0441\u044F \u0441 \u043F\u043E\u043B\u043A\u043E\u0439. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
       }
       if (base <= limit || y < limit || base > height - t)
         return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u044F \u043C\u0435\u0436\u0434\u0443 \u043E\u0441\u044F\u043C\u0438, \u043F\u043E\u043B\u043A\u0430\u043C\u0438 \u0438 \u043A\u0440\u0430\u044F\u043C\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430." };
-      const floorGap = (project.drawerSlideSystem === "grass" || Number.isFinite(settings?.floorOffsetMm)) && y === axes.at(-1) && !shelves.some((s) => s > y) ? round1(height - t - base) : null;
+      const floorGap = (project.drawerSlideSystem === "grass" || Number.isFinite(settings?.floorOffsetMm)) && y === axes.at(-1) && !shelves2.some((s) => s > y) ? round1(height - t - base) : null;
       const pushClearanceLow = (project.drawerSlideSystem === "grass" || settings?.builtin === "grass") && floorGap != null && round1(height - t - y) < 58;
       slots.push({ floorGap, pushClearanceLow, axis: round1(height - y), available: round1(base - limit), estimated: !!rule });
       limit = base;
@@ -2457,8 +2674,18 @@
       if (moduleSupportsShelves(module) && module.shelves_count > 0) {
         items.push(item(module.id, "\u041F\u043E\u043B\u043A\u0430", DETAIL_GROUP_HORIZONTAL, innerWidth, Math.max(0, workingDepth2 - 5), module.shelves_count * qty, material));
       }
+      const sectionShelves = countSectionShelves(module);
+      if (sectionShelves) {
+        items.push(item(module.id, "\u041F\u043E\u043B\u043A\u0430", DETAIL_GROUP_HORIZONTAL, sectionLayout(module, project.materialThickness_mm)[0].width, Math.max(0, workingDepth2 - 5), sectionShelves * qty, material, `auto:${module.id}:\u041F\u043E\u043B\u043A\u0430:sections`));
+      }
       if (cabinet && module.partitions_count > 0) {
-        items.push(item(module.id, "\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u044F\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430", DETAIL_GROUP_VERTICAL, workingDepth2, innerHeight, module.partitions_count * qty, material));
+        if (sectionShelves && module.partitions_count > 1) {
+          for (let index = 1; index <= module.partitions_count; index += 1) {
+            items.push(item(module.id, `\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u044F\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430 ${index}`, DETAIL_GROUP_VERTICAL, workingDepth2, innerHeight, qty, material, null, { partitionIndex: index }));
+          }
+        } else {
+          items.push(item(module.id, "\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u044F\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430", DETAIL_GROUP_VERTICAL, workingDepth2, innerHeight, module.partitions_count * qty, material, null, sectionShelves ? { partitionIndex: 1 } : {}));
+        }
       }
       if (moduleSupportsDrawers(module)) {
         module.drawers.forEach((rawDrawer, drawerIndex) => {
@@ -2520,10 +2747,10 @@
     const rail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F");
     const shelf = part("\u041F\u043E\u043B\u043A\u0430");
     const drilling = calculateShelfDrilling(m, project);
-    const shelves = drilling.marksTop.map((mark) => round1(mark - 5));
+    const shelves2 = drilling.marksTop.map((mark) => round1(mark - 5));
     const openings = [];
     let start = rail?.height_mm ?? t;
-    for (const offset2 of shelves) {
+    for (const offset2 of shelves2) {
       openings.push([start, offset2 - t]);
       start = offset2;
     }
@@ -2591,7 +2818,7 @@
       ...rearTopRail ? { rearTopRail } : {},
       rail,
       shelf,
-      shelves,
+      shelves: shelves2,
       shelfOpenings: openings,
       facadePlan,
       drilling,
@@ -2604,7 +2831,7 @@
   }
   function renderModuleIsometric(raw, project, settings, detailed = false, { overview = false, showDepth = false } = {}) {
     const g = moduleGeometry(raw, project, settings);
-    const { m, w, h, t, d, bottom, rail, shelves, drawers, legs } = g;
+    const { m, w, h, t, d, bottom, rail, shelves: shelves2, drawers, legs } = g;
     const paint = modulePaint(project.moduleAppearance);
     const { ink, edge, paper, side, top } = paint;
     const ear = m.type === MODULE_TYPE_CHEBURASHKA ? m.cheburashkaEar_mm : 0;
@@ -2629,7 +2856,7 @@
       face([[x, y, z], [X, y, z], [X, y, Z], [x, y, Z]], front);
       const inner = name === "left" || name === "drawer-side" && x < w / 2;
       face([[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]], name === "foot" ? "#303536" : inner ? paint.inner ?? side : side);
-      const floor = ["shelf", "bottom", "drawer-bottom"].includes(name);
+      const floor = ["shelf", "section-shelf", "bottom", "drawer-bottom"].includes(name);
       face([[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], floor ? paint.floor ?? cap : cap);
       lines.push("</g>");
     }
@@ -2660,11 +2887,11 @@
         face([[x, y, t], [X, y, t], [X, Y, t], [x, Y, t]], "#729c95", "none");
       }
     }
-    if (detailed) for (const p of g.drilling.points) {
+    if (detailed) for (const p of drillingFaces(m, project)[0].points) {
       const [cx, cy] = projectPoint(t, p.x, h - p.y);
       lines.push(`<circle cx="${cx}" cy="${cy}" r="4" fill="${p.invalid ? "#ba3434" : ink}"/>`);
     }
-    const layers = shelves.map((offset) => ({ offset, draw: () => box("shelf", t, 0, h - offset, g.shelf.width_mm, g.shelf.height_mm, t, edge, paper) }));
+    const layers = shelves2.map((offset) => ({ offset, draw: () => box("shelf", t, 0, h - offset, g.shelf.width_mm, g.shelf.height_mm, t, edge, paper) }));
     for (const rod of g.drilling.points.filter((p) => p.kind === "hanger" && !p.invalid)) {
       layers.push({ offset: rod.y, draw: () => {
         const [x, y] = projectPoint(t, rod.x, h - rod.y), [X, Y] = projectPoint(w - t, rod.x, h - rod.y);
@@ -2685,10 +2912,15 @@
       } });
     });
     layers.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
-    for (let i = 1; i <= m.partitions_count; i++) {
-      const x = t + (w - 2 * t) * i / (m.partitions_count + 1) - t / 2;
-      const lower = moduleLowerClearance(m, t);
-      box("partition", x, 0, lower, t, d, h - t - lower, edge, paper);
+    const parts = partitionLayout(m.partitions_count, t, w - 2 * t, t), sections = sectionLayout(m, t);
+    for (let i = 0; i <= parts.partitions.length; i++) {
+      const section = sections[i];
+      if (section && !section.error) for (const mark of [...section.marks].reverse())
+        box("section-shelf", section.x, 0, h - (mark - 5), section.width, Math.max(0, d - 5), t, edge, paper);
+      if (i < parts.partitions.length) {
+        const lower = moduleLowerClearance(m, t);
+        box("partition", parts.partitions[i], 0, lower, t, d, h - t - lower, edge, paper);
+      }
     }
     if (right) box("right", w - t, 0, moduleLowerClearance(m, t), t, d, h - t - moduleLowerClearance(m, t), paper, edge);
     if (rail) box("rail", t, 0, h - rail.height_mm, rail.width_mm, t, rail.height_mm, paper, edge);
@@ -2878,7 +3110,7 @@
     return `<div class="visual-shelf-panel"><div class="visual-panel-actions">${numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A", "shelfCount", m.shelves_count || 0)}${button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443", 'data-visual-action="equal-shelves"')}</div>${field2}
  <div class="visual-shelf-add"><label class="field"><span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0432 \u043F\u0440\u043E\u0451\u043C</span><select data-visual-gap>${openings.map((o) => option(o.index, `\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C`, o.index === (gap?.index ?? Math.min((index ?? -1) + 1, openings.length - 1)))).join("")}</select></label>${button("+ \u041F\u043E\u043B\u043A\u0430 \u0432 \u043F\u0440\u043E\u0451\u043C", 'data-visual-action="insert-shelf"', false, true)}</div>
  ${gap ? "" : `<h3>\u0428\u0442\u0430\u043D\u0433\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C\u0430\u0445</h3><div class="hanger-options">${openings.map(rodOption).join("")}</div>`}<h3>\u0412\u0441\u0435 \u043F\u043E\u043B\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</h3><div class="visual-shelf-list">${marks.map((mark, i) => button(`\u041F\u043E\u043B\u043A\u0430 ${i + 1} \xB7 ${mark} \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430`, `data-visual-shelf-list="${i}"`, i === index)).join("") || '<p class="empty">\u0412 \u043A\u043E\u0440\u043F\u0443\u0441\u0435 \u043D\u0435\u0442 \u043F\u043E\u043B\u043E\u043A.</p>'}</div>
- ${button("\u0422\u043E\u0447\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A", 'data-visual-action="advanced-shelves"')}</div>`;
+ ${button("\u0422\u043E\u0447\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A", 'data-visual-action="advanced-shelves"')}<div data-section-shelves-host></div></div>`;
   }
   function renderVisualWorkspace({ host, project, groups: groups2, module, group, ui, history, geometry, settings, callbacks }) {
     if (!host) return;
@@ -2941,7 +3173,7 @@
         g.querySelectorAll("[data-visual-select]").forEach((b) => b.hidden = !!query && !b.textContent.toLowerCase().includes(query) && !g.querySelector("summary").textContent.toLowerCase().includes(query));
       });
     });
-    return { embedded: host.querySelector("[data-visual-embedded]"), historyHost: host.querySelector("[data-visual-history-host]") };
+    return { sectionHost: host.querySelector("[data-section-shelves-host]"), embedded: host.querySelector("[data-visual-embedded]"), historyHost: host.querySelector("[data-visual-history-host]") };
   }
   function openVisualDimension(documentRef, { label, value, submit }) {
     const dialog = documentRef.createElement("div");
@@ -3862,7 +4094,7 @@
   }
   function drillingExportProblems(module, project, settings) {
     const drilling = calculateShelfDrilling(module, project);
-    const problems = [drilling.guidePatternError, drilling.hangerError];
+    const problems = [drilling.guidePatternError, drilling.hangerError, ...sectionShelfProblems(module, project)];
     if ((module.drawers || []).some((drawer) => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
       if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {
         problems.push("\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0435\u0449\u0451 \u043D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u044F\u0449\u0438\u043A\u043E\u0432 \u043D\u0435\u043B\u044C\u0437\u044F \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u0442\u044C.");
@@ -4052,7 +4284,7 @@
   function previewSvg(module, project, plan, drawers, openings) {
     const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = project.materialThickness_mm * scale;
     const w = module.width_mm * scale, h = module.height_mm * scale;
-    const shelves = openings.slice(0, -1).map((opening) => `<rect x="${t}" y="${opening.end * scale}" width="${w - 2 * t}" height="${t}" class="ds-board"/>`).join("");
+    const shelves2 = openings.slice(0, -1).map((opening) => `<rect x="${t}" y="${opening.end * scale}" width="${w - 2 * t}" height="${t}" class="ds-board"/>`).join("");
     const fronts = plan.fronts.map((front, index) => {
       const y = front.top * scale, fh = front.height * scale, side = drawers?.[index];
       const big = fh > 34;
@@ -4060,7 +4292,7 @@
       ${fh > 11 ? `<text x="${w / 2}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
       ${big && side ? `<text x="${w / 2}" y="${y + fh / 2 + 9}" class="ds-side">\u0431\u043E\u0440\u0442 ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
     }).join("");
-    return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}</svg>`;
+    return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${shelves2}${fronts}</svg>`;
   }
   function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
     documentRef.querySelector(".drawer-set-dialog")?.remove();
@@ -4359,7 +4591,7 @@
       }
       const scale = 260 / Math.max(m.height_mm, m.width_mm);
       const width = m.width_mm * scale, height = m.height_mm * scale;
-      const shelves = selected || draft.inset ? calculateShelfDrilling(m, state2).marksTop.map((mark, i) => {
+      const shelves2 = selected || draft.inset ? calculateShelfDrilling(m, state2).marksTop.map((mark, i) => {
         const y = (mark - 5 - thickness) * scale;
         return `<rect data-facade-shelf="${i + 1}" x="${thickness * scale}" y="${y}" width="${Math.max(0, width - 2 * thickness * scale)}" height="${thickness * scale}" fill="#737b80" fill-opacity=".15" stroke="#616b72" stroke-width=".8" stroke-dasharray="3 2"/>`;
       }).join("") : "";
@@ -4370,7 +4602,7 @@
         ${f.axis !== null ? `<path d="M0 ${axis}H${width}" stroke="#b25023" stroke-dasharray="4 3"/>` : ""}
         ${h > 20 && width > 65 ? `<text x="${width / 2}" y="${y + h / 2}" fill="#163d34" font-size="12" text-anchor="middle" dominant-baseline="middle">${i + 1} \xB7 ${f.height}</text>` : ""}`;
       }).join("");
-      el("diagram").innerHTML = `<svg role="img" aria-label="\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445" viewBox="-2 -2 ${width + 4} ${height + 4}">${draft.inset ? `<rect width="${width}" height="${height}" fill="#e4e4e4" stroke="#6c7476"/><rect x="${thickness * scale}" y="${thickness * scale}" width="${Math.max(0, width - 2 * thickness * scale)}" height="${Math.max(0, height - (thickness + bottomThickness) * scale)}" fill="#fff"/>` : ""}${selected ? `<rect x="0" y="${selected.start * scale}" width="${width}" height="${selected.clearance * scale}" fill="none" stroke="#8aac91" stroke-dasharray="3 2"/>` : ""}${shapes}${shelves}</svg>${shelves ? '<div class="facade-note">\u041F\u0443\u043D\u043A\u0442\u0438\u0440 \u2014 \u043F\u043E\u043B\u043A\u0438 \u0432\u043D\u0443\u0442\u0440\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</div>' : ""}`;
+      el("diagram").innerHTML = `<svg role="img" aria-label="\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445" viewBox="-2 -2 ${width + 4} ${height + 4}">${draft.inset ? `<rect width="${width}" height="${height}" fill="#e4e4e4" stroke="#6c7476"/><rect x="${thickness * scale}" y="${thickness * scale}" width="${Math.max(0, width - 2 * thickness * scale)}" height="${Math.max(0, height - (thickness + bottomThickness) * scale)}" fill="#fff"/>` : ""}${selected ? `<rect x="0" y="${selected.start * scale}" width="${width}" height="${selected.clearance * scale}" fill="none" stroke="#8aac91" stroke-dasharray="3 2"/>` : ""}${shapes}${shelves2}</svg>${shelves2 ? '<div class="facade-note">\u041F\u0443\u043D\u043A\u0442\u0438\u0440 \u2014 \u043F\u043E\u043B\u043A\u0438 \u0432\u043D\u0443\u0442\u0440\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</div>' : ""}`;
       const notes = [`\u0428\u0438\u0440\u0438\u043D\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 ${plan.width} \u043C\u043C`];
       if (plan.ready) {
         notes.push("\u041E\u0441\u0438 \u043E\u0442 \u043D\u0438\u0437\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437 \u2014 " + plan.guides.map((g) => g.axisOffset_mm).join(" / ") + " \u043C\u043C");
@@ -5429,6 +5661,7 @@
         stripWidth_mm: round1(piece.stripWidth_mm),
         cutLength_mm: round1(piece.cutLength_mm),
         ...piece.blumTandemSide ? { blumTandemSide: true } : {},
+        ...piece.mirrored ? { mirrored: true } : {},
         partName: piece.partName,
         moduleId: piece.moduleId,
         moduleWidth_mm: round1(Math.max(0, clampNumber(piece.moduleWidth_mm, 0))),
@@ -5470,8 +5703,10 @@
     activeItems.filter((item2) => !isBack(item2) && item2.width_mm > 0 && item2.height_mm > 0).forEach((item2) => {
       const horizontal = [DETAIL_GROUP_HORIZONTAL, DETAIL_GROUP_DRAWER].includes(item2.partGroup);
       const module = moduleById.get(String(item2.moduleId));
-      const drilledSide = module && item2.source === "generated" && ["\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430", "\u041F\u0440\u0430\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430"].includes(item2.partName) && (module.shelves_count > 0 || hangerOpeningIndices(module).length || module.shelfGuidesEnabled && module.shelfGuides?.length);
-      const drillPoints = drilledSide ? calculateShelfDrilling(module, project).points : [];
+      const drilledSide = module && item2.source === "generated" && ["\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430", "\u041F\u0440\u0430\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430"].includes(item2.partName) && (module.shelves_count > 0 || hangerOpeningIndices(module).length || module.shelfGuidesEnabled && module.shelfGuides?.length || hasSectionShelves(module));
+      const partition = module && item2.source === "generated" && item2.partitionIndex ? partitionMachining(module, project, item2.partitionIndex) : null;
+      if (partition?.note) base.warnings.push(partition.note);
+      const drillPoints = partition ? partition.points : !drilledSide ? [] : hasSectionShelves(module) ? drillingFaces(module, project).find((face) => face.title === item2.partName).points : calculateShelfDrilling(module, project).points;
       const drillShapes = module && item2.partName === "\u0414\u043D\u043E" ? calculateBottomDrillShapes(module, item2) : [];
       if (item2.blumTandemSide) {
         drillShapes.push({
@@ -5490,6 +5725,7 @@
         stripWidth_mm: horizontal ? item2.height_mm : item2.width_mm,
         cutLength_mm: horizontal ? item2.width_mm : item2.height_mm,
         blumTandemSide: item2.blumTandemSide,
+        mirrored: partition?.mirrored,
         partName: item2.partName,
         partGroup: item2.partGroup,
         moduleWidth_mm: module?.width_mm || 0,
@@ -5528,10 +5764,10 @@
   // src/exports/cut-notes.js
   function buildCutNotes(projectName, details) {
     const stripWidths = new Map(details.stripPieces.map((piece) => [piece.detailId, piece.stripWidth_mm]));
-    const shelves = details.items.filter((item2) => item2.partName === "\u041F\u043E\u043B\u043A\u0430" && stripWidths.has(item2.id));
-    const total = shelves.reduce((sum, item2) => sum + item2.qty, 0);
+    const shelves2 = details.items.filter((item2) => item2.partName === "\u041F\u043E\u043B\u043A\u0430" && stripWidths.has(item2.id));
+    const total = shelves2.reduce((sum, item2) => sum + item2.qty, 0);
     const operations = [];
-    const rows = shelves.map((item2) => {
+    const rows = shelves2.map((item2) => {
       const blank = stripWidths.get(item2.id);
       const cut = `${item2.moduleId} \xB7 ${item2.qty} \u0448\u0442. \xB7 ${item2.width_mm} \xD7 ${blank} \u043C\u043C`;
       if (blank !== item2.height_mm) {
@@ -7032,7 +7268,7 @@
         id: String(module.id),
         typeLabel: getTypeLabel(module.type),
         dimensions: `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C`,
-        shelvesCount: Math.max(0, Number(module.shelves_count) || 0),
+        shelvesCount: Math.max(0, Number(module.shelves_count) || 0) + countSectionShelves(module),
         guidesCount: Array.isArray(module.shelfGuides) ? module.shelfGuides.length : 0,
         active: module === active
       })),
@@ -7064,6 +7300,7 @@
       <label class="field shelf-workspace-count"><span>\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A</span><div class="stepper"><button class="stepper-button" data-shelf-count-step="-1" type="button">\u2212</button><input data-shelf-count type="number" min="0" step="1" value="${module.shelvesCount}" /><button class="stepper-button" data-shelf-count-step="1" type="button">+</button></div></label>
     </div>
     <div class="drawer-workspace-readonly">\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0438\u0437\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F \u043D\u0430 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435. \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043D\u0438\u0436\u0435 \u0441\u0440\u0430\u0437\u0443 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044E\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0435\u043A\u0442\u0435 \u0438 \u0440\u0430\u0441\u0447\u0451\u0442\u0430\u0445.</div>
+    <div data-section-shelves-host></div>
     <div data-facade-host></div>
     <div data-shelf-editor-host></div>
     <div data-guide-editor-host></div>`;
@@ -7074,6 +7311,7 @@
     countInput?.addEventListener("change", commit);
     countInput?.addEventListener("blur", commit);
     return {
+      sectionHost: editorHost.querySelector("[data-section-shelves-host]"),
       facadeHost: editorHost.querySelector("[data-facade-host]"),
       shelfHost: editorHost.querySelector("[data-shelf-editor-host]"),
       guideHost: editorHost.querySelector("[data-guide-editor-host]")
@@ -7130,7 +7368,7 @@
       const width = dimension(w);
       const height = dimension(h || defaults.height);
       const depth = dimension(d || defaults.depth);
-      const shelves = count(s || defaults.shelves);
+      const shelves2 = count(s || defaults.shelves);
       const qty = count(q || 1);
       const type = t ? typeKey(t) : MODULE_TYPE_CABINET;
       let error = "";
@@ -7139,9 +7377,9 @@
       else if (!(width > thickness * 2 && Number.isFinite(width))) error = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0441 \u0443\u0447\u0451\u0442\u043E\u043C \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D.";
       else if (!(height > thickness * 2 && Number.isFinite(height))) error = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0441 \u0443\u0447\u0451\u0442\u043E\u043C \u0442\u043E\u043B\u0449\u0438\u043D\u044B \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430.";
       else if (!(depth > back && Number.isFinite(depth))) error = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u0441 \u0443\u0447\u0451\u0442\u043E\u043C \u0437\u0430\u0434\u043D\u0435\u0439 \u0441\u0442\u0435\u043D\u043A\u0438.";
-      else if (!Number.isSafeInteger(shelves) || shelves < 0 || (shelves + 2) * thickness >= height) error = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A \u0438 \u0432\u044B\u0441\u043E\u0442\u0443.";
+      else if (!Number.isSafeInteger(shelves2) || shelves2 < 0 || (shelves2 + 2) * thickness >= height) error = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A \u0438 \u0432\u044B\u0441\u043E\u0442\u0443.";
       else if (!Number.isSafeInteger(qty) || qty < 1) error = "\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u0446\u0435\u043B\u044B\u043C \u0447\u0438\u0441\u043B\u043E\u043C \u043E\u0442 1.";
-      else if (qty * (shelves + 6) > 5e3) error = "\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0432 \u0441\u0442\u0440\u043E\u043A\u0435. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0438 \u043F\u043E\u043B\u043A\u0438.";
+      else if (qty * (shelves2 + 6) > 5e3) error = "\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0432 \u0441\u0442\u0440\u043E\u043A\u0435. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0438 \u043F\u043E\u043B\u043A\u0438.";
       if (error) {
         rows.push({ line: index + 1, error });
         errorCount++;
@@ -7154,7 +7392,7 @@
         width_mm: width,
         height_mm: height,
         depth_mm: depth,
-        shelves_count: shelves,
+        shelves_count: shelves2,
         qty,
         partitions_count: 0
       } });
@@ -7176,7 +7414,7 @@
     const dialog = elements2.batchDialog;
     if (!dialog) return;
     const form = dialog.querySelector("form");
-    const { height, depth, shelves, rows } = form.elements;
+    const { height, depth, shelves: shelves2, rows } = form.elements;
     const preview = dialog.querySelector("#batch-preview");
     const summary = dialog.querySelector("#batch-summary");
     const submit = dialog.querySelector("#batch-submit");
@@ -7184,7 +7422,7 @@
       const batch = parseModuleBatch(rows.value, {
         height: height.value,
         depth: depth.value,
-        shelves: shelves.value
+        shelves: shelves2.value
       }, state2);
       submit.disabled = !batch.quantity || batch.errorCount > 0;
       submit.textContent = submit.disabled ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C" : `\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \xB7 ${batch.quantity} \u0448\u0442.`;
@@ -7205,7 +7443,7 @@
       const reference = referenceModule();
       height.value = reference.height_mm;
       depth.value = reference.depth_mm;
-      shelves.value = 0;
+      shelves2.value = 0;
       rows.value = "";
       dialog.querySelector("details").open = false;
       update();
@@ -8055,7 +8293,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
   <div class="shelf-editor-grid"><div><div class="shelf-step-title">\u0428\u0430\u0433 1. \u041E\u0442\u0441\u0442\u0443\u043F\u044B \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0439</div><div class="shelf-offset-grid"><label class="field"><span>\u0421\u043F\u0435\u0440\u0435\u0434\u0438, \u043C\u043C</span><input class="shelf-hole-offset" data-shelf-hole-edge="shelfHoleEdgeFront_mm" data-dimension-input type="number" min="0" step="0.1" value="${model.frontOffset}" /></label><label class="field"><span>\u0421\u0437\u0430\u0434\u0438, \u043C\u043C</span><input class="shelf-hole-offset" data-shelf-hole-edge="shelfHoleEdgeBack_mm" data-dimension-input type="number" min="0" step="0.1" value="${model.backOffset}" /></label></div>
   <div class="shelf-step-head"><div><div class="shelf-step-title">\u0428\u0430\u0433 2. \u0417\u0430\u0437\u043E\u0440\u044B</div><span>\u041E\u0441\u0442\u0430\u0442\u043E\u043A: ${model.remainingMm} \u043C\u043C</span></div></div><div class="shelf-gap-actions"><button class="button button-light shelf-equalize" type="button">\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0432 \u0440\u0430\u0432\u043D\u044B\u0435</button><button class="button button-light shelf-fix-all" type="button">\u0417\u0430\u0444\u0438\u043A\u0441\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432\u0441\u0435</button><button class="button button-light shelf-unfix-all" type="button">\u0421\u043D\u044F\u0442\u044C \u0444\u0438\u043A\u0441\u0430\u0446\u0438\u0438</button></div><div class="gaps-grid">${gaps}</div>
   <div class="shelf-step-title shelf-step-spaced">\u0428\u0442\u0430\u043D\u0433\u0438 \u0434\u043B\u044F \u043E\u0434\u0435\u0436\u0434\u044B</div><div class="hanger-options">${(model.hangers || []).map((o) => `<label class="hanger-option"><input type="checkbox" data-shelf-hanger="${o.index}" ${o.checked ? "checked" : ""} ${!o.checked && !o.fits ? "disabled" : ""}><span>\u0428\u0442\u0430\u043D\u0433\u0430 \xB7 \u043F\u0440\u043E\u0451\u043C ${o.index + 1}<small>${o.clearance} \u043C\u043C${o.fits ? " \xB7 100 \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430" : " \xB7 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430"}</small></span></label><button type="button" class="button button-light" data-opening-facades="${o.index}">\u0424\u0430\u0441\u0430\u0434\u044B \u043F\u0440\u043E\u0451\u043C\u0430 ${o.index + 1}</button>`).join("")}</div><div class="shelf-step-title shelf-step-spaced">\u0428\u0430\u0433 3. \u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043E\u043A</div>${model.shelves.length ? '<p class="shelf-remove-note">\xAB\u0423\u0431\u0440\u0430\u0442\u044C\xBB \u0443\u0434\u0430\u043B\u044F\u0435\u0442 \u043F\u043E\u043B\u043A\u0443 \u0438 \u0435\u0451 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443, \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u044F \u0432\u044B\u0441\u043E\u0442\u044B \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0445.</p>' : ""}<div class="shelf-hole-list">${shelfModes || `<div class="empty">\u0412 \u043C\u043E\u0434\u0443\u043B\u0435 \u043D\u0435\u0442 \u043F\u043E\u043B\u043E\u043A.</div>`}</div>
-  <div class="shelf-step-title shelf-step-spaced">\u0428\u0430\u0433 4. \u0412\u044B\u0433\u0440\u0443\u0437\u043A\u0430</div><button class="button button-primary shelf-download-svg" type="button">\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443 SVG</button></div><div class="shelf-side-preview"><div class="shelf-side-preview-head">\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u0430 \xB7 \u0436\u0438\u0432\u0430\u044F \u0441\u0445\u0435\u043C\u0430 \u043F\u043E\u043B\u043E\u043A</div><div class="shelf-side-preview-box">${model.previewSvg}</div></div></div>
+  <div class="shelf-step-title shelf-step-spaced">\u0428\u0430\u0433 4. \u0412\u044B\u0433\u0440\u0443\u0437\u043A\u0430</div><button class="button button-primary shelf-download-svg" type="button">\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443 SVG</button></div><div class="shelf-side-preview"><div class="shelf-side-preview-head">\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u0430 \xB7 \u0436\u0438\u0432\u0430\u044F \u0441\u0445\u0435\u043C\u0430 \u043F\u043E\u043B\u043E\u043A${model.sectionShelves ? ". \u041F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445 \u0437\u0434\u0435\u0441\u044C \u043D\u0435 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B" : ""}</div><div class="shelf-side-preview-box">${model.previewSvg}</div></div></div>
   <div class="drill-table"><table><thead><tr><th>\u041F\u043E\u043B\u043A\u0430</th><th>\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u0432\u0435\u0440\u0445\u0430, \u043C\u043C</th><th>\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u043D\u0438\u0437\u0430, \u043C\u043C</th><th>\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F</th></tr></thead><tbody>${drills}</tbody></table></div></details>`;
   }
   function renderShelfEditorFeature({ host, model, forceOpen = false, callbacks }) {
@@ -8373,10 +8611,11 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     }
     if (moduleType === MODULE_TYPE_CABINET) {
       buildModulePreviewOffsets(module, innerY, innerHeight, thickness, options.workingShelfGaps || []).forEach((top) => commands.push(board(innerX, top, innerWidth, thickness)));
-      Array.from(
-        { length: Math.max(0, Math.round(module.partitions_count)) },
-        (_, index) => innerX + innerWidth * ((index + 1) / (module.partitions_count + 1))
-      ).forEach((position2) => commands.push(board(position2 - thickness / 2, innerY, thickness, innerHeight)));
+      const parts = partitionLayout(module.partitions_count, innerX, innerWidth, thickness);
+      parts.partitions.forEach((position2) => commands.push(board(position2, innerY, thickness, innerHeight)));
+      for (const section of sectionLayout(module, Number(options.materialThicknessMm) || 16.5)) {
+        if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.width, thickness)));
+      }
     }
     if (hangerOpeningIndices(module).length) {
       const rods = calculateShelfDrilling(module, { materialThickness_mm: Number(options.materialThicknessMm) || 16.5, backPanelEnabled: false }).points.filter((p) => p.kind === "hanger" && !p.invalid);
@@ -8510,13 +8749,35 @@ ${result.validation.errors.slice(0, 5).join("\n")}
   // src/exports/shelf-side-svg.js
   var escapeXml = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
   function buildShelfSideSvg(module, project) {
-    const { width, height, points } = calculateShelfDrilling(module, project);
+    return boardSvg(`${module.id} \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430`, calculateShelfDrilling(module, project));
+  }
+  function buildDrillingFaceSvg(module, face) {
+    return boardSvg(`${module.id} ${face.title}`, { ...face, points: face.points.map((point) => ({ ...point, x: faceX(face, point.x) })) });
+  }
+  var faceX = (face, x) => face.mirrored ? face.width - x : x;
+  function renderDrillingFacePreview(face) {
+    const size = Math.max(face.width * 1.9, face.height) / 100;
+    const front = faceX(face, 0);
+    const rows = [...new Set(face.points.map((point) => point.y))].sort((a, b) => a - b);
+    let previous = -Infinity;
+    const labels = rows.map((y) => {
+      previous = Math.max(y, previous + size * 3);
+      return `<path d="M${face.width} ${y}L${round1(face.width + size * 2)} ${round1(previous)}" fill="none" stroke="#8a8f92" stroke-width="${round1(size * 0.15)}"/><text x="${round1(face.width + size * 2.5)}" y="${round1(previous + size)}" font-size="${round1(size * 2.8)}">${y}</text>`;
+    }).join("");
+    return `<svg viewBox="${-size} ${-size} ${round1(face.width + size * 14)} ${round1(Math.max(face.height, previous + size) + size * 2)}" role="img" aria-label="${escapeXml(face.title)}">
+    <rect width="${face.width}" height="${face.height}" fill="none" stroke="#2c241b" stroke-width="${round1(size * 0.25)}"/>
+    <path d="M${front} 0V${face.height}" stroke="#2c241b" stroke-width="${round1(size)}"/>
+    ${face.points.map((point) => `<circle cx="${round1(faceX(face, point.x))}" cy="${point.y}" r="${round1(Math.max(SHELF_HOLE_DIAMETER_MM / 2, size * 0.6))}" fill="none" stroke="${point.invalid ? "#c24141" : "#111"}" stroke-width="${round1(size * 0.25)}"/>`).join("")}
+    ${labels}
+  </svg>`;
+  }
+  function boardSvg(title, { width, height, points }) {
     const circles = points.map(
       (point) => `<circle cx="${round1(point.x)}" cy="${round1(point.y)}" r="${SHELF_HOLE_DIAMETER_MM / 2}" fill="none" stroke="#000" stroke-width="1" />`
     ).join("\n    ");
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}">
-  <title>${escapeXml(`${module.id} \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430`)}</title>
+  <title>${escapeXml(title)}</title>
   <g id="CUT"><rect x="0" y="0" width="${width}" height="${height}" fill="none" stroke="#000" stroke-width="1" /></g>
   <g id="DRILL">
     ${circles}
@@ -9114,8 +9375,9 @@ ${xrefOffset}
         data.set(module.id, d);
         if (d.hangerError || d.guidePatternError || d.points.some((p) => p.invalid))
           warnings.push(`${module.id}: ${d.hangerError || d.guidePatternError || "\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u0437\u0430 \u043F\u0440\u0435\u0434\u0435\u043B\u0430\u043C\u0438 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B."}`);
+        warnings.push(...sectionShelfProblems(module, project).map((problem) => `${module.id}: ${problem}`));
       }
-      if (!warnings.length && ![...data.values()].some((d) => d.marksTop.length || d.points.some((p) => ["guide", "hanger"].includes(p.kind)))) continue;
+      if (!warnings.length && !group.modules.some(hasSectionShelves) && ![...data.values()].some((d) => d.marksTop.length || d.points.some((p) => ["guide", "hanger"].includes(p.kind)))) continue;
       const drawing = renderCombinaSvg(group, {
         thickness: project.materialThickness_mm,
         drillingSheet: true,
@@ -9233,12 +9495,13 @@ ${xrefOffset}
     }
     const guideTable = table("\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445", ["\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430", "\u0426\u0435\u043D\u0442\u0440\u044B \u043E\u0442 \u043F\u0435\u0440\u0435\u0434\u043D\u0435\u0439 \u043A\u0440\u043E\u043C\u043A\u0438, \u043C\u043C"], [...guideAxes2.values()].sort((a, b) => a.y - b.y).map((axis) => [dimension2(drilling.height - axis.y), axis.xs.sort((a, b) => a - b).map(round1).join(" \xB7 ") + (axis.invalid ? " (\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435)" : "")]));
     const hangerTable = table("\u0428\u0442\u0430\u043D\u0433\u0438", ["\u041F\u0440\u043E\u0451\u043C", "\u041E\u0442 \u0432\u0435\u0440\u0445\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B", "\u041E\u0442 \u043F\u0435\u0440\u0435\u0434\u043D\u0435\u0439 \u043A\u0440\u043E\u043C\u043A\u0438"], (drilling?.points || []).filter((p) => p.kind === "hanger").map((p) => [p.openingIndex + 1, dimension2(p.y), dimension2(p.x)]));
+    const sectionShelves = countSectionShelves(module);
     const warning = drilling?.hangerError || drilling?.guidePatternError || (drilling?.points?.some((point) => point.invalid) ? "\u041D\u0435\u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u0432\u044B\u0445\u043E\u0434\u044F\u0442 \u0437\u0430 \u043F\u0440\u0435\u0434\u0435\u043B\u044B \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B." : "");
     return `<section class="pdf-page pdf-module-page">
     <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">${sideSvg ? "\u041C\u043E\u0434\u0443\u043B\u044C \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430" : "\u041C\u043E\u0434\u0443\u043B\u044C"}</div><h1>${escapeHtml2(module.id)}</h1></div></div>
     <p class="pdf-module-meta"><span><strong>${round1(module.width_mm)} \xD7 ${round1(module.height_mm)} \xD7 ${round1(module.depth_mm)} \u043C\u043C</strong> (\u0428 \xD7 \u0412 \xD7 \u0413)</span>
       <span>\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E: <strong>${positiveInteger(module.qty, 1)}</strong></span>
-      ${supportsShelves ? `<span>\u041F\u043E\u043B\u043A\u0438: <strong>${module.shelves_count}</strong></span>` : ""}
+      ${supportsShelves ? `<span>\u041F\u043E\u043B\u043A\u0438: <strong>${module.shelves_count}</strong></span>${sectionShelves ? `<span>\u041F\u043E\u043B\u043A\u0438 \u0432 \u0447\u0430\u0441\u0442\u044F\u0445: <strong>${sectionShelves}</strong></span>` : ""}` : ""}
       ${supportsPartitions ? `<span>\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438: <strong>${module.partitions_count}</strong></span>` : ""}</p>
     <div class="pdf-module-figures${sideSvg ? "" : " pdf-module-figures-single"}">
       <figure><figcaption>\u041E\u0431\u044A\u0451\u043C\u043D\u044B\u0439 \u0432\u0438\u0434</figcaption>${locationSvg ? `<div class="pdf-module-location-pair" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,32mm);align-items:center;gap:3mm;">
@@ -9248,8 +9511,30 @@ ${xrefOffset}
           ${locationSvg}</div></div>` : moduleSvg}</figure>
       ${sideSvg ? `<figure><figcaption>\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B</figcaption>${sideSvg}</figure>` : ""}
     </div>
+    ${sectionShelves ? '<p class="pdf-drill-note">\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u044F\u0445 \u043D\u0430 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435.</p>' : ""}
     ${warning ? `<p class="pdf-drill-note pdf-drill-warning">${escapeHtml2(warning)}</p>` : ""}
     ${sideSvg ? `<div class="pdf-module-tables">${guideTable}${hangerTable}${gapTable || shelfTable ? `<div class="pdf-dual-table">${gapTable}${shelfTable}</div>` : ""}</div>` : ""}
+  </section>`;
+  }
+  function renderSectionShelvesPdfPage(module, project) {
+    if (!hasSectionShelves(module)) return "";
+    const faces = drillingFaces(module, project).filter((face) => face.points.length);
+    const problems = sectionShelfProblems(module, project);
+    const rows = sectionLayout(module, project.materialThickness_mm).flatMap((section) => section.marks.map((mark, index) => `<tr>${[
+      section.index + 1,
+      `${section.width} \u043C\u043C`,
+      index + 1,
+      `${mark} \u043C\u043C`,
+      `${round1(mark - project.materialThickness_mm)} \u043C\u043C`,
+      section.modes[index]
+    ].map((value) => `<td>${escapeHtml2(value)}</td>`).join("")}</tr>`)).join("");
+    return `<section class="pdf-page pdf-module-page pdf-section-shelves-page">
+    <style>.pdf-section-shelves-page .pdf-module-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); break-inside: auto; } .pdf-section-shelves-page figure { break-inside: avoid; } .pdf-section-shelves-page .pdf-module-figures svg { height: 84mm; }</style>
+    <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A \u0432 \u0447\u0430\u0441\u0442\u044F\u0445</div><h1>${escapeHtml2(module.id)}</h1></div></div>
+    <p class="pdf-drill-note">\u0427\u0430\u0441\u0442\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0441\u043B\u0435\u0432\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043E. \u041A\u0430\u0436\u0434\u0430\u044F \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u0442\u0430\u043A, \u043A\u0430\u043A \u0435\u0451 \u0432\u0438\u0434\u043D\u043E \u0438\u0437\u043D\u0443\u0442\u0440\u0438 \u0447\u0430\u0441\u0442\u0438. \u0416\u0438\u0440\u043D\u0430\u044F \u043B\u0438\u043D\u0438\u044F: \u043F\u0435\u0440\u0435\u0434\u043D\u044F\u044F \u043A\u0440\u043E\u043C\u043A\u0430. \u0427\u0438\u0441\u043B\u0430: \u043E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u0442\u043E\u0440\u0446\u0430 \u044D\u0442\u043E\u0439 \u0434\u0435\u0442\u0430\u043B\u0438 \u0434\u043E \u0446\u0435\u043D\u0442\u0440\u0430 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F, \u043C\u043C.</p>
+    ${problems.length ? `<p class="pdf-drill-note pdf-drill-warning">${problems.map(escapeHtml2).join("<br>")}</p>` : ""}
+    <div class="pdf-module-figures">${faces.map((face) => `<figure><figcaption>${escapeHtml2(face.title)}</figcaption>${renderDrillingFacePreview(face)}</figure>`).join("")}</div>
+    <div class="pdf-module-tables"><table class="pdf-table"><thead><tr><th>\u0427\u0430\u0441\u0442\u044C</th><th>\u0428\u0438\u0440\u0438\u043D\u0430</th><th>\u041F\u043E\u043B\u043A\u0430</th><th>\u041E\u0442 \u0432\u0435\u0440\u0445\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B</th><th>\u041E\u0442 \u0432\u0435\u0440\u0445\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438</th><th>\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0439 \u0432 \u0440\u044F\u0434\u0443</th></tr></thead><tbody>${rows}</tbody></table></div>
   </section>`;
   }
   function renderProjectPdfHtml({ project, details, settings, modulePages = "", drillingPages = "" }) {
@@ -9561,6 +9846,7 @@ ${xrefOffset}
       ...[0, 1, 2].includes(module?.rearRailCount) ? { rearRailCount: module.rearRailCount } : {},
       shelves_count: shelvesCount,
       partitions_count: interiorEnabled ? nonNegativeInteger(module?.partitions_count, 0) : 0,
+      ...interiorEnabled && hasSectionShelves({ ...module, type }) ? { sectionShelves: copySectionShelves({ ...module, type }) } : {},
       cheburashkaDirection: normalizeCheburashkaDirection(module?.cheburashkaDirection),
       cheburashkaEar_mm: round1(
         Math.max(
@@ -10095,6 +10381,7 @@ ${xrefOffset}
         const error = calculateShelfDrilling(module, state).hangerError;
         if (error) warnings.push(`${module.id}: ${error}`);
       }
+      warnings.push(...sectionShelfProblems(module, state).map((problem) => `${module.id}: ${problem}`));
       const setError = relinkDrawerSet(module, state, drawerSlideCalculationSettings(state.drawerSlideSystem)).error;
       if (setError) warnings.push(`${module.id}: \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${setError}`);
       if (module.drawers?.some((d) => d.depth_mm > getWorkingDepth(module))) warnings.push(`${module.id}: \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u0434\u043B\u0438\u043D\u043D\u0435\u0435 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u044B. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u044F\u0449\u0438\u043A\u0438.`);
@@ -10138,8 +10425,9 @@ ${xrefOffset}
   function downloadShelfSideSvg(module) {
     if (blockInvalidDrillingExport([module])) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
-    const blob = new Blob([buildShelfSideSvg(module, state)], { type: "image/svg+xml;charset=utf-8" });
-    browserIo.downloadBlob(blob, `${project}_${module.id}_side.svg`);
+    const save = (svg, name) => browserIo.downloadBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${project}_${module.id}_${name}.svg`);
+    if (!hasSectionShelves(module)) return save(buildShelfSideSvg(module, state), "side");
+    drillingFaces(module, state).filter((face) => face.points.length).forEach((face) => save(buildDrillingFaceSvg(module, face), face.key));
   }
   function renderShelfSidePreviewSvg(module) {
     const width = Math.max(1, getWorkingDepth(module));
@@ -10435,7 +10723,7 @@ ${xrefOffset}
     const settings = sanitizePdfSettings(options);
     const details = calculateDetails();
     const groupPages = collectCombinas(state.modules, state.combinaVoids).map((group) => `<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height} \u043C\u043C` : ""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div></section>`).join("");
-    const modulePages = settings.modules ? groupPages + state.modules.map(buildModulePdfPage).join("") : "";
+    const modulePages = settings.modules ? groupPages + state.modules.map((module) => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
     const drillingPages = renderProjectDrillingPages(state, { geometry: combinaGeometry, selected: settings.drilling });
     return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });
   }
@@ -10853,7 +11141,7 @@ ${xrefOffset}
   }
   function syncModuleSummary(module, card) {
     const edit = card.querySelector(".module-expand");
-    if (edit) edit.textContent = `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C \xB7 ${module.shelves_count} \u043F\u043E\u043B. \xB7 ${countDrawers(module)} \u044F\u0449.`;
+    if (edit) edit.textContent = `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C \xB7 ${module.shelves_count + countSectionShelves(module)} \u043F\u043E\u043B. \xB7 ${countDrawers(module)} \u044F\u0449.`;
   }
   function syncMainModuleCard(module) {
     const card = Array.from(elements?.modulesList?.querySelectorAll?.(".module-card") || []).find((candidate) => candidate.dataset.moduleId === module.id);
@@ -10918,6 +11206,7 @@ ${xrefOffset}
       }
     });
     if (activeModule) {
+      renderSectionShelves(activeModule, hosts.sectionHost, renderShelfWorkspace);
       renderFacadeEditor(hosts.facadeHost, activeModule, state, () => {
         const saved = saveState();
         if (saved) {
@@ -11099,7 +11388,7 @@ ${xrefOffset}
       } });
       const affected = result.modules.filter((m) => {
         const old = previous.find((p) => p.id === m.id);
-        return old && (old.height_mm !== m.height_mm || old.width_mm !== m.width_mm || old.depth_mm !== m.depth_mm) && (old.shelves_count || old.drawers?.length || old.shelfGuides?.length || old.facadeScheme);
+        return old && (old.height_mm !== m.height_mm || old.width_mm !== m.width_mm || old.depth_mm !== m.depth_mm) && (old.shelves_count || hasSectionShelves(old) || old.drawers?.length || old.shelfGuides?.length || old.facadeScheme);
       });
       if (group && (affected.length || result.removed.length) && !browserIo.confirm("\u0418\u0437\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432. \u041F\u0440\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0438 \u0432\u044B\u0441\u043E\u0442\u044B \u0437\u0430\u0437\u043E\u0440\u044B \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u044B\u0432\u0430\u044E\u0442\u0441\u044F; \u043F\u0435\u0440\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u044F\u0449\u0438\u043A\u0438, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B. \u0414\u043E\u0441\u0442\u0443\u043F\u043D\u0430 \u043E\u0442\u043C\u0435\u043D\u0430. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?")) return "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u043E.";
       const previousIds = new Set(previous.map((m) => m.id)), index = group ? state.modules.findIndex((m) => previousIds.has(m.id)) : 0;
@@ -11220,7 +11509,7 @@ ${xrefOffset}
       }
       return visualApplyDraft(group, draft, `\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B \xB7 ${m.id}`);
     }
-    if (key === "height_mm" && (m.shelves_count || m.drawers?.length || m.shelfGuides?.length || m.facadeScheme) && !browserIo.confirm("\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u043E\u043B\u043A\u0438, \u044F\u0449\u0438\u043A\u0438, \u0444\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?")) return "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u043E.";
+    if (key === "height_mm" && (m.shelves_count || hasSectionShelves(m) || m.drawers?.length || m.shelfGuides?.length || m.facadeScheme) && !browserIo.confirm("\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u043E\u043B\u043A\u0438, \u044F\u0449\u0438\u043A\u0438, \u0444\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?")) return "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u043E.";
     m[key] = value;
     if (key === "height_mm") {
       m.shelfGaps_mm = buildEqualShelfGaps(m);
@@ -11293,6 +11582,57 @@ ${xrefOffset}
     visualCommit(`${enabled ? "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430" : "\u0423\u0434\u0430\u043B\u0435\u043D\u0430"} \u0448\u0442\u0430\u043D\u0433\u0430 \xB7 ${module.id}`);
     return true;
   }
+  var sectionShelvesUi = { open: false, index: 0 };
+  function renderSectionShelves(module, host, redraw) {
+    const commit = (label) => {
+      state.cutChecklist = { strips: {}, cuts: {} };
+      visualCommit(`${label} \xB7 ${module.id}`);
+    };
+    renderSectionShelvesFeature({ host, module, project: state, ui: sectionShelvesUi, callbacks: {
+      onToggle(open) {
+        sectionShelvesUi.open = open;
+        redraw();
+      },
+      onSelect(index) {
+        sectionShelvesUi.index = index;
+        redraw();
+      },
+      onCount(index, count2) {
+        if (!Number.isInteger(count2) || count2 < 0 || count2 > MAX_SECTION_SHELVES) {
+          if (count2 !== -1) browserIo.alert(`\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A \u043E\u0442 0 \u0434\u043E ${MAX_SECTION_SHELVES}.`);
+          redraw();
+          return;
+        }
+        if (count2 === (sectionLayout(module, state.materialThickness_mm)[index]?.marks.length || 0)) return;
+        setSectionShelfCount(module, index, count2);
+        commit(`\u041F\u043E\u043B\u043A\u0438 \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onMark(index, shelf, mark) {
+        if (!moveSectionShelf(module, state, index, shelf, mark)) {
+          browserIo.alert("\u041F\u043E\u043B\u043A\u0430 \u043F\u0435\u0440\u0435\u0441\u0435\u043A\u0430\u0435\u0442 \u0441\u043E\u0441\u0435\u0434\u043D\u044E\u044E \u0434\u0435\u0442\u0430\u043B\u044C \u0438\u043B\u0438 \u0432\u044B\u0445\u043E\u0434\u0438\u0442 \u0437\u0430 \u0433\u0440\u0430\u043D\u0438\u0446\u044B \u0447\u0430\u0441\u0442\u0438.");
+          redraw();
+          return;
+        }
+        commit(`\u041F\u0435\u0440\u0435\u043C\u0435\u0449\u0435\u043D\u0430 \u043F\u043E\u043B\u043A\u0430 \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onMode(index, mode) {
+        setSectionShelfMode(module, index, mode);
+        commit(`\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043E\u043A \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onEqual(index) {
+        equalizeSectionShelves(module, index);
+        commit(`\u0420\u0430\u0432\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0447\u0430\u0441\u0442\u0438 ${index + 1}`);
+      },
+      onSplit() {
+        if (!splitCommonShelves(module, state)) {
+          browserIo.alert("\u041A \u043F\u0440\u043E\u0451\u043C\u0430\u043C \u043E\u0431\u0449\u0438\u0445 \u043F\u043E\u043B\u043E\u043A \u043F\u0440\u0438\u0432\u044F\u0437\u0430\u043D\u044B \u0448\u0442\u0430\u043D\u0433\u0438 \u0438\u043B\u0438 \u0444\u0430\u0441\u0430\u0434\u044B. \u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u0443\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0445.");
+          return;
+        }
+        commit("\u041F\u043E\u043B\u043A\u0438 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u044B \u0432 \u0447\u0430\u0441\u0442\u0438");
+      },
+      onDownload: () => downloadShelfSideSvg(module)
+    } });
+  }
   function renderVisualPage() {
     const host = document.querySelector("#visual-page");
     if (!host || state.activePage !== "visual") return;
@@ -11300,6 +11640,7 @@ ${xrefOffset}
     const group = actual || standaloneVisualGroup(m), history = historyManager();
     if (m && visualUi.shelfIndex !== null && visualUi.shelfIndex >= m.shelves_count) visualUi.shelfIndex = null;
     if (m && visualUi.openingIndex !== null && visualUi.openingIndex > m.shelves_count) visualUi.openingIndex = null;
+    if (m) visualUi.sectionIndex = sectionShelvesUi.open ? sectionLayout(m, state.materialThickness_mm)[sectionShelvesUi.index] ? sectionShelvesUi.index : 0 : null;
     const callbacks = {
       select: visualSelect,
       view(v) {
@@ -11513,6 +11854,7 @@ ${xrefOffset}
       }
     };
     const refs = renderVisualWorkspace({ host, project: state, groups: collectCombinas(state.modules, state.combinaVoids), module: m, group, ui: visualUi, history, geometry: combinaGeometry, settings: drawerSlideCalculationSettings(state.drawerSlideSystem), callbacks });
+    if (m && refs?.sectionHost) renderSectionShelves(m, refs.sectionHost, renderVisualPage);
     if (m && refs?.embedded) {
       if (visualUi.tab === "drawers") renderDrawerWorkspace({ moduleListHost: document.createElement("div"), editorHost: refs.embedded, embedded: true });
       else if (visualUi.tab === "facades") {
@@ -11891,6 +12233,7 @@ ${xrefOffset}
         markBottom: marksBottom[index],
         mode: module.shelfHoleModes[index] === 1 ? 1 : 3
       })),
+      sectionShelves: hasSectionShelves(module),
       previewSvg: renderShelfSidePreviewSvg(module)
     };
     const rerenderShelf = ({ refresh = false, updatePreview = false } = {}) => {

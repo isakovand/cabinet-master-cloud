@@ -2,6 +2,7 @@ import { moduleSupportHeight } from "../domain/cabinet-base.js";
 import { SHELF_HOLE_VERTICAL_OFFSET_MM } from "../config.js";
 import { collectCombinas } from "../domain/combina.js";
 import { calculateShelfDrilling } from "../domain/drilling.js";
+import { hasSectionShelves, sectionShelfProblems } from "../domain/section-shelves.js";
 import { moduleSupportsShelves } from "../domain/project.js";
 import { renderCombinaSvg } from "../renderers/combina-svg.js";
 import { escapeHtml } from "../ui/html.js";
@@ -31,8 +32,9 @@ export function renderProjectDrillingPages(project, { geometry, selected = true 
       data.set(module.id,d);
       if(d.hangerError || d.guidePatternError || d.points.some(p=>p.invalid))
         warnings.push(`${module.id}: ${d.hangerError || d.guidePatternError || "проверьте отверстия за пределами боковины."}`);
+      warnings.push(...sectionShelfProblems(module,project).map(problem=>`${module.id}: ${problem}`));
     }
-    if(!warnings.length && ![...data.values()].some(d=>d.marksTop.length||d.points.some(p=>["guide","hanger"].includes(p.kind)))) continue;
+    if(!warnings.length && !group.modules.some(hasSectionShelves) && ![...data.values()].some(d=>d.marksTop.length||d.points.some(p=>["guide","hanger"].includes(p.kind)))) continue;
     const drawing = renderCombinaSvg(group,{
       thickness:project.materialThickness_mm,drillingSheet:true,
       geometry: m => {

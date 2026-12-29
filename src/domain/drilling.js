@@ -204,7 +204,9 @@ export function calculateBottomDrillShapes(module, item) {
 export const MIRRORED_SIDE_PART_NAME = "Правая боковина";
 
 export function isMirroredSidePart(piece) {
-  return piece?.partName === MIRRORED_SIDE_PART_NAME;
+  // mirrored — перегородка, которую сверлят с левой стороны: она смотрит туда же,
+  // куда и внутренняя сторона правой боковины.
+  return piece?.partName === MIRRORED_SIDE_PART_NAME || piece?.mirrored === true;
 }
 
 /** X отверстия внутри детали, с учётом зеркала для правой боковины. */
