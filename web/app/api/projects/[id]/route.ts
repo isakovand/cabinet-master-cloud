@@ -42,6 +42,10 @@ export async function PUT(request: Request, context: RouteContext) {
 
     const current = await findOwnedProject(account.accountId, id);
     if (!current) throw new HttpError(404, 'Проект не найден.', 'NOT_FOUND');
+    // Повтор после потерянного ответа: эти данные уже сохранены, конфликта нет.
+    if (JSON.stringify(JSON.parse(current.documentJson).data) === JSON.stringify(normalized.document.data)) {
+      return json({ id, revision: current.revision, updatedAt: current.updatedAt, name: current.name });
+    }
     let recovery = await getD1().prepare(
       'SELECT id FROM projects WHERE account_id = ? AND conflict_attempt_id = ?'
     ).bind(account.accountId, saveAttemptId).first<{ id: string }>();

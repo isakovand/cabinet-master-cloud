@@ -78,7 +78,12 @@ export function CabinetDashboard() {
   useEffect(() => {
     if (busy || migratedRef.current) return;
     migratedRef.current = true;
-    const raw = localStorage.getItem('cabphp-state-v2');
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem('cabphp-state-v2');
+    } catch {
+      // Хранилище заблокировано браузером: импортировать нечего.
+    }
     if (!raw) return;
     try {
       const document = JSON.parse(raw);

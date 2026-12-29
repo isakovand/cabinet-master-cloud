@@ -193,7 +193,7 @@ export function CloudEditorHost({ projectId }: { projectId: string }) {
     }
     (globalThis as typeof globalThis & { __CABINET_PROJECT_STORE__?: CloudProjectStore }).__CABINET_PROJECT_STORE__ = store;
     globalThis.__CABINET_FACADE_LIBRARY__ = facadeLibrary;
-    import('../../src/app.js').catch((reason: unknown) => {
+    store.prepare().then(() => import('../../src/app.js')).catch((reason: unknown) => {
       console.error('Cabinet Master editor bootstrap failed.', reason);
       setError('Редактор не удалось запустить. Обновите страницу.');
     });
@@ -226,7 +226,7 @@ export function CloudEditorHost({ projectId }: { projectId: string }) {
         <a href="/cabinet">← Проекты</a>
         <strong>{project.name}</strong>
         <span className={`cloud-save-state cloud-save-state-${status.state}`}>{status.message}</span>
-        {status.state === 'conflict' && status.recoveryProjectId ? (
+        {status.recoveryProjectId ? (
           <a href={`/projects/${status.recoveryProjectId}`}>Открыть защитную копию</a>
         ) : null}
       </nav>
