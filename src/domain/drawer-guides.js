@@ -1,4 +1,5 @@
 import { calculateShelfDrilling } from "./drilling.js";
+import { drawerSectionIndex, sectionLayout } from "./section-shelves.js";
 import { facadeAxisRule } from "./facades.js";
 import { MODULE_TYPE_RAIL_HEIGHTS_MM } from "../config.js";
 import { round1 } from "../utils.js";
@@ -27,7 +28,8 @@ export function drawerGuideSlots(module, project, settings) {
   const axes = guideAxes(holes);
   const t=project.materialThickness_mm;
   const rule=facadeAxisRule(project.drawerSlideSystem,settings);
-  const shelves=marksTop.map(y=>round1(y-5));
+  const sectionMarks=sectionLayout(module,t)[drawerSectionIndex(module)]?.marks||[];
+  const shelves=[...marksTop,...sectionMarks].sort((a,b)=>a-b).map(y=>round1(y-5));
   let limit=MODULE_TYPE_RAIL_HEIGHTS_MM[module.type] || t;
   const slots=[];
   for (const y of axes) {

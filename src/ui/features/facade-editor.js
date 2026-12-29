@@ -1,3 +1,4 @@
+import { facadeSpace } from "../../domain/sections.js";
 import { FACADE_GAP_MM, facadeAutoEdge, batchFacades, facadeBottomThickness, facadeInsets, facadeAxisRule, copyFacades, distributeFacades, planFacades, presetFacades, copyOpeningFacades, facadeFrameHeight, planOpeningFacades, combineOpeningGuides } from "../../domain/facades.js";
 import { calculateShelfDrilling, shelfOpeningsFromMarks } from "../../domain/drilling.js";
 import { relinkDrawerSet } from "../../domain/drawer-sets.js";
@@ -115,7 +116,7 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
     if (library) el("library").disabled = pending || !!plan.error;
     if (document.activeElement !== el("width")) {
       const edges=facadeInsets(draft,thickness,bottomThickness);
-      el("width").value=round1(m.width_mm-edges.left-edges.right);
+      el("width").value=round1(facadeSpace(m,draft,thickness).width-edges.left-edges.right);
     }
     const status = el("validation");
     el("save").disabled = el("template").disabled = !!plan.error;
@@ -141,7 +142,7 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
       const axis=(m.height_mm-f.axis)*scale;
       return `<rect x="${plan.left*scale}" y="${y}" width="${plan.width*scale}" height="${h}" fill="#e5f4ed" stroke="#3b847e" stroke-width="1"/>
         ${f.axis !== null ? `<path d="M0 ${axis}H${width}" stroke="#b25023" stroke-dasharray="4 3"/>` : ""}
-        ${h>20 && width>65 ? `<text x="${width/2}" y="${y+h/2}" fill="#163d34" font-size="12" text-anchor="middle" dominant-baseline="middle">${i+1} · ${f.height}</text>` : ""}`;
+        ${h>20 && plan.width*scale>65 ? `<text x="${(plan.left+plan.width/2)*scale}" y="${y+h/2}" fill="#163d34" font-size="12" text-anchor="middle" dominant-baseline="middle">${i+1} · ${f.height}</text>` : ""}`;
     }).join("");
     el("diagram").innerHTML = `<svg role="img" aria-label="Фасады и оси направляющих" viewBox="-2 -2 ${width+4} ${height+4}">${draft.inset ? `<rect width="${width}" height="${height}" fill="#e4e4e4" stroke="#6c7476"/><rect x="${thickness*scale}" y="${thickness*scale}" width="${Math.max(0,width-2*thickness*scale)}" height="${Math.max(0,height-(thickness+bottomThickness)*scale)}" fill="#fff"/>` : ""}${selected?`<rect x="0" y="${selected.start*scale}" width="${width}" height="${selected.clearance*scale}" fill="none" stroke="#8aac91" stroke-dasharray="3 2"/>`:""}${shapes}${shelves}</svg>${shelves?'<div class="facade-note">Пунктир — полки внутри корпуса</div>':""}`;
     const notes = [`Ширина фасадов ${plan.width} мм`];
@@ -200,7 +201,7 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
   host.oninput = event => {
     if (event.target===el("width")) {
       const width=event.target.valueAsNumber;
-      const remain=round1(m.width_mm-width-(draft.inset?2*thickness:0));
+      const remain=round1(facadeSpace(m,draft,thickness).width-width-(draft.inset?2*thickness:0));
       draft.left=Number.isFinite(width) ? round1(remain/2) : null;
       draft.right=Number.isFinite(width) ? round1(remain-draft.left) : null;
       update();

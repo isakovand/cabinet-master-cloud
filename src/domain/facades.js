@@ -1,4 +1,5 @@
 import { hasBottomPanel, hasOpenBottom } from "./cabinet-base.js";
+import { facadeSpace } from "./sections.js";
 import { DEFAULTS } from "../config.js";
 import { round1 } from "../utils.js";
 
@@ -118,7 +119,8 @@ export function planFacades(m, scheme, system, settings, thickness=DEFAULTS.mate
   const resolved=auto?{...scheme,[auto]:remainder}:scheme;
   const { top, bottom, left, right } = facadeInsets(resolved,thickness,bottomThickness);
   const valid = validDimension;
-  const width = round1(m.width_mm-left-right);
+  const space = facadeSpace(m,scheme,thickness);
+  const width = round1(space.width-left-right);
   if (![resolved.top,resolved.bottom,resolved.left,resolved.right,top,bottom,left,right].every(valid) || width <= 0)
     return { error: "Проверьте ширину фасадов и зазоры сверху и снизу." };
   let cursor = top;
@@ -142,7 +144,7 @@ export function planFacades(m, scheme, system, settings, thickness=DEFAULTS.mate
   const guides = selected.map((row,i) => ({
     id: `facade-${i+1}`, edge:"bottom", axisOffset_mm:row.axis, order:selected.length-i
   }));
-  return { width, left, top, bottom, right, fronts, guides, ready: !!guides.length && selected.every(row=>row.axis !== null) };
+  return { width, left: round1(space.x+left), top, bottom, right, fronts, guides, ready: !!guides.length && selected.every(row=>row.axis !== null) };
 }
 
 // Scope is a real free opening inside a cabinet, indexed from the top.

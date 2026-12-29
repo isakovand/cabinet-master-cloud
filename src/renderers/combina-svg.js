@@ -3,7 +3,7 @@ import { renderAdjustableLegFront } from "./adjustable-leg.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
 import { renderDrillingAnnotations } from "./drilling-annotations.js";
-import { partitionLayout, sectionLayout } from "../domain/section-shelves.js";
+import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
 
@@ -104,21 +104,22 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       let g;
       if(geometry) try{g=geometry(m)}catch{}
       for (const at of g?.shelves||[]) lines.push(rect(x+t,y+at*scale-t,w-2*t,t,board));
-      const parts=partitionLayout(m,x+t,w-2*t,t,thickness), sections=sectionLayout(m,thickness);
+      const parts=partitionLayout(m,x+t,w-2*t,t,thickness), sections=sectionLayout(m,thickness), drawerSection=drawerSectionIndex(m);
       for (const at of parts.partitions) lines.push(rect(at,y+t,t,h-t-moduleLowerClearance(m,thickness)*scale,board));
       for (const section of sections) {
-        if(section.error||!section.marks.length)continue;
+        const guides=drillingSheet&&section.index===drawerSection?(g?.drilling?.points||[]).filter(p=>p.kind==="guide"):[];
+        if(section.error||!(section.marks.length||guides.length))continue;
         const left=parts.sections[section.index], partWidth=parts.widths[section.index];
         for (const mark of section.marks) lines.push(rect(left,y+(mark-5)*scale-t,partWidth,t,'data-part="section-shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
         // Same datum as the side panel: from its top end to the hole centre.
-        if(drillingSheet) drillLabels.push(renderDrillingAnnotations({height:bodyHeight,marksTop:section.marks,points:[]},{x:left,y,width:partWidth,height:h},scale));
+        if(drillingSheet) drillLabels.push(renderDrillingAnnotations({height:bodyHeight,marksTop:section.marks,points:guides},{x:left,y,width:partWidth,height:h},scale));
       }
       for(const drawer of g?.drawers||[]) {
         const bh=drawer.height*scale;
-        lines.push(rect(x+t+1,y+drawer.bottom*scale-bh,w-2*t-2,bh,'fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
+        lines.push(rect((drawerSection===null?x+t:parts.sections[drawerSection])+1,y+drawer.bottom*scale-bh,(drawerSection===null?w-2*t:parts.widths[drawerSection])-2,bh,'fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
       }
       for(const p of g?.drilling?.points||[])if(p.kind==="hanger"&&!p.invalid)lines.push(`<line data-part="hanger-rod" pointer-events="none" x1="${round1(x+t)}" y1="${round1(y+p.y*scale)}" x2="${round1(x+w-t)}" y2="${round1(y+p.y*scale)}" stroke="#626a6c" stroke-width="${Math.max(1.5,20*scale)}" stroke-linecap="round"/>`);
-      if(drillingSheet) drillLabels.push(renderDrillingAnnotations(g?.drilling,{x,y,width:w,height:h},scale));
+      if(drillingSheet) drillLabels.push(renderDrillingAnnotations(drawerSection===null?g?.drilling:g?.drilling&&{...g.drilling,points:g.drilling.points.filter(p=>p.kind!=="guide")},{x,y,width:w,height:h},scale));
       if(visualEditor){
         const selected=m.id===selectedId;
         if(selected&&["shelves","facades"].includes(visualEditor.tab)) {

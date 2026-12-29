@@ -4,8 +4,8 @@ import { drawerFloorOffset, guideAxes } from "../domain/drawer-guides.js";
 import { modulePaint } from "./module-appearance.js";
 import { DRAWER_TYPE_REAR_300, LEG_HEIGHT_MM, MODULE_TYPE_CHEBURASHKA } from "../config.js";
 import { calculateBaseDetails, calculateDrawerParts, countModuleLegs } from "../domain/details.js";
-import { calculateShelfDrilling, calculateBottomDrillShapes } from "../domain/drilling.js";
-import { drillingFaces, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
+import { calculateShelfDrilling, calculateBottomDrillShapes, shelfOpeningsFromMarks } from "../domain/drilling.js";
+import { drawerSectionIndex, drawerSpace, drillingFaces, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { copyFacades, distributeFacades, facadeBottomThickness, facadeAxisRule, planFacades, copyOpeningFacades, planOpeningFacades } from "../domain/facades.js";
 import { normalizeModule } from "../domain/project.js";
 import { escapeHtml } from "../ui/html.js";
@@ -60,14 +60,18 @@ export function moduleGeometry(raw, project, drawerSlideSettings) {
     start = offset;
   }
   openings.push([start, h - moduleLowerClearance(m,t)]);
+  // Drawers in one part of the cabinet also stop at the shelves of that part.
+  const space = drawerSpace(m, t), section = sectionLayout(m, t)[drawerSectionIndex(m)];
+  const drawerOpenings = section?.marks.length && !section.error && !shelves.length
+    ? shelfOpeningsFromMarks(m, t, section.marks).map(o => [o.start, o.end]) : openings;
   const drawers = [];
   let total = 0;
   for (const drawer of m.drawers) {
-    const parts = calculateDrawerParts(w, drawer, project.drawerSlideSystem, drawerSlideSettings);
+    const parts = calculateDrawerParts(space.width, drawer, project.drawerSlideSystem, drawerSlideSettings);
     const customSide = drawerSlideSettings?.[drawer.type==="low"?"lowSideMm":drawer.type==="medium"?"mediumSideMm":"highSideMm"];
     const sideHeight = !parts.isBlumTandem && Number.isFinite(customSide) ? customSide
       : !parts.isBlumTandem && (drawer.type === DRAWER_TYPE_REAR_300 || drawer.rearHeight_mm)
-      ? calculateDrawerParts(w, { ...drawer, rearHeight_mm: undefined, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + t
+      ? calculateDrawerParts(space.width, { ...drawer, rearHeight_mm: undefined, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + t
       : parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + t;
     const height = parts.isBlumTandem ? sideHeight : Math.max(sideHeight, parts.rearHeight + t);
     total += drawer.qty;
@@ -94,7 +98,7 @@ export function moduleGeometry(raw, project, drawerSlideSettings) {
     for (const [i,drawer] of drawers.entries()) {
       const bottom = round1(bottoms[i]);
       const top = round1(bottom - drawer.height);
-      if (top < previous || drawer.parts.bottomDepth>d || !openings.some(([a,b]) => top >= a && bottom <= b)) {
+      if (top < previous || drawer.parts.bottomDepth>d || !drawerOpenings.some(([a,b]) => top >= a && bottom <= b)) {
         if (keepValid) continue;
         return null;
       }
@@ -113,8 +117,8 @@ export function moduleGeometry(raw, project, drawerSlideSettings) {
     const end = front.top + front.height;
     if (useAxes && front.axis != null) return fromAxis(h-front.axis);
     return Math.min(end,h-t)-previewClearance;
-  })) : null) ?? placeDrawers(drawers, openings, clearance,d);
-  return { m, w, h, t, d, bottom, roof, rearBaseRail, ...(rearTopRail ? {rearTopRail}:{}), rail, shelf, shelves, shelfOpenings:openings, facadePlan, drilling, drawers: placed,
+  })) : null) ?? placeDrawers(drawers, drawerOpenings, clearance,d);
+  return { m, w, h, t, d, bottom, roof, rearBaseRail, ...(rearTopRail ? {rearTopRail}:{}), rail, shelf, shelves, shelfOpenings:openings, facadePlan, drilling, drawers: placed, space, drawerSection: section?.index ?? null,
     warning, missing: total - placed.length, back: part("Задняя стенка"), legs: countModuleLegs({ ...m, qty: 1 }) };
 }
 
@@ -144,7 +148,7 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
     const X=x+a,Y=y+b,Z=z+c;
     lines.push(`<g data-part="${name}">`);
     face([[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],front);
-    const inner = name === "left" || (name === "drawer-side" && x < w/2);
+    const inner = name === "left" || (name === "drawer-side" && x < g.space.x+g.space.width/2);
     face([[X,y,z],[X,Y,z],[X,Y,Z],[X,y,Z]],name === "foot" ? "#303536" : inner ? paint.inner ?? side : side);
     const floor = ["shelf","section-shelf","bottom","drawer-bottom"].includes(name);
     face([[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z]],floor ? paint.floor ?? cap : cap);
@@ -190,18 +194,21 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
       lines.push(`<g data-part="hanger-rod"><line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="#545b5e" stroke-width="20" stroke-linecap="round"/><line x1="${x}" y1="${y-3}" x2="${X}" y2="${Y-3}" stroke="#a4abad" stroke-width="5" stroke-linecap="round"/></g>`);
     }});
   }
+  const {x:ox,width:cw}=g.space;
+  // In a divided cabinet drawers are painted together with their own part.
+  const drawerLayers=g.drawerSection===null?layers:[];
   drawers.forEach(({parts:p,bottom:offset,sideHeight}) => {
-    layers.push({offset,draw:()=>{
-      const a=p.bottomWidth,b=p.bottomDepth,x=(w-a)/2,y=0,z=h-offset;
+    drawerLayers.push({offset,draw:()=>{
+      const a=p.bottomWidth,b=p.bottomDepth,x=ox+(cw-a)/2,y=0,z=h-offset;
       const rear=p.rearWidth ?? p.frontBackWidth;
-      const wall=p.isBlumTandem?t:Math.max(2,Math.min(14,(w-2*t-a)/2));
-      const sx=p.isBlumTandem?(w-rear)/2-wall:x-wall;
-      const inside=w-2*(sx+wall);
+      const wall=p.isBlumTandem?t:Math.max(2,Math.min(14,(cw-2*t-a)/2));
+      const sx=p.isBlumTandem?ox+(cw-rear)/2-wall:x-wall;
+      const inside=cw-2*(sx-ox+wall);
       // Paint the floor over the inner face of the far side, behind the near side.
       box("drawer-side",sx,y,z,wall,b,sideHeight,paper,edge);
       box("drawer-bottom",sx+wall,y,z+(p.isBlumTandem?12:0),inside,b,t,edge);
-      box("drawer-back",(w-rear)/2,y+b-t,z+(p.isBlumTandem?29:t),rear,t,p.rearHeight ?? p.frontBackHeight,paint.rear,edge);
-      box("drawer-side",w-sx-wall,y,z,wall,b,sideHeight,paper,edge);
+      box("drawer-back",ox+(cw-rear)/2,y+b-t,z+(p.isBlumTandem?29:t),rear,t,p.rearHeight ?? p.frontBackHeight,paint.rear,edge);
+      box("drawer-side",2*ox+cw-sx-wall,y,z,wall,b,sideHeight,paper,edge);
     }});
   });
   layers.sort((a,b)=>b.offset-a.offset).forEach(layer=>layer.draw());
@@ -209,8 +216,10 @@ export function renderModuleIsometric(raw, project, settings, detailed = false, 
   const parts=partitionLayout(m,t,w-2*t,t), sections=sectionLayout(m,t);
   for (let i=0;i<=parts.partitions.length;i++) {
     const section=sections[i];
-    if (section && !section.error) for (const mark of [...section.marks].reverse())
-      box("section-shelf",section.x,0,h-(mark-5),section.width,Math.max(0,d-5),t,edge,paper);
+    const own=i===g.drawerSection?drawerLayers:[];
+    if (section && !section.error) for (const mark of section.marks) own.push({offset:mark-5,draw:()=>
+      box("section-shelf",section.x,0,h-(mark-5),section.width,Math.max(0,d-5),t,edge,paper)});
+    own.sort((a,b)=>b.offset-a.offset).forEach(layer=>layer.draw());
     if (i<parts.partitions.length) {
       const lower=moduleLowerClearance(m,t);
       box("partition",parts.partitions[i],0,lower,t,d,h-t-lower,edge,paper);

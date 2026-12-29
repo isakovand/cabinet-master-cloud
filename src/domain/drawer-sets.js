@@ -4,10 +4,10 @@ import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM, DRAWER_TYPE_REAR_300
 import { round1 } from "../utils.js";
 import { calculateDrawerParts } from "./details.js";
 import { calculateShelfDrilling, hangerOpeningIndices, shelfOpeningsFromMarks } from "./drilling.js";
-import { sectionShelfProblems } from "./section-shelves.js";
+import { drawerSectionIndex, drawerSectionProblem, drawerSpace, sectionLayout, sectionShelfProblems } from "./section-shelves.js";
 import { drawerFloorOffset, drawerGuideSlots } from "./drawer-guides.js";
 import {
-  clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
+  FACADE_GAP_MM, clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
   facadeBottomThickness, facadeFrameHeight, planFacades, planOpeningFacades, presetFacades, renameModuleGuides
 } from "./facades.js";
 import {
@@ -39,11 +39,43 @@ function frame(module, project, openingIndex, inset) {
   return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
 }
 
+/** Reveals above the top front, between fronts and below the lowest one. gap is null when rows differ. */
+export function schemeGaps(scheme) {
+  const between = scheme.rows.slice(0, -1).map(row => row.gap);
+  return { top: scheme.top, gap: between.every(gap => gap === between[0]) ? between[0] ?? scheme.rows[0].gap ?? FACADE_GAP_MM : null, bottom: scheme.bottom };
+}
+
+/** Sets only the given reveals. Fronts give up or take the height, so one of them has to be free. */
+export function setSchemeGaps(scheme, { top, gap, bottom } = {}) {
+  const { top: currentTop } = scheme;
+  // The typed reveals must stay exact, so the free fronts absorb the remainder.
+  for (const key of ["referenceEdge", "autoGap", "equalFreeHeights"]) delete scheme[key];
+  scheme.top = scheme.autoGapTarget = Number.isFinite(top) ? round1(top) : currentTop;
+  if (Number.isFinite(bottom)) scheme.bottom = round1(bottom);
+  if (Number.isFinite(gap)) scheme.rows.forEach(row => { row.gap = round1(gap); });
+  if (scheme.rows.every(row => row.locked)) scheme.rows.reduce((best, row) => row.height > best.height ? row : best).locked = false;
+  return scheme;
+}
+
+/** The reveals last used in this project for the same kind of fronts, else the usual ones. */
+export function defaultDrawerSetGaps(project, inset) {
+  for (const module of [...(project.modules || [])].reverse()) {
+    if (!(module.drawers || []).some(drawer => drawer.facadeLink)) continue;
+    const scheme = [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]
+      .find(item => item?.rows?.length > 1 && (item.inset === true) === inset);
+    const gaps = scheme && schemeGaps(scheme);
+    if (gaps && Object.values(gaps).every(Number.isFinite)) return gaps;
+  }
+  return { top: 4, gap: FACADE_GAP_MM, bottom: inset ? 2 : 0 };
+}
+
 /** Scheme for the wizard. Unlocked rows share whatever height is left. */
-export function drawerSetScheme(module, project, { openingIndex = null, count = 3, picture = "equal", inset = openingIndex !== null, offsets = null } = {}) {
+export function drawerSetScheme(module, project, { openingIndex = null, count = 3, picture = "equal", inset = openingIndex !== null, offsets = null, gaps = null } = {}) {
   const { t, bottom, height } = frame(module, project, openingIndex, inset);
   const scheme = presetFacades(height, Array(count).fill(1), { inset, thickness: t, bottomThickness: bottom });
-  scheme.autoGapTarget = 4;
+  setSchemeGaps(scheme, { top: 4, ...gaps });
+  scheme.rows.forEach(row => { row.locked = false; });
+  distributeFacades(scheme, height, t, bottom);
   if (picture === "low-top" && count > 1) {
     const total = scheme.rows.reduce((sum, row) => sum + row.height, 0);
     const low = Math.round(Math.max(LOW_FRONT_MM, total / (2 * count - 1)));
@@ -82,7 +114,7 @@ function planProblem(plan, scheme) {
 }
 
 function boxHeight(module, project, settings, drawer) {
-  const parts = calculateDrawerParts(module.width_mm, drawer, project.drawerSlideSystem, settings);
+  const parts = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, settings);
   if (parts.isBlumTandem) return parts.sideHeight;
   const side = settings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
   return round1(Math.max(parts.rearHeight + project.materialThickness_mm, Number.isFinite(side) ? side : 0));
@@ -116,12 +148,17 @@ function slideDepth(module, project) {
     drawerSlideBaseSystem(project.drawerSlideSystem));
 }
 
+/** Section shelves standing in the same part as the drawers. */
+const drawerShelves = (module, project) => sectionLayout(module, project.materialThickness_mm)[drawerSectionIndex(module)]?.marks || [];
+
 function setKey(module, project) {
   const text = JSON.stringify([
     module.type, module.height_mm, round1(module.depth_mm - backDepthAllowance(project, module)), project.materialThickness_mm,
     project.drawerSlideSystem, facadeBottomThickness(module, project.materialThickness_mm),
     drawerSetOpenings(module, project).map(opening => [opening.start, opening.end]),
-    copyFacades(module.facadeScheme), copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count)
+    copyFacades(module.facadeScheme), copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count),
+    // Added only when present, so the keys of ordinary cabinets stay valid.
+    ...(drawerShelves(module, project).length ? [drawerShelves(module, project)] : [])
   ]);
   let hash = 2166136261;
   for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -147,6 +184,9 @@ const isAligned = module => (module.drawers || []).length === (module.shelfGuide
 /** Returns a complete replacement module, or a readable error. Never edits its input. */
 export function buildDrawerSet(module, project, settings, { openingIndex = null, scheme, idPrefix = "set" } = {}) {
   if (!moduleSupportsDrawers(module)) return { error: "Для этого типа модуля ящики не предусмотрены." };
+  if (drawerSectionProblem({ ...module, drawers: [{}] })) return { error: "В модуле есть перегородка. Выберите часть, в которой стоят ящики." };
+  const { bottomWidth } = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, { type: project.drawerSlideSystem === DRAWER_SLIDE_BLUM_TANDEM ? DRAWER_TYPE_BLUM_TANDEM : "low", depth_mm: 500, height_mm: 150 }, project.drawerSlideSystem, settings);
+  if (!(bottomWidth > 0)) return { error: "Эта часть слишком узкая для ящика." };
   module = clone(module);
   repairOpeningLinks(module, project, settings);
   const next = clone(module);
@@ -309,7 +349,7 @@ export function relinkDrawerSet(module, project, settings, { force = false } = {
 }
 
 export function applyDrawerSet(module, next) {
-  for (const key of ["facadeScheme", "openingFacadeSchemes", "shelfGuides", "shelfGuidesEnabled", "drawers", "drawerSetKey"]) {
+  for (const key of ["facadeScheme", "openingFacadeSchemes", "shelfGuides", "shelfGuidesEnabled", "drawers", "drawerSetKey", "drawerSection"]) {
     if (next[key] === undefined) delete module[key];
     else module[key] = next[key];
   }
@@ -346,6 +386,29 @@ export function changeLinkedFacadeHeight(module, project, settings, drawerIndex,
   setFrontHeight(front.scheme, front.row, height);
   if (front.openingIndex === null) draft.facadeScheme = front.scheme;
   else draft.openingFacadeSchemes[front.openingIndex] = front.scheme;
+  const result = relinkDrawerSet(draft, project, settings, { force: true });
+  if (result.error) return result.error;
+  applyDrawerSet(module, draft);
+  return true;
+}
+
+/** Facade schemes that own linked drawers, with their current reveals. */
+export function linkedGapScopes(module, project) {
+  const linked = new Set((module.drawers || []).filter(drawer => drawer.facadeLink).map(drawer => guideScope(drawer.facadeLink.guide)));
+  if (module.facadeScheme) return linked.has("facade") ? [{ openingIndex: null, count: module.facadeScheme.rows.length,
+    gaps: schemeGaps(fitDrawerSetScheme(module, project, null, copyFacades(module.facadeScheme))) }] : [];
+  return Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))
+    .filter(([index]) => linked.has(`facade-opening-${index}`))
+    .map(([index, scheme]) => ({ openingIndex: Number(index), count: scheme.rows.length,
+      gaps: schemeGaps(fitDrawerSetScheme(module, project, Number(index), scheme)) }));
+}
+
+export function changeLinkedGaps(module, project, settings, openingIndex, gaps) {
+  if (Object.values(gaps).some(value => !Number.isFinite(value) || value < 0)) return "Введите зазор: ноль или больше.";
+  const draft = clone(module);
+  const scheme = openingIndex === null ? draft.facadeScheme : draft.openingFacadeSchemes?.[openingIndex];
+  if (!scheme) return "Схема фасадов не найдена.";
+  setSchemeGaps(fitDrawerSetScheme(draft, project, openingIndex, scheme), gaps);
   const result = relinkDrawerSet(draft, project, settings, { force: true });
   if (result.error) return result.error;
   applyDrawerSet(module, draft);
@@ -399,10 +462,21 @@ export function needsAxisOffset(project, settings) {
   return !facadeAxisRule(project.drawerSlideSystem, settings);
 }
 
+/** Wrong part sizes: these block every cutting file, not only the drilling layer. */
+export function drawerSectionProblems(module, project, settings) {
+  const missing = drawerSectionProblem(module);
+  if (missing) return [missing];
+  if (drawerSectionIndex(module) === null) return [];
+  const { width } = drawerSpace(module, project.materialThickness_mm);
+  return (module.drawers || []).some(drawer => !(calculateDrawerParts(width, drawer, project.drawerSlideSystem, settings).bottomWidth > 0))
+    ? [`Часть ${drawerSectionIndex(module) + 1} слишком узкая для ящика.`] : [];
+}
+
 /** Why this module's stored holes must not reach a CNC file, or "" when they are current. */
 export function drillingExportProblems(module, project, settings) {
   const drilling = calculateShelfDrilling(module, project);
-  const problems = [drilling.guidePatternError, drilling.hangerError, ...sectionShelfProblems(module, project)];
+  const problems = [drilling.guidePatternError, drilling.hangerError, ...drawerSectionProblems(module, project, settings), ...sectionShelfProblems(module, project)];
+  if (module.drawers?.length && drawerShelves(module, project).length) problems.push(drawerGuideSlots(module, project, settings).error);
   if ((module.drawers || []).some(drawer => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
     // A failed recalculation leaves the previous axes in place.
     if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {

@@ -274,6 +274,13 @@
 .ds-heights, .ds-offsets { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 9px; }
 .ds-heights[hidden] { display: none; }
 .ds-offsets .vc-hint { grid-column: 1 / -1; }
+.ds-gaps, .drawer-gaps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: end; }
+.ds-gaps [hidden] { display: none; }
+.drawer-gaps { min-width: 0; margin: 12px 0; padding: 10px 12px 12px; border: 1px solid var(--panel-border); border-radius: 12px; }
+.drawer-gaps legend { padding: 0 5px; font-weight: 650; }
+.drawer-gaps .field { min-width: 0; margin: 0; }
+.drawer-gaps input { width: 100%; min-width: 0; }
+.ds-gap { font-size: 11px; text-anchor: middle; dominant-baseline: middle; fill: var(--muted, #687169); }
 .ds-heights small { font-weight: 500; }
 .drawer-set-preview { min-width: 0; text-align: center; }
 .drawer-set-preview svg { display: block; width: 100%; max-height: 330px; }

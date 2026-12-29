@@ -14,7 +14,7 @@ import {
   MODULE_TYPE_SINK
 } from "../config.js";
 import { clampNumber, positiveInteger, round1 } from "../utils.js";
-import { copySectionWidths, countSectionShelves, sectionLayout } from "./section-shelves.js";
+import { copySectionWidths, countSectionShelves, drawerSpace, hasSectionDrilling, sectionLayout } from "./section-shelves.js";
 import { backDepthAllowance, moduleHasBack, drawerSlideBaseSystem, moduleSupportsDrawers, moduleSupportsShelves, normalizeDrawer, normalizeProject } from "./project.js";
 
 /**
@@ -153,19 +153,19 @@ export function calculateBaseDetails(rawProject, options = {}) {
         `auto:${module.id}:Полка:sections${customWidths ? `:${width}` : ""}`)));
     }
     if (cabinet && module.partitions_count > 0) {
-      if (sectionShelves && module.partitions_count > 1) {
+      if (hasSectionDrilling(module) && module.partitions_count > 1) {
         // Присадка у перегородок разная, их нельзя считать копиями одной детали.
         for (let index = 1; index <= module.partitions_count; index += 1) {
           items.push(item(module.id, `Внутренняя перегородка ${index}`, DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, qty, material, null, { partitionIndex: index }));
         }
       } else {
-        items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material, null, sectionShelves ? { partitionIndex: 1 } : {}));
+        items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material, null, hasSectionDrilling(module) ? { partitionIndex: 1 } : {}));
       }
     }
     if (moduleSupportsDrawers(module)) {
       module.drawers.forEach((rawDrawer, drawerIndex) => {
         const drawer = normalizeDrawer(rawDrawer, drawerIndex, project.drawerSlideSystem);
-        const calculated = calculateDrawerParts(module.width_mm, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
+        const calculated = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
         const drawerQty = drawer.qty * qty;
         if (calculated.isBlumTandem) {
           items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));

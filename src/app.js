@@ -3,7 +3,7 @@ import { bindNumericInputs } from "./ui/numeric-input.js";
 import { bindFloatingAddButton, bindKeyboardShortcuts } from "./ui/workspace-comfort.js";
 import { createVisualHistory } from "./domain/visual-history.js";
 import {
-  copySectionShelves, copySectionWidths, setSectionWidth, countSectionShelves, drillingFaces, equalizeSectionShelves, hasSectionShelves, MAX_SECTION_SHELVES,
+  copySectionShelves, copySectionWidths, defaultDrawerSection, drawerSectionIndex, drawerSectionProblem, drawerSpace, hasSectionDrilling, moduleSections, setSectionWidth, countSectionShelves, drillingFaces, equalizeSectionShelves, hasSectionShelves, MAX_SECTION_SHELVES,
   moveSectionShelf, sectionLayout, sectionShelfProblems, setSectionShelfCount, setSectionShelfMode, splitCommonShelves
 } from "./domain/section-shelves.js";
 import { renderSectionShelvesFeature } from "./ui/features/section-shelves.js";
@@ -20,7 +20,7 @@ import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina
 import { GRASS_40_PATTERN, guidePatternMode, parseGuideHoleOverride } from "./domain/slide-hole-patterns.js";
 import { drawerGuideSlots } from "./domain/drawer-guides.js";
 import {
-  applyDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drillingExportProblems, releaseMovedDrawers,
+  applyDrawerSet, changeLinkedFacadeHeight, changeLinkedGaps, linkedGapScopes, describeDrawerSet, drawerSectionProblems, drillingExportProblems, releaseMovedDrawers,
   relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink
 } from "./domain/drawer-sets.js";
 import { openDrawerSetWizard } from "./ui/features/drawer-set-wizard.js";
@@ -408,6 +408,7 @@ function sanitizeModule(module, index) {
     shelves_count: shelvesCount,
     partitions_count: interiorEnabled ? nonNegativeInteger(module?.partitions_count, 0) : 0,
     ...(interiorEnabled&&hasSectionShelves({...module,type})?{sectionShelves:copySectionShelves({...module,type})}:{}),
+    ...(drawerSectionIndex({...module,type})!==null?{drawerSection:module.drawerSection}:{}),
     ...(copySectionWidths({...module,type}).length?{sectionWidths_mm:copySectionWidths({...module,type})}:{}),
     cheburashkaDirection: normalizeCheburashkaDirection(module?.cheburashkaDirection),
     cheburashkaEar_mm: round1(
@@ -989,6 +990,7 @@ function validateProject() {
     if (getWorkingDepth(module) <= 0) warnings.push(`${module.id}: рабочая глубина должна быть больше 0.`);
     for(const [i,scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes,module.shelves_count))){const plan=planOpeningFacades(module,scheme,visualShelfOpenings(module,state)[Number(i)],state.drawerSlideSystem,drawerSlideCalculationSettings(state.drawerSlideSystem),state.materialThickness_mm);if(plan.error)warnings.push(`${module.id}, проём ${Number(i)+1}: ${plan.error}`);}
     if(hangerOpeningIndices(module).length){const error=calculateShelfDrilling(module,state).hangerError;if(error)warnings.push(`${module.id}: ${error}`);}
+    warnings.push(...drawerSectionProblems(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).map(problem=>`${module.id}: ${problem}`));
     warnings.push(...sectionShelfProblems(module,state).map(problem=>`${module.id}: ${problem}`));
     const setError=relinkDrawerSet(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).error;
     if(setError)warnings.push(`${module.id}: ящики не пересчитаны вместе с фасадами. ${setError}`);
@@ -1032,12 +1034,12 @@ function buildMarksFromGaps(topBottomThicknessMm, shelfThicknessMm, gaps, shelfC
   return marks;
 }
 
-function blockInvalidDrillingExport(modules = state.modules) {
+function blockInvalidDrillingExport(modules = state.modules, { drilling = true } = {}) {
   const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
   const errors = modules.flatMap((module) =>
-    drillingExportProblems(module, state, settings).map((message) => `${module.id}: ${message}`));
+    (drilling ? drillingExportProblems : drawerSectionProblems)(module, state, settings).map((message) => `${module.id}: ${message}`));
   if (!errors.length) return false;
-  browserIo.alert("Экспорт остановлен, проверьте присадку:\n" + errors.join("\n"));
+  browserIo.alert(`Экспорт остановлен, проверьте ${drilling ? "присадку" : "ящики"}:\n` + errors.join("\n"));
   return true;
 }
 
@@ -1045,7 +1047,7 @@ function downloadShelfSideSvg(module) {
   if (blockInvalidDrillingExport([module])) return;
   const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
   const save = (svg, name) => browserIo.downloadBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${project}_${module.id}_${name}.svg`);
-  if (!hasSectionShelves(module)) return save(buildShelfSideSvg(module, state), "side");
+  if (!hasSectionDrilling(module)) return save(buildShelfSideSvg(module, state), "side");
   // Полки в частях: у боковин и у сторон перегородок присадка своя.
   drillingFaces(module, state).filter((face) => face.points.length).forEach((face) => save(buildDrillingFaceSvg(module, face), face.key));
 }
@@ -1585,7 +1587,7 @@ function downloadNestingDxf(sheet) {
 }
 
 function downloadNestingSheet(sheet) {
-  if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidDrillingExport()) return;
+  if (blockInvalidDrillingExport(state.modules, { drilling: sanitizeNestingSettings(state.nesting).exportLayers.drilling })) return;
   const blob = new Blob([renderNestingSvg(sheet, { modules: state.modules, layers: sanitizeNestingSettings(state.nesting).exportLayers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, buildNestingFileName(sheet));
 }
@@ -1599,7 +1601,7 @@ function downloadAllNestingSheets(plan, withoutCutLines = false) {
     .slice(0, 60) || "project";
   const configuredLayers = sanitizeNestingSettings(state.nesting).exportLayers;
   const layers = withoutCutLines ? withoutNestingCutLines(configuredLayers) : configuredLayers;
-  if (layers.drilling && blockInvalidDrillingExport()) return;
+  if (blockInvalidDrillingExport(state.modules, { drilling: layers.drilling })) return;
   const blob = new Blob([renderCombinedNestingSvg(plan, { modules: state.modules, layers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, `${project}_nesting-all.svg`);
 }
@@ -1671,7 +1673,11 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
   const calculationSettings=drawerSlideCalculationSettings(state.drawerSlideSystem);
   const model = buildDrawerWorkspaceViewModel({
     drawerSet: activeModule ? describeDrawerSet(activeModule,state,calculationSettings,guidePlan?.slots) : [],
+    gapScopes: activeModule ? linkedGapScopes(activeModule,state) : [],
     setError: activeModule ? relinkDrawerSet(activeModule,state,calculationSettings).error : "",
+    sections: activeModule ? moduleSections(activeModule,state.materialThickness_mm) : [],
+    drawerSection: drawerSectionIndex(activeModule),
+    sectionError: activeModule ? drawerSectionProblem(activeModule) : "",
     guidePlan, thickness:state.materialThickness_mm,
     thumbnail: embedded?undefined:moduleThumbnailWithLocation,
     modules: embedded?(activeModule?[activeModule]:[]):state.modules,
@@ -1680,7 +1686,7 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
     slideLabel: drawerSlideLabel(state.drawerSlideSystem),
     customSystem: supportsMediumDrawer(state.drawerSlideSystem),
     getTypeLabel: getModuleTypeLabel,
-    calculateParts: (width, drawer, system) => calculateDrawerPartsDomain(width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem))
+    calculateParts: (_width, drawer, system) => calculateDrawerPartsDomain(drawerSpace(activeModule,state.materialThickness_mm).width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem))
   });
   if (elements.drawerWorkspaceSummary) elements.drawerWorkspaceSummary.textContent = `${model.totalDrawers} ${drawerNoun(model.totalDrawers)}`;
   const refreshWorkspace = () => {
@@ -1716,6 +1722,13 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         }));
         refreshWorkspace();
       },
+      onSection(index) {
+        const module = currentModule();
+        if (!module) return;
+        module.drawerSection = index;
+        state.cutChecklist = {strips:{},cuts:{}};
+        refreshWorkspace();
+      },
       onDrawerSet() {
         const module = currentModule();
         if (module) openDrawerSet(module, embedded ? visualUi.openingIndex : null);
@@ -1724,6 +1737,13 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const module = currentModule();
         if (!module) return;
         const changed = changeLinkedFacadeHeight(module, state, calculationSettings, index, height);
+        if (changed !== true) browserIo.alert(changed);
+        refreshWorkspace();
+      },
+      onGap(openingIndex, key, value) {
+        const module = currentModule();
+        if (!module) return;
+        const changed = changeLinkedGaps(module, state, calculationSettings, openingIndex, { [key]: value });
         if (changed !== true) browserIo.alert(changed);
         refreshWorkspace();
       },
@@ -1749,6 +1769,8 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         if (!module) return;
         const drawer = createNewDrawer(module, module.drawers.length + 1);
         if (!drawer) return;
+        const section = module.drawers.length ? null : defaultDrawerSection(module, state.materialThickness_mm);
+        if (section !== null) module.drawerSection = section;
         module.drawers.push(drawer);
         refreshWorkspace();
       },
@@ -2645,7 +2667,7 @@ function renderDrawerEditor(module, host, options = {}) {
     model: buildDrawerEditorViewModel(
       module,
       slideSystem,
-      (width, drawer, system) => calculateDrawerPartsDomain(width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem)),
+      (_width, drawer, system) => calculateDrawerPartsDomain(drawerSpace(module,state.materialThickness_mm).width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem)),
       drawerSlideLabel(state.drawerSlideSystem),
       supportsMediumDrawer(state.drawerSlideSystem)
     ),
@@ -2715,7 +2737,7 @@ function renderShelfEditor(module, host, options = {}) {
       markBottom: marksBottom[index],
       mode: module.shelfHoleModes[index] === 1 ? 1 : 3
     })),
-    sectionShelves: hasSectionShelves(module),
+    sectionShelves: hasSectionDrilling(module),
     previewSvg: renderShelfSidePreviewSvg(module)
   };
   const rerenderShelf = ({ refresh = false, updatePreview = false } = {}) => {
