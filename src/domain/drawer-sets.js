@@ -6,7 +6,7 @@ import { calculateDrawerParts } from "./details.js";
 import { calculateShelfDrilling, hangerOpeningIndices, shelfOpeningsFromMarks } from "./drilling.js";
 import { drawerFloorOffset, drawerGuideSlots } from "./drawer-guides.js";
 import {
-  clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
+  FACADE_GAP_MM, clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
   facadeBottomThickness, facadeFrameHeight, planFacades, planOpeningFacades, presetFacades, renameModuleGuides
 } from "./facades.js";
 import {
@@ -38,11 +38,43 @@ function frame(module, project, openingIndex, inset) {
   return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
 }
 
+/** Reveals above the top front, between fronts and below the lowest one. gap is null when rows differ. */
+export function schemeGaps(scheme) {
+  const between = scheme.rows.slice(0, -1).map(row => row.gap);
+  return { top: scheme.top, gap: between.every(gap => gap === between[0]) ? between[0] ?? scheme.rows[0].gap ?? FACADE_GAP_MM : null, bottom: scheme.bottom };
+}
+
+/** Sets only the given reveals. Fronts give up or take the height, so one of them has to be free. */
+export function setSchemeGaps(scheme, { top, gap, bottom } = {}) {
+  const { top: currentTop } = scheme;
+  // The typed reveals must stay exact, so the free fronts absorb the remainder.
+  for (const key of ["referenceEdge", "autoGap", "equalFreeHeights"]) delete scheme[key];
+  scheme.top = scheme.autoGapTarget = Number.isFinite(top) ? round1(top) : currentTop;
+  if (Number.isFinite(bottom)) scheme.bottom = round1(bottom);
+  if (Number.isFinite(gap)) scheme.rows.forEach(row => { row.gap = round1(gap); });
+  if (scheme.rows.every(row => row.locked)) scheme.rows.reduce((best, row) => row.height > best.height ? row : best).locked = false;
+  return scheme;
+}
+
+/** The reveals last used in this project for the same kind of fronts, else the usual ones. */
+export function defaultDrawerSetGaps(project, inset) {
+  for (const module of [...(project.modules || [])].reverse()) {
+    if (!(module.drawers || []).some(drawer => drawer.facadeLink)) continue;
+    const scheme = [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]
+      .find(item => item?.rows?.length > 1 && (item.inset === true) === inset);
+    const gaps = scheme && schemeGaps(scheme);
+    if (gaps && Object.values(gaps).every(Number.isFinite)) return gaps;
+  }
+  return { top: 4, gap: FACADE_GAP_MM, bottom: inset ? 2 : 0 };
+}
+
 /** Scheme for the wizard. Unlocked rows share whatever height is left. */
-export function drawerSetScheme(module, project, { openingIndex = null, count = 3, picture = "equal", inset = openingIndex !== null, offsets = null } = {}) {
+export function drawerSetScheme(module, project, { openingIndex = null, count = 3, picture = "equal", inset = openingIndex !== null, offsets = null, gaps = null } = {}) {
   const { t, bottom, height } = frame(module, project, openingIndex, inset);
   const scheme = presetFacades(height, Array(count).fill(1), { inset, thickness: t, bottomThickness: bottom });
-  scheme.autoGapTarget = 4;
+  setSchemeGaps(scheme, { top: 4, ...gaps });
+  scheme.rows.forEach(row => { row.locked = false; });
+  distributeFacades(scheme, height, t, bottom);
   if (picture === "low-top" && count > 1) {
     const total = scheme.rows.reduce((sum, row) => sum + row.height, 0);
     const low = Math.round(Math.max(LOW_FRONT_MM, total / (2 * count - 1)));
@@ -345,6 +377,29 @@ export function changeLinkedFacadeHeight(module, project, settings, drawerIndex,
   setFrontHeight(front.scheme, front.row, height);
   if (front.openingIndex === null) draft.facadeScheme = front.scheme;
   else draft.openingFacadeSchemes[front.openingIndex] = front.scheme;
+  const result = relinkDrawerSet(draft, project, settings, { force: true });
+  if (result.error) return result.error;
+  applyDrawerSet(module, draft);
+  return true;
+}
+
+/** Facade schemes that own linked drawers, with their current reveals. */
+export function linkedGapScopes(module, project) {
+  const linked = new Set((module.drawers || []).filter(drawer => drawer.facadeLink).map(drawer => guideScope(drawer.facadeLink.guide)));
+  if (module.facadeScheme) return linked.has("facade") ? [{ openingIndex: null, count: module.facadeScheme.rows.length,
+    gaps: schemeGaps(fitDrawerSetScheme(module, project, null, copyFacades(module.facadeScheme))) }] : [];
+  return Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))
+    .filter(([index]) => linked.has(`facade-opening-${index}`))
+    .map(([index, scheme]) => ({ openingIndex: Number(index), count: scheme.rows.length,
+      gaps: schemeGaps(fitDrawerSetScheme(module, project, Number(index), scheme)) }));
+}
+
+export function changeLinkedGaps(module, project, settings, openingIndex, gaps) {
+  if (Object.values(gaps).some(value => !Number.isFinite(value) || value < 0)) return "Введите зазор: ноль или больше.";
+  const draft = clone(module);
+  const scheme = openingIndex === null ? draft.facadeScheme : draft.openingFacadeSchemes?.[openingIndex];
+  if (!scheme) return "Схема фасадов не найдена.";
+  setSchemeGaps(fitDrawerSetScheme(draft, project, openingIndex, scheme), gaps);
   const result = relinkDrawerSet(draft, project, settings, { force: true });
   if (result.error) return result.error;
   applyDrawerSet(module, draft);

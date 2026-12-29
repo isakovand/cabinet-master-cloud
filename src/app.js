@@ -15,7 +15,7 @@ import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina
 import { GRASS_40_PATTERN, guidePatternMode, parseGuideHoleOverride } from "./domain/slide-hole-patterns.js";
 import { drawerGuideSlots } from "./domain/drawer-guides.js";
 import {
-  applyDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drillingExportProblems, releaseMovedDrawers,
+  applyDrawerSet, changeLinkedFacadeHeight, changeLinkedGaps, linkedGapScopes, describeDrawerSet, drillingExportProblems, releaseMovedDrawers,
   relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink
 } from "./domain/drawer-sets.js";
 import { openDrawerSetWizard } from "./ui/features/drawer-set-wizard.js";
@@ -1661,6 +1661,7 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
   const calculationSettings=drawerSlideCalculationSettings(state.drawerSlideSystem);
   const model = buildDrawerWorkspaceViewModel({
     drawerSet: activeModule ? describeDrawerSet(activeModule,state,calculationSettings,guidePlan?.slots) : [],
+    gapScopes: activeModule ? linkedGapScopes(activeModule,state) : [],
     setError: activeModule ? relinkDrawerSet(activeModule,state,calculationSettings).error : "",
     guidePlan, thickness:state.materialThickness_mm,
     thumbnail: embedded?undefined:moduleThumbnailWithLocation,
@@ -1714,6 +1715,13 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const module = currentModule();
         if (!module) return;
         const changed = changeLinkedFacadeHeight(module, state, calculationSettings, index, height);
+        if (changed !== true) browserIo.alert(changed);
+        refreshWorkspace();
+      },
+      onGap(openingIndex, key, value) {
+        const module = currentModule();
+        if (!module) return;
+        const changed = changeLinkedGaps(module, state, calculationSettings, openingIndex, { [key]: value });
         if (changed !== true) browserIo.alert(changed);
         refreshWorkspace();
       },

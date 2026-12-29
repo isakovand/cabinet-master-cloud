@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyDrawerSet, buildDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drawerSetOpenings, drawerSetScheme, drillingExportProblems,
+  applyDrawerSet, buildDrawerSet, changeLinkedFacadeHeight, changeLinkedGaps, defaultDrawerSetGaps, linkedGapScopes, describeDrawerSet, drawerSetOpenings, drawerSetScheme, drillingExportProblems,
   releaseMovedDrawers, relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink, setFrontHeight, fitDrawerSetScheme
 } from "../src/domain/drawer-sets.js";
 import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM } from "../src/config.js";
@@ -280,4 +280,54 @@ test("CNC export also covers unlinked sets, a whole cabinet and an unloaded slid
   const custom = { ...project, drawerSlideSystem: "custom:9b2e3f45-5a53-4dc8-b94b-5f9b41940f33:grass" };
   assert.match(drillingExportProblems(whole, custom, null)[0], /ещё не загружены/);
   assert.deepEqual(drillingExportProblems(cabinet({ shelfGuidesEnabled: true, shelfGuides: [{ id: "g", edge: "bottom", axisOffset_mm: 200 }] }), project, null), []);
+});
+
+const measuredGaps = plan => {
+  const edges = plan.fronts.map(f => [f.top, f.top + f.height]);
+  return edges.slice(1).map(([top], i) => Math.round((top - edges[i][1]) * 10) / 10);
+};
+
+test("inset drawers take 30 mm above each front and 4 mm below the lowest", () => {
+  const gaps = { top: 30, gap: 30, bottom: 4 };
+  for (const [m, openingIndex] of [[cabinet(), null], [cabinet({ height_mm: 2000, shelves_count: 1 }), 1]]) {
+    const { module, plan, error } = make(m, project, { count: 3, inset: true, openingIndex, gaps });
+    assert.equal(error, undefined);
+    const start = openingIndex === null ? 17 : drawerSetOpenings(m, project)[1].start;
+    assert.ok(Math.abs(plan.fronts[0].top - start - 30) < 0.05);
+    assert.deepEqual(measuredGaps(plan), [30, 30]);
+    const last = plan.fronts.at(-1);
+    assert.ok(Math.abs(m.height_mm - 17 - last.top - last.height - 4) < 0.05);
+    assert.equal(axes(module).at(-1), 17 + 4 + 58);
+    assert.deepEqual(linkedGapScopes(module, project).map(s => s.gaps), [gaps]);
+  }
+});
+
+test("reveals of a finished set change together with fronts, axes and drawers", () => {
+  const { module } = make(cabinet(), project, { count: 3, inset: true });
+  const before = axes(module);
+  for (const [key, value] of [["gap", 30], ["top", 30], ["bottom", 4]]) assert.equal(changeLinkedGaps(module, project, null, null, { [key]: value }), true);
+  assert.deepEqual(linkedGapScopes(module, project)[0].gaps, { top: 30, gap: 30, bottom: 4 });
+  assert.notDeepEqual(axes(module), before);
+  const saved = structuredClone(module);
+  assert.equal(typeof changeLinkedGaps(module, project, null, null, { gap: 400 }), "string");
+  assert.match(changeLinkedGaps(module, project, null, null, { gap: NaN }), /зазор/);
+  assert.deepEqual(module, saved);
+  module.height_mm = 800;
+  relinkDrawerSet(module, project, null);
+  assert.deepEqual(linkedGapScopes(module, project)[0].gaps, { top: 30, gap: 30, bottom: 4 });
+});
+
+test("typed reveals hold when every height was fixed, and own heights stay", () => {
+  const { module } = make(cabinet(), project, { count: 3, inset: true });
+  module.facadeScheme.rows.forEach(row => { row.locked = true; });
+  assert.equal(changeLinkedGaps(module, project, null, null, { top: 30 }), true);
+  assert.equal(linkedGapScopes(module, project)[0].gaps.top, 30);
+  assert.equal(module.facadeScheme.rows.filter(row => !row.locked).length, 1);
+});
+
+test("a new set starts from the reveals already used in the project for that kind of front", () => {
+  const { module } = make(cabinet(), project, { count: 3, inset: true, gaps: { top: 30, gap: 30, bottom: 4 } });
+  assert.deepEqual(defaultDrawerSetGaps({ modules: [module, cabinet()] }, true), { top: 30, gap: 30, bottom: 4 });
+  assert.deepEqual(defaultDrawerSetGaps({ modules: [module] }, false), { top: 4, gap: 3, bottom: 0 });
+  assert.deepEqual(defaultDrawerSetGaps({}, true), { top: 4, gap: 3, bottom: 2 });
 });

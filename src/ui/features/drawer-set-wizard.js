@@ -1,6 +1,6 @@
 import {
-  DRAWER_SET_MAX, buildDrawerSet, drawerSetOpenings, drawerSetReplaces, drawerSetScheme,
-  drawerSideLabel, fitDrawerSetScheme, needsAxisOffset, setFrontHeight
+  DRAWER_SET_MAX, buildDrawerSet, defaultDrawerSetGaps, drawerSetOpenings, drawerSetReplaces, drawerSetScheme,
+  drawerSideLabel, fitDrawerSetScheme, needsAxisOffset, schemeGaps, setFrontHeight, setSchemeGaps
 } from "../../domain/drawer-sets.js";
 import { copyFacades } from "../../domain/facades.js";
 import { round1 } from "../../utils.js";
@@ -8,6 +8,7 @@ import { escapeHtml } from "../html.js";
 import { drawerNoun } from "./drawer-workspace.js";
 
 const PICTURES = [["equal", "Равные", [1, 1, 1]], ["low-top", "Верхний низкий", [1, 2, 2]], ["own", "Свои высоты", [3, 1, 2]]];
+const GAP_FIELDS = [["top", "Над верхним"], ["gap", "Между"], ["bottom", "Под нижним"]];
 const number = value => String(round1(value)).replace(".", ",");
 const axisWord = count => ({ one: "ось", few: "оси" })[new Intl.PluralRules("ru").select(count)] || "осей";
 
@@ -32,7 +33,10 @@ function previewSvg(module, project, plan, drawers, openings) {
       ${fh > 11 ? `<text x="${w / 2}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
       ${big && side ? `<text x="${w / 2}" y="${y + fh / 2 + 9}" class="ds-side">борт ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
   }).join("");
-  return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="Схема фасадов: ${plan.fronts.map(front => number(front.height)).join(", ")} мм"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}</svg>`;
+  const edges = plan.fronts.map(front => [front.top, round1(front.top + front.height)]);
+  const reveals = edges.slice(1).map(([top], index) => [edges[index][1], top]).filter(([from, to]) => (to - from) * scale > 10)
+    .map(([from, to]) => `<text x="${w / 2}" y="${(from + to) / 2 * scale}" class="ds-gap">${number(to - from)}</text>`).join("");
+  return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="Схема фасадов: ${plan.fronts.map(front => number(front.height)).join(", ")} мм"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}${reveals}</svg>`;
 }
 
 export function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
@@ -41,19 +45,19 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
   const savedScheme = scope => copyFacades(scope === null ? module.facadeScheme : module.openingFacadeSchemes?.[scope]);
   const largest = openings.reduce((best, opening) => opening.clearance > best.clearance ? opening : best, openings[0]);
   const askOffset = needsAxisOffset(project, settings);
-  const state = { scope: null, count: 3, picture: "equal", inset: false, scheme: null, next: null, last: null };
+  const state = { scope: null, count: 3, picture: "equal", inset: false, scheme: null, gaps: null, next: null, last: null };
   const previousFocus = documentRef.activeElement;
   let result = null;
 
   const readOffsets = () => askOffset ? { next: state.next, last: state.last ?? state.next } : null;
   function rebuild() {
     state.scheme = drawerSetScheme(module, project, { openingIndex: state.scope, count: state.count,
-      picture: state.picture === "own" ? "equal" : state.picture, inset: state.inset, offsets: readOffsets() });
+      picture: state.picture === "own" ? "equal" : state.picture, inset: state.inset, offsets: readOffsets(), gaps: state.gaps });
   }
   function countLimit() {
     if (askOffset && !(state.next > 0)) return DRAWER_SET_MAX;
     for (let count = DRAWER_SET_MAX; count > 0; count -= 1) {
-      const scheme = drawerSetScheme(module, project, { openingIndex: state.scope, count, inset: state.inset, offsets: readOffsets() });
+      const scheme = drawerSetScheme(module, project, { openingIndex: state.scope, count, inset: state.inset, offsets: readOffsets(), gaps: state.gaps });
       if (buildDrawerSet(module, project, settings, { openingIndex: state.scope, scheme }).module) return count;
     }
     return 0;
@@ -64,10 +68,12 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
     if (saved && saved.rows.length <= DRAWER_SET_MAX) {
       // Open an existing set as it is, so that one height can be corrected.
       Object.assign(state, { scheme: saved, count: saved.rows.length, picture: "own", inset: saved.inset === true });
+      state.gaps = schemeGaps(fitDrawerSetScheme(module, project, scope, saved));
       saved.rows.forEach(row => { row.guide = true; });
       if (askOffset) Object.assign(state, { last: saved.rows.at(-1).offset, next: saved.rows[0].offset });
     } else {
       state.inset = scope !== null;
+      state.gaps = defaultDrawerSetGaps(project, state.inset);
       if (state.picture === "own") state.picture = "equal";
       state.count = Math.max(1, Math.min(3, countLimit()));
       rebuild();
@@ -87,6 +93,7 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
         <div class="vc-field"><span id="ds-picture-label">Как разделить фасады</span><div class="ds-pictures" role="group" aria-labelledby="ds-picture-label">${PICTURES.map(([key, label, weights]) => `<button type="button" data-ds-picture="${key}">${pictureIcon(weights)}<span>${label}</span></button>`).join("")}</div></div>
         <div class="ds-heights" data-ds-heights></div>
         ${askOffset ? `<div class="ds-offsets"><label class="vc-field"><span>Ось от низа фасада, мм</span><input type="number" min="0.1" step="0.1" data-ds-offset="next"></label><label class="vc-field"><span>У нижнего фасада, мм</span><input type="number" min="0.1" step="0.1" data-ds-offset="last"></label><p class="vc-hint">Для этой системы возьмите отступы из чертежа направляющей.</p></div>` : ""}
+        <div class="vc-field"><span id="ds-gap-label">Зазоры, мм</span><div class="ds-gaps" role="group" aria-labelledby="ds-gap-label">${GAP_FIELDS.map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" step="0.1" data-ds-gap="${key}"></label>`).join("")}</div></div>
         <label class="vc-check"><input type="checkbox" data-ds-inset> Вкладные фасады, внутри корпуса</label>
       </div>
       <div class="drawer-set-preview" data-ds-preview></div>
@@ -126,6 +133,12 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
       dialog.querySelector(`[data-ds-auto="${input.dataset.dsHeight}"]`).textContent = row.locked ? "" : " · авто";
     });
     q("[data-ds-inset]").checked = state.inset;
+    dialog.querySelectorAll("[data-ds-gap]").forEach(input => {
+      const value = state.gaps[input.dataset.dsGap];
+      if (input !== documentRef.activeElement) input.value = value ?? "";
+      input.placeholder = value === null ? "разные" : "";
+      if (input.dataset.dsGap === "gap") input.closest("label").hidden = state.count === 1;
+    });
     if (askOffset && !(state.next > 0)) result = { error: "Укажите отступ оси из чертежа направляющей.", plan: null };
     else result = buildDrawerSet(module, project, settings, { openingIndex: state.scope, scheme: state.scheme, idPrefix: Date.now().toString(36) });
     if (result.plan) q("[data-ds-preview]").innerHTML = previewSvg(module, project, result.plan, result.drawers, openings);
@@ -157,7 +170,18 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
     if (!own) rebuild(); // «Свои высоты» starts from what is already on the picture.
     refresh();
   }));
-  q("[data-ds-inset]").addEventListener("change", event => { state.inset = event.target.checked; rebuild(); refresh(); });
+  q("[data-ds-inset]").addEventListener("change", event => { state.inset = event.target.checked; state.gaps = defaultDrawerSetGaps(project, state.inset); rebuild(); refresh(); });
+  dialog.querySelectorAll("[data-ds-gap]").forEach(input => {
+    input.addEventListener("input", () => {
+      if (!(input.valueAsNumber >= 0)) return;
+      const change = { [input.dataset.dsGap]: input.valueAsNumber };
+      Object.assign(state.gaps, change);
+      if (state.picture === "own") setSchemeGaps(state.scheme, change);
+      else rebuild();
+      update();
+    });
+    input.addEventListener("blur", update);
+  });
   dialog.querySelectorAll("[data-ds-offset]").forEach(input => {
     input.addEventListener("input", () => {
       state[input.dataset.dsOffset] = input.valueAsNumber > 0 ? input.valueAsNumber : null;
