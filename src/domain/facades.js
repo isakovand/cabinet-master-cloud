@@ -169,12 +169,41 @@ export function planOpeningFacades(m,scheme,opening,system,settings,t) {
   const guides=plan.guides.map((g,i)=>({...g,id:`facade-opening-${opening.index}-${i+1}`,axisOffset_mm:toAbsoluteAxis(g.axisOffset_mm)}));
   return {...plan,top:round1(origin+plan.top),fronts,guides};
 }
+// An axis elsewhere may still carry the name that a new axis needs.
+export function clashingGuideIds(retained,added) {
+  const wanted=new Set(added.map(g=>g.id)),taken=new Set([...wanted,...retained.map(g=>g.id)]),names=new Map();
+  for(const {id} of retained){
+    if(!wanted.has(id))continue;
+    let n=1;while(taken.has(`guide-kept-${n}`))n+=1;
+    names.set(id,`guide-kept-${n}`);taken.add(`guide-kept-${n}`);
+  }
+  return names;
+}
+const renameGuides=(guides,names)=>guides.map(g=>names.has(g.id)?{...g,id:names.get(g.id)}:g);
+export function renameModuleGuides(module,names) {
+  if(!names.size)return;
+  if(Array.isArray(module.shelfGuides))module.shelfGuides=renameGuides(module.shelfGuides,names);
+  if(Array.isArray(module.drawers))module.drawers=module.drawers.map(d=>names.has(d.facadeLink?.guide)?{...d,facadeLink:{...d.facadeLink,guide:names.get(d.facadeLink.guide)}}:d);
+}
+// Openings are numbered from the top, so a shelf added or removed above renumbers
+// the ones below. Schemes, axis names and drawer links must move together.
+export function renumberOpeningFacades(module,moveIndex) {
+  if(module.openingFacadeSchemes)module.openingFacadeSchemes=Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i,s])=>[moveIndex(Number(i)),s]));
+  const names=new Map();
+  for(const {id} of module.shelfGuides||[]){
+    const match=/^facade-opening-(\d+)-(\d+)$/.exec(id);
+    if(match&&moveIndex(Number(match[1]))!==Number(match[1]))names.set(id,`facade-opening-${moveIndex(Number(match[1]))}-${match[2]}`);
+  }
+  renameModuleGuides(module,names);
+}
 export function combineOpeningGuides(module,opening,plan) {
   const old=Array.isArray(module.shelfGuides)?module.shelfGuides:[];
   // Replace only axes in this clear opening, not neighboring drawer stacks.
   const retained=old.filter(g=>{const y=g.edge==="bottom"?module.height_mm-g.axisOffset_mm:g.axisOffset_mm;return y<opening.start||y>opening.end;});
-  const offsets=new Map(old.map(g=>[g.id,g.holePositions_mm]));
+  const replaced=old.filter(g=>!retained.includes(g));
+  const offsets=new Map(replaced.map(g=>[g.id,g.holePositions_mm]));
+  const renamed=renameGuides(retained,clashingGuideIds(retained,plan.guides));
   const inserted=plan.guides.map(g=>offsets.get(g.id)?.length?{...g,holePositions_mm:offsets.get(g.id)}:g);
   const y=g=>g.edge==="bottom"?module.height_mm-g.axisOffset_mm:g.axisOffset_mm;
-  return [...retained,...inserted].sort((a,b)=>y(a)-y(b)).map((g,i,list)=>({...g,order:list.length-i}));
+  return [...renamed,...inserted].sort((a,b)=>y(a)-y(b)).map((g,i,list)=>({...g,order:list.length-i}));
 }

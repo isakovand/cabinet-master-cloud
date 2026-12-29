@@ -6,6 +6,9 @@ import {
 } from "../src/domain/drawer-sets.js";
 import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM } from "../src/config.js";
 import { drawerGuideSlots } from "../src/domain/drawer-guides.js";
+import { combineOpeningGuides } from "../src/domain/facades.js";
+import { removeShelfKeepingPositions } from "../src/domain/drilling.js";
+import { insertVisualShelf } from "../src/domain/visual-shelves.js";
 import { normalizeDrawer } from "../src/domain/project.js";
 import { moduleGeometry } from "../src/renderers/module-isometric.js";
 
@@ -175,4 +178,75 @@ test("the link survives save and load", () => {
   assert.equal("facadeLink" in normalizeDrawer({}, 0), false);
   const target = cabinet(); applyDrawerSet(target, module);
   assert.equal(target.drawers.length, 2);
+});
+
+const withSetBelowShelf = () => make(cabinet({ height_mm: 2000, shelves_count: 1, shelfGaps_mm: [], shelfGapLocks: [] }), project, { openingIndex: 1, count: 3 }).module;
+
+test("adding a shelf above an existing set keeps its links and all its drawers", () => {
+  const module = withSetBelowShelf(), ids = module.drawers.map(d => d.id), before = axes(module);
+  assert.equal(insertVisualShelf(module, project, 0), true);
+  assert.deepEqual(module.drawers.map(d => d.facadeLink.guide), [1, 2, 3].map(n => `facade-opening-2-${n}`));
+  const relinked = relinkDrawerSet(module, project, null);
+  assert.equal(relinked.error, undefined);
+  assert.deepEqual(axes(module), before);
+  assert.equal(changeLinkedFacadeHeight(module, project, null, 0, 250), true);
+  for (const openingIndex of [0, 1]) {
+    const result = make(module, project, { openingIndex, count: 1 });
+    assert.equal(result.error, undefined);
+    assert.equal(result.module.drawers.length, 4);
+    assert.deepEqual(result.module.drawers.slice(1).map(d => d.id), ids);
+    assert.ok(result.module.drawers.every(d => d.facadeLink));
+    assert.equal(relinkDrawerSet(result.module, project, null, { force: true }).error, undefined);
+  }
+});
+
+test("removing a shelf above a set keeps its links", () => {
+  const module = withSetBelowShelf();
+  insertVisualShelf(module, project, 0);
+  assert.equal(removeShelfKeepingPositions(module, 17, 0), true);
+  assert.deepEqual(module.drawers.map(d => d.facadeLink.guide), [1, 2, 3].map(n => `facade-opening-1-${n}`));
+  assert.equal(relinkDrawerSet(module, project, null).error, undefined);
+});
+
+test("a project saved with shifted opening numbers is repaired, not trimmed", () => {
+  const broken = withSetBelowShelf(), ids = broken.drawers.map(d => d.id);
+  const guides = structuredClone(broken.shelfGuides), drawers = structuredClone(broken.drawers);
+  insertVisualShelf(broken, project, 0);
+  Object.assign(broken, { shelfGuides: guides, drawers }); // What the first version stored.
+  const relinked = structuredClone(broken);
+  assert.equal(relinkDrawerSet(relinked, project, null).error, undefined);
+  assert.deepEqual(relinked.drawers.map(d => d.facadeLink.guide), [1, 2, 3].map(n => `facade-opening-2-${n}`));
+  for (const source of [broken, { ...broken, drawers: drawers.map(({ facadeLink, ...d }) => d) }]) {
+    const result = make(source, project, { openingIndex: 1, count: 2 });
+    assert.equal(result.error, undefined);
+    assert.equal(result.module.drawers.length, 5);
+    assert.deepEqual(result.module.drawers.slice(2).map(d => d.id), ids);
+    assert.equal(new Set(result.module.shelfGuides.map(g => g.id)).size, 5);
+  }
+});
+
+test("a neighbour's own axis with a clashing name survives a facade change", () => {
+  const module = withSetBelowShelf(), opening = drawerSetOpenings(module, project)[0];
+  module.shelfGuides[0].id = "facade-opening-0-1";
+  module.shelfGuides[0].holePositions_mm = [40];
+  const plan = { guides: [{ id: "facade-opening-0-1", edge: "bottom", axisOffset_mm: 1500, order: 1 }] };
+  const guides = combineOpeningGuides(module, opening, plan);
+  assert.equal(guides.length, 4);
+  assert.equal(new Set(guides.map(g => g.id)).size, 4);
+  assert.equal(guides[0].holePositions_mm, undefined);
+  assert.deepEqual(guides[1].holePositions_mm, [40]);
+});
+
+test("two neighbouring sets both survive a shelf added above them", () => {
+  const start = cabinet({ height_mm: 2400, shelves_count: 2, shelfGaps_mm: [], shelfGapLocks: [] });
+  let module = make(start, project, { openingIndex: 2, count: 2 }).module;
+  module = make(module, project, { openingIndex: 1, count: 3 }).module;
+  const ids = module.drawers.map(d => d.id), before = axes(module);
+  assert.equal(insertVisualShelf(module, project, 0), true);
+  assert.deepEqual(module.drawers.map(d => d.facadeLink.guide), ["2-1", "2-2", "2-3", "3-1", "3-2"].map(n => `facade-opening-${n}`));
+  assert.equal(relinkDrawerSet(module, project, null).error, undefined);
+  assert.deepEqual(axes(module), before);
+  const next = make(module, project, { openingIndex: 1, count: 1 });
+  assert.equal(next.error, undefined);
+  assert.deepEqual(next.module.drawers.slice(1).map(d => d.id), ids);
 });

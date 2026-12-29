@@ -1,4 +1,5 @@
 import { moduleInteriorHeight, moduleLowerClearance } from "./cabinet-base.js";
+import { renumberOpeningFacades } from "./facades.js";
 import { backDepthAllowance } from "./project.js";
 import {
   DEFAULT_SHELF_HOLE_EDGE_MM,
@@ -84,7 +85,7 @@ export function removeShelfKeepingPositions(module, materialThickness_mm, index)
   const rods=hangerOpeningIndices(module).map(i=>i>index?i-1:i);
   module.shelves_count = count - 1;
   setHangerOpenings(module,rods);
-  if(module.openingFacadeSchemes)module.openingFacadeSchemes=Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i,s])=>[Number(i)>index?Number(i)-1:Number(i),s]));
+  renumberOpeningFacades(module,i=>i>index?i-1:i);
   module.shelfHoleModes = modes;
   if (!module.shelves_count) {
     module.shelfGaps_mm = [];

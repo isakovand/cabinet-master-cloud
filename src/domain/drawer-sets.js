@@ -6,8 +6,8 @@ import { calculateDrawerParts } from "./details.js";
 import { calculateShelfDrilling, hangerOpeningIndices, shelfOpeningsFromMarks } from "./drilling.js";
 import { drawerFloorOffset, drawerGuideSlots } from "./drawer-guides.js";
 import {
-  combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
-  facadeBottomThickness, facadeFrameHeight, planFacades, planOpeningFacades, presetFacades
+  clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
+  facadeBottomThickness, facadeFrameHeight, planFacades, planOpeningFacades, presetFacades, renameModuleGuides
 } from "./facades.js";
 import {
   backDepthAllowance, defaultDrawerSlideLength, drawerQuantity, drawerSlideBaseSystem, moduleSupportsDrawers
@@ -146,6 +146,8 @@ const isAligned = module => (module.drawers || []).length === (module.shelfGuide
 /** Returns a complete replacement module, or a readable error. Never edits its input. */
 export function buildDrawerSet(module, project, settings, { openingIndex = null, scheme, idPrefix = "set" } = {}) {
   if (!moduleSupportsDrawers(module)) return { error: "Для этого типа модуля ящики не предусмотрены." };
+  module = clone(module);
+  repairOpeningLinks(module, project, settings);
   const next = clone(module);
   const opening = openingIndex === null ? null : drawerSetOpenings(module, project)[openingIndex];
   if (openingIndex !== null && !opening) return { error: "Выбранного проёма больше нет." };
@@ -159,14 +161,17 @@ export function buildDrawerSet(module, project, settings, { openingIndex = null,
   const depth = slideDepth(module, project);
   if (depth === null) return fail("Глубины корпуса не хватает для самой короткой направляющей.");
 
-  const kept = new Map(isAligned(module) ? topDown(module).map((guide, index) => [guide.id, module.drawers[index]]) : []);
+  const kept = new Map(isAligned(module) ? topDown(module).map((guide, index) => [guideY(module, guide), module.drawers[index]]) : []);
+  let renamed = new Map();
   if (opening) {
     delete next.facadeScheme;
     next.openingFacadeSchemes = { ...copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count), [openingIndex]: draft };
-    const ids = new Set(plan.guides.map(guide => guide.id));
-    // Dropping the old ids also drops hole positions typed for the slides being replaced.
-    next.shelfGuides = combineOpeningGuides({ ...module, shelfGuides: (module.shelfGuidesEnabled ? module.shelfGuides || [] : [])
-      .filter(guide => !ids.has(guide.id)) }, opening, plan);
+    // Only position decides what is replaced: names may be out of date. Leaving the old
+    // axes out also drops hole positions typed for the slides being replaced.
+    const outside = (module.shelfGuidesEnabled ? module.shelfGuides || [] : [])
+      .filter(guide => guideY(module, guide) < opening.start || guideY(module, guide) > opening.end);
+    renamed = clashingGuideIds(outside, plan.guides);
+    next.shelfGuides = combineOpeningGuides({ ...module, shelfGuides: outside }, opening, plan);
   } else {
     delete next.openingFacadeSchemes;
     next.facadeScheme = draft;
@@ -181,18 +186,23 @@ export function buildDrawerSet(module, project, settings, { openingIndex = null,
   for (const guide of topDown(next)) {
     if (created.has(guide.id)) drawers.push({ id: `drawer-${idPrefix}-${drawers.length + 1}`, depth_mm: depth, height_mm: TANDEM_MAX_MM,
       type: tandem ? DRAWER_TYPE_BLUM_TANDEM : "low", qty: 1, facadeLink: { guide: guide.id } });
-    else if (kept.has(guide.id)) {
-      const drawer = clone(kept.get(guide.id));
-      if (module.facadeScheme) delete drawer.facadeLink; // That whole-cabinet scheme is gone now.
+    else if (kept.has(guideY(next, guide))) {
+      const drawer = clone(kept.get(guideY(next, guide)));
+      // Its whole-cabinet scheme is gone, or its axis no longer belongs to a known facade.
+      if (module.facadeScheme || renamed.has(drawer.facadeLink?.guide)) delete drawer.facadeLink;
       drawers.push(drawer);
     }
     else return fail("В других проёмах ящики не совпадают с присадкой. Сначала нажмите «Взять из присадки» или соберите набор там.");
   }
   // Same ids may survive a rebuild of a neighbouring opening.
-  const used = new Set();
+  // Existing drawers keep theirs, because excluded details refer to them.
+  const isNew = drawer => created.has(drawer.facadeLink?.guide);
+  const used = new Set(drawers.filter(drawer => !isNew(drawer)).map(drawer => drawer.id));
   drawers.forEach((drawer, index) => {
-    while (used.has(drawer.id)) drawer.id += "-x";
-    used.add(drawer.id);
+    if (isNew(drawer)) {
+      while (used.has(drawer.id)) drawer.id += "-x";
+      used.add(drawer.id);
+    }
     drawer.order = index + 1;
   });
   next.drawers = drawers;
@@ -227,6 +237,24 @@ function linkedFronts(module, project, settings) {
   return { fronts, error: errors[0] || "" };
 }
 
+// Projects saved before openings were renumbered together with their axes: a facade
+// whose axis is exactly where a linked axis stands is the facade of that drawer.
+function repairOpeningLinks(module, project, settings) {
+  if (module.facadeScheme || !(module.drawers || []).some(drawer => drawer.facadeLink)) return;
+  const { fronts, error } = linkedFronts(module, project, settings);
+  if (error) return;
+  const byAxis = new Map([...fronts].map(([id, front]) => [front.axis, id])), names = new Map();
+  for (const drawer of module.drawers) {
+    if (!drawer.facadeLink) continue;
+    const id = drawer.facadeLink.guide, guide = module.shelfGuides.find(item => item.id === id);
+    const actual = guide && byAxis.get(round1(module.height_mm - guideY(module, guide)));
+    if (!actual) return;
+    if (actual !== id) names.set(id, actual);
+  }
+  const ids = module.shelfGuides.map(guide => names.get(guide.id) || guide.id);
+  if (new Set(ids).size === ids.length) renameModuleGuides(module, names);
+}
+
 const guideScope = id => String(id).replace(/-\d+$/, "");
 
 /** Moves linked axes and drawers after a facade, cabinet or material change. */
@@ -245,6 +273,7 @@ export function relinkDrawerSet(module, project, settings, { force = false } = {
   if (!module.shelfGuidesEnabled) return fail("Направляющие выключены в разделе «Присадка».");
   if (!isAligned(module)) return fail("Количество ящиков и осей не совпадает.");
   const next = clone(module);
+  repairOpeningLinks(next, project, settings);
   const { fronts, error: planError } = linkedFronts(next, project, settings);
   if (planError) return fail(planError);
   const before = topDown(next).map(guide => guide.id);

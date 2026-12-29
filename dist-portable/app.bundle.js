@@ -638,6 +638,217 @@
     return Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : fallback;
   }
 
+  // src/domain/facades.js
+  function copyFacades(value) {
+    if (!Array.isArray(value?.rows) || !value.rows.length) return null;
+    const { top, bottom, left, right } = value;
+    const rows = value.rows.map((r) => ({
+      height: r?.height,
+      locked: r?.locked !== false,
+      gap: r?.gap,
+      offset: r?.offset ?? null,
+      guide: r?.guide !== false
+    }));
+    return {
+      top,
+      bottom,
+      left,
+      right,
+      rows,
+      ...value.inset === true ? { inset: true } : {},
+      ...value.referenceEdge === "top" || value.referenceEdge === "bottom" ? { referenceEdge: value.referenceEdge } : {},
+      ...value.autoGap === false ? { autoGap: false } : {},
+      ...value.equalFreeHeights === true ? { equalFreeHeights: true } : {},
+      ...Number.isFinite(value.autoGapTarget) && value.autoGapTarget >= 0 ? { autoGapTarget: value.autoGapTarget } : {}
+    };
+  }
+  function facadeTemplates(value) {
+    return (Array.isArray(value) ? value : []).map((item2) => ({
+      name: String(item2?.name || "").trim(),
+      scheme: copyFacades(item2?.scheme)
+    })).filter((item2) => item2.name && item2.scheme);
+  }
+  var facadeBottomThickness = (module, t) => hasBottomPanel(module) || hasOpenBottom(module) ? t : 0;
+  function facadeInsets(scheme, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const t = scheme.inset === true ? Math.max(0, Number(thickness) || 0) : 0;
+    return Object.fromEntries(["top", "bottom", "left", "right"].map((key) => [key, Number.isFinite(scheme[key]) ? round1(scheme[key] + (key === "bottom" && scheme.inset === true ? bottomThickness : t)) : null]));
+  }
+  var DEFAULT_TOP_GAP_MM = 4;
+  var validDimension = (n) => Number.isFinite(n) && n >= 0;
+  function facadeAutoEdge(scheme) {
+    return scheme.autoGap === false ? null : scheme.referenceEdge === "top" ? "bottom" : "top";
+  }
+  function remainingFacadeGap(scheme, height, edge, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const opposite = edge === "top" ? "bottom" : "top";
+    if (!validDimension(height) || !validDimension(scheme[opposite])) return null;
+    let available = height - scheme[opposite] - (scheme.inset === true ? thickness + bottomThickness : 0);
+    for (const [i, row] of scheme.rows.entries()) {
+      if (!validDimension(row.height) || i < scheme.rows.length - 1 && !validDimension(row.gap)) return null;
+      available -= row.height + (i < scheme.rows.length - 1 ? row.gap : 0);
+    }
+    return round1(available);
+  }
+  function distributeFacades(scheme, height, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const free = scheme.rows.filter((row) => !row.locked);
+    const auto = facadeAutoEdge(scheme);
+    const manualEdges = ["top", "bottom"].filter((edge) => edge !== auto);
+    if (free.length && manualEdges.every((edge) => validDimension(scheme[edge])) && scheme.rows.every((row, i) => (!row.locked || validDimension(row.height)) && (i === scheme.rows.length - 1 || validDimension(row.gap)))) {
+      let available = height - manualEdges.reduce((sum, edge) => sum + scheme[edge], 0) - (scheme.inset === true ? thickness + bottomThickness : 0);
+      scheme.rows.forEach((row, i) => {
+        if (row.locked) available -= row.height;
+        if (i < scheme.rows.length - 1) available -= row.gap;
+      });
+      const target = auto ? validDimension(scheme.autoGapTarget) ? scheme.autoGapTarget : validDimension(scheme[auto]) ? scheme[auto] : DEFAULT_TOP_GAP_MM : 0;
+      const reserve = Math.min(target, Math.max(0, available - free.length * 0.1));
+      const units = Math.max(0, Math.round((available - reserve) * 10));
+      free.forEach((row, i) => {
+        row.height = (Math.floor(units / free.length) + Number(!scheme.equalFreeHeights && i < units % free.length)) / 10;
+      });
+    }
+    if (auto) scheme[auto] = remainingFacadeGap(scheme, height, auto, thickness, bottomThickness);
+    return scheme;
+  }
+  function batchFacades(scheme, height, { count: count2, gap, frontHeight = null, topGap = gap, bottomGap = gap, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
+    if (!Number.isInteger(count2) || count2 < 1 || count2 > 50 || ![gap, topGap, bottomGap].every(validDimension) || frontHeight !== null && (!validDimension(frontHeight) || frontHeight === 0)) return null;
+    const result = {
+      ...copyFacades(scheme),
+      top: topGap,
+      bottom: bottomGap,
+      equalFreeHeights: true,
+      autoGapTarget: scheme.referenceEdge === "top" ? bottomGap : topGap,
+      rows: Array.from({ length: count2 }, () => ({ height: frontHeight ?? 0, locked: frontHeight !== null, gap, guide: true, offset: null }))
+    };
+    return distributeFacades(result, height, thickness, bottomThickness);
+  }
+  var FACADE_GAP_MM = 3;
+  function presetFacades(height, weights, { inset = false, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
+    const top = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right = inset ? 2 : 0;
+    const available = height - top - bottom - (inset ? thickness + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
+    const total = weights.reduce((a, b) => a + b, 0);
+    const largest = Math.max(...weights);
+    return distributeFacades({
+      top,
+      bottom,
+      left,
+      right,
+      ...inset ? { inset: true } : {},
+      rows: weights.map((weight) => ({
+        height: round1(available * weight / total),
+        locked: weight < largest,
+        gap: FACADE_GAP_MM,
+        guide: true,
+        offset: null
+      }))
+    }, height, thickness, bottomThickness);
+  }
+  function facadeAxisRule(system, settings) {
+    if (system?.startsWith("custom:") && Number.isFinite(settings?.firstGuideOffsetMm) && Number.isFinite(settings?.nextGuideOffsetMm))
+      return { name: settings.builtin === "grass" ? "Grass" : settings.builtin === "dtc" ? "DTC" : "\u0421\u0432\u043E\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u0430", first: settings.firstGuideOffsetMm, next: settings.nextGuideOffsetMm };
+    if (system === "grass") return { name: "Grass", first: 75, next: 58 };
+    if (system === "dtc") return { name: "DTC", first: 55, next: 38 };
+    return null;
+  }
+  function planFacades(m, scheme, system, settings, thickness = DEFAULTS.materialThickness_mm, { opening = false } = {}) {
+    const rule = facadeAxisRule(system, settings);
+    const { rows } = scheme;
+    const bottomThickness = facadeBottomThickness(m, thickness);
+    const auto = facadeAutoEdge(scheme);
+    const remainder = auto ? remainingFacadeGap(scheme, m.height_mm, auto, thickness, bottomThickness) : null;
+    if (auto && remainder === null) return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
+    if (auto && remainder < 0) return { error: `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-remainder} \u043C\u043C.` };
+    const resolved = auto ? { ...scheme, [auto]: remainder } : scheme;
+    const { top, bottom, left, right } = facadeInsets(resolved, thickness, bottomThickness);
+    const valid = validDimension;
+    const width = round1(m.width_mm - left - right);
+    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top, bottom, left, right].every(valid) || width <= 0)
+      return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0437\u0430\u0437\u043E\u0440\u044B \u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u0441\u043D\u0438\u0437\u0443." };
+    let cursor = top;
+    const fronts = [];
+    for (const [index, r] of rows.entries()) {
+      const gap = index === rows.length - 1 ? 0 : r.gap;
+      if (!valid(r.height) || !r.height || !valid(gap))
+        return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
+      const end = round1(cursor + r.height);
+      const base = round1(m.height_mm - end);
+      const offset = rule ? index === rows.length - 1 && scheme.inset !== true && !opening ? rule.first - base : rule.next : r.offset;
+      const axis = r.guide && valid(offset) && offset > 0 && offset < r.height ? round1(base + offset) : null;
+      fronts.push({ top: cursor, height: r.height, axis, guide: r.guide });
+      cursor = round1(end + gap);
+    }
+    const rest = round1(m.height_mm - bottom - cursor);
+    if (rest) return { error: rest > 0 ? `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C ${rest} \u043C\u043C.` : `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-rest} \u043C\u043C.` };
+    const selected = fronts.filter((row) => row.guide);
+    const guides = selected.map((row, i) => ({
+      id: `facade-${i + 1}`,
+      edge: "bottom",
+      axisOffset_mm: row.axis,
+      order: selected.length - i
+    }));
+    return { width, left, top, bottom, right, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
+  }
+  function copyOpeningFacades(value, shelfCount = 100) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).flatMap(([key, raw]) => {
+      const i = Number(key), scheme = copyFacades(raw);
+      return Number.isInteger(i) && i >= 0 && i <= shelfCount && scheme ? [[String(i), scheme]] : [];
+    }));
+  }
+  function facadeFrameHeight(m, scheme, t, opening) {
+    return opening ? round1(opening.clearance + (scheme.inset === true ? 2 * t : 0)) : m.height_mm;
+  }
+  function planOpeningFacades(m, scheme, opening, system, settings, t) {
+    if (!opening || !(opening.clearance > 0)) return { error: "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435 \u043D\u0435\u0442 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B." };
+    const frameHeight = facadeFrameHeight(m, scheme, t, opening);
+    const local = { ...m, height_mm: frameHeight, bottomPanelEnabled: true, openBottomRearRail: false };
+    delete local.combina;
+    const plan = planFacades(local, distributeFacades(scheme, frameHeight, t, t), system, settings, t, { opening: true });
+    if (plan.error) return plan;
+    const origin = opening.start - (scheme.inset === true ? t : 0);
+    const toAbsoluteAxis = (axis) => axis == null ? null : round1(m.height_mm - (origin + frameHeight - axis));
+    const fronts = plan.fronts.map((f) => ({ ...f, top: round1(origin + f.top), axis: toAbsoluteAxis(f.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
+    const guides = plan.guides.map((g, i) => ({ ...g, id: `facade-opening-${opening.index}-${i + 1}`, axisOffset_mm: toAbsoluteAxis(g.axisOffset_mm) }));
+    return { ...plan, top: round1(origin + plan.top), fronts, guides };
+  }
+  function clashingGuideIds(retained, added) {
+    const wanted = new Set(added.map((g) => g.id)), taken = /* @__PURE__ */ new Set([...wanted, ...retained.map((g) => g.id)]), names = /* @__PURE__ */ new Map();
+    for (const { id } of retained) {
+      if (!wanted.has(id)) continue;
+      let n = 1;
+      while (taken.has(`guide-kept-${n}`)) n += 1;
+      names.set(id, `guide-kept-${n}`);
+      taken.add(`guide-kept-${n}`);
+    }
+    return names;
+  }
+  var renameGuides = (guides, names) => guides.map((g) => names.has(g.id) ? { ...g, id: names.get(g.id) } : g);
+  function renameModuleGuides(module, names) {
+    if (!names.size) return;
+    if (Array.isArray(module.shelfGuides)) module.shelfGuides = renameGuides(module.shelfGuides, names);
+    if (Array.isArray(module.drawers)) module.drawers = module.drawers.map((d) => names.has(d.facadeLink?.guide) ? { ...d, facadeLink: { ...d.facadeLink, guide: names.get(d.facadeLink.guide) } } : d);
+  }
+  function renumberOpeningFacades(module, moveIndex) {
+    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [moveIndex(Number(i)), s]));
+    const names = /* @__PURE__ */ new Map();
+    for (const { id } of module.shelfGuides || []) {
+      const match = /^facade-opening-(\d+)-(\d+)$/.exec(id);
+      if (match && moveIndex(Number(match[1])) !== Number(match[1])) names.set(id, `facade-opening-${moveIndex(Number(match[1]))}-${match[2]}`);
+    }
+    renameModuleGuides(module, names);
+  }
+  function combineOpeningGuides(module, opening, plan) {
+    const old = Array.isArray(module.shelfGuides) ? module.shelfGuides : [];
+    const retained = old.filter((g) => {
+      const y2 = g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
+      return y2 < opening.start || y2 > opening.end;
+    });
+    const replaced = old.filter((g) => !retained.includes(g));
+    const offsets = new Map(replaced.map((g) => [g.id, g.holePositions_mm]));
+    const renamed = renameGuides(retained, clashingGuideIds(retained, plan.guides));
+    const inserted = plan.guides.map((g) => offsets.get(g.id)?.length ? { ...g, holePositions_mm: offsets.get(g.id) } : g);
+    const y = (g) => g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
+    return [...renamed, ...inserted].sort((a, b) => y(a) - y(b)).map((g, i, list) => ({ ...g, order: list.length - i }));
+  }
+
   // src/domain/project.js
   var MODULE_TYPES = /* @__PURE__ */ new Set([
     MODULE_TYPE_CABINET,
@@ -881,7 +1092,7 @@
     const rods = hangerOpeningIndices(module).map((i) => i > index ? i - 1 : i);
     module.shelves_count = count2 - 1;
     setHangerOpenings(module, rods);
-    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [Number(i) > index ? Number(i) - 1 : Number(i), s]));
+    renumberOpeningFacades(module, (i) => i > index ? i - 1 : i);
     module.shelfHoleModes = modes;
     if (!module.shelves_count) {
       module.shelfGaps_mm = [];
@@ -1025,7 +1236,7 @@
     modes.splice(openingIndex, 0, 3);
     if (!replaceMarks(module, project, marksTop, modes)) return false;
     setHangerOpenings(module, rods.map((i) => i > openingIndex ? i + 1 : i));
-    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [Number(i) > openingIndex ? Number(i) + 1 : Number(i), s]));
+    renumberOpeningFacades(module, (i) => i > openingIndex ? i + 1 : i);
     return true;
   }
 
@@ -2105,189 +2316,6 @@
       floor: gradient("floor", [[0, -0.49], [0.48, -0.06], [1, 0.21]], -0.08, 1),
       defs: "<defs>" + defs.join("") + "</defs>"
     };
-  }
-
-  // src/domain/facades.js
-  function copyFacades(value) {
-    if (!Array.isArray(value?.rows) || !value.rows.length) return null;
-    const { top, bottom, left, right } = value;
-    const rows = value.rows.map((r) => ({
-      height: r?.height,
-      locked: r?.locked !== false,
-      gap: r?.gap,
-      offset: r?.offset ?? null,
-      guide: r?.guide !== false
-    }));
-    return {
-      top,
-      bottom,
-      left,
-      right,
-      rows,
-      ...value.inset === true ? { inset: true } : {},
-      ...value.referenceEdge === "top" || value.referenceEdge === "bottom" ? { referenceEdge: value.referenceEdge } : {},
-      ...value.autoGap === false ? { autoGap: false } : {},
-      ...value.equalFreeHeights === true ? { equalFreeHeights: true } : {},
-      ...Number.isFinite(value.autoGapTarget) && value.autoGapTarget >= 0 ? { autoGapTarget: value.autoGapTarget } : {}
-    };
-  }
-  function facadeTemplates(value) {
-    return (Array.isArray(value) ? value : []).map((item2) => ({
-      name: String(item2?.name || "").trim(),
-      scheme: copyFacades(item2?.scheme)
-    })).filter((item2) => item2.name && item2.scheme);
-  }
-  var facadeBottomThickness = (module, t) => hasBottomPanel(module) || hasOpenBottom(module) ? t : 0;
-  function facadeInsets(scheme, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const t = scheme.inset === true ? Math.max(0, Number(thickness) || 0) : 0;
-    return Object.fromEntries(["top", "bottom", "left", "right"].map((key) => [key, Number.isFinite(scheme[key]) ? round1(scheme[key] + (key === "bottom" && scheme.inset === true ? bottomThickness : t)) : null]));
-  }
-  var DEFAULT_TOP_GAP_MM = 4;
-  var validDimension = (n) => Number.isFinite(n) && n >= 0;
-  function facadeAutoEdge(scheme) {
-    return scheme.autoGap === false ? null : scheme.referenceEdge === "top" ? "bottom" : "top";
-  }
-  function remainingFacadeGap(scheme, height, edge, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const opposite = edge === "top" ? "bottom" : "top";
-    if (!validDimension(height) || !validDimension(scheme[opposite])) return null;
-    let available = height - scheme[opposite] - (scheme.inset === true ? thickness + bottomThickness : 0);
-    for (const [i, row] of scheme.rows.entries()) {
-      if (!validDimension(row.height) || i < scheme.rows.length - 1 && !validDimension(row.gap)) return null;
-      available -= row.height + (i < scheme.rows.length - 1 ? row.gap : 0);
-    }
-    return round1(available);
-  }
-  function distributeFacades(scheme, height, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const free = scheme.rows.filter((row) => !row.locked);
-    const auto = facadeAutoEdge(scheme);
-    const manualEdges = ["top", "bottom"].filter((edge) => edge !== auto);
-    if (free.length && manualEdges.every((edge) => validDimension(scheme[edge])) && scheme.rows.every((row, i) => (!row.locked || validDimension(row.height)) && (i === scheme.rows.length - 1 || validDimension(row.gap)))) {
-      let available = height - manualEdges.reduce((sum, edge) => sum + scheme[edge], 0) - (scheme.inset === true ? thickness + bottomThickness : 0);
-      scheme.rows.forEach((row, i) => {
-        if (row.locked) available -= row.height;
-        if (i < scheme.rows.length - 1) available -= row.gap;
-      });
-      const target = auto ? validDimension(scheme.autoGapTarget) ? scheme.autoGapTarget : validDimension(scheme[auto]) ? scheme[auto] : DEFAULT_TOP_GAP_MM : 0;
-      const reserve = Math.min(target, Math.max(0, available - free.length * 0.1));
-      const units = Math.max(0, Math.round((available - reserve) * 10));
-      free.forEach((row, i) => {
-        row.height = (Math.floor(units / free.length) + Number(!scheme.equalFreeHeights && i < units % free.length)) / 10;
-      });
-    }
-    if (auto) scheme[auto] = remainingFacadeGap(scheme, height, auto, thickness, bottomThickness);
-    return scheme;
-  }
-  function batchFacades(scheme, height, { count: count2, gap, frontHeight = null, topGap = gap, bottomGap = gap, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
-    if (!Number.isInteger(count2) || count2 < 1 || count2 > 50 || ![gap, topGap, bottomGap].every(validDimension) || frontHeight !== null && (!validDimension(frontHeight) || frontHeight === 0)) return null;
-    const result = {
-      ...copyFacades(scheme),
-      top: topGap,
-      bottom: bottomGap,
-      equalFreeHeights: true,
-      autoGapTarget: scheme.referenceEdge === "top" ? bottomGap : topGap,
-      rows: Array.from({ length: count2 }, () => ({ height: frontHeight ?? 0, locked: frontHeight !== null, gap, guide: true, offset: null }))
-    };
-    return distributeFacades(result, height, thickness, bottomThickness);
-  }
-  var FACADE_GAP_MM = 3;
-  function presetFacades(height, weights, { inset = false, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
-    const top = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right = inset ? 2 : 0;
-    const available = height - top - bottom - (inset ? thickness + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
-    const total = weights.reduce((a, b) => a + b, 0);
-    const largest = Math.max(...weights);
-    return distributeFacades({
-      top,
-      bottom,
-      left,
-      right,
-      ...inset ? { inset: true } : {},
-      rows: weights.map((weight) => ({
-        height: round1(available * weight / total),
-        locked: weight < largest,
-        gap: FACADE_GAP_MM,
-        guide: true,
-        offset: null
-      }))
-    }, height, thickness, bottomThickness);
-  }
-  function facadeAxisRule(system, settings) {
-    if (system?.startsWith("custom:") && Number.isFinite(settings?.firstGuideOffsetMm) && Number.isFinite(settings?.nextGuideOffsetMm))
-      return { name: settings.builtin === "grass" ? "Grass" : settings.builtin === "dtc" ? "DTC" : "\u0421\u0432\u043E\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u0430", first: settings.firstGuideOffsetMm, next: settings.nextGuideOffsetMm };
-    if (system === "grass") return { name: "Grass", first: 75, next: 58 };
-    if (system === "dtc") return { name: "DTC", first: 55, next: 38 };
-    return null;
-  }
-  function planFacades(m, scheme, system, settings, thickness = DEFAULTS.materialThickness_mm, { opening = false } = {}) {
-    const rule = facadeAxisRule(system, settings);
-    const { rows } = scheme;
-    const bottomThickness = facadeBottomThickness(m, thickness);
-    const auto = facadeAutoEdge(scheme);
-    const remainder = auto ? remainingFacadeGap(scheme, m.height_mm, auto, thickness, bottomThickness) : null;
-    if (auto && remainder === null) return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
-    if (auto && remainder < 0) return { error: `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-remainder} \u043C\u043C.` };
-    const resolved = auto ? { ...scheme, [auto]: remainder } : scheme;
-    const { top, bottom, left, right } = facadeInsets(resolved, thickness, bottomThickness);
-    const valid = validDimension;
-    const width = round1(m.width_mm - left - right);
-    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top, bottom, left, right].every(valid) || width <= 0)
-      return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0437\u0430\u0437\u043E\u0440\u044B \u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u0441\u043D\u0438\u0437\u0443." };
-    let cursor = top;
-    const fronts = [];
-    for (const [index, r] of rows.entries()) {
-      const gap = index === rows.length - 1 ? 0 : r.gap;
-      if (!valid(r.height) || !r.height || !valid(gap))
-        return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
-      const end = round1(cursor + r.height);
-      const base = round1(m.height_mm - end);
-      const offset = rule ? index === rows.length - 1 && scheme.inset !== true && !opening ? rule.first - base : rule.next : r.offset;
-      const axis = r.guide && valid(offset) && offset > 0 && offset < r.height ? round1(base + offset) : null;
-      fronts.push({ top: cursor, height: r.height, axis, guide: r.guide });
-      cursor = round1(end + gap);
-    }
-    const rest = round1(m.height_mm - bottom - cursor);
-    if (rest) return { error: rest > 0 ? `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C ${rest} \u043C\u043C.` : `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-rest} \u043C\u043C.` };
-    const selected = fronts.filter((row) => row.guide);
-    const guides = selected.map((row, i) => ({
-      id: `facade-${i + 1}`,
-      edge: "bottom",
-      axisOffset_mm: row.axis,
-      order: selected.length - i
-    }));
-    return { width, left, top, bottom, right, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
-  }
-  function copyOpeningFacades(value, shelfCount = 100) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).flatMap(([key, raw]) => {
-      const i = Number(key), scheme = copyFacades(raw);
-      return Number.isInteger(i) && i >= 0 && i <= shelfCount && scheme ? [[String(i), scheme]] : [];
-    }));
-  }
-  function facadeFrameHeight(m, scheme, t, opening) {
-    return opening ? round1(opening.clearance + (scheme.inset === true ? 2 * t : 0)) : m.height_mm;
-  }
-  function planOpeningFacades(m, scheme, opening, system, settings, t) {
-    if (!opening || !(opening.clearance > 0)) return { error: "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435 \u043D\u0435\u0442 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B." };
-    const frameHeight = facadeFrameHeight(m, scheme, t, opening);
-    const local = { ...m, height_mm: frameHeight, bottomPanelEnabled: true, openBottomRearRail: false };
-    delete local.combina;
-    const plan = planFacades(local, distributeFacades(scheme, frameHeight, t, t), system, settings, t, { opening: true });
-    if (plan.error) return plan;
-    const origin = opening.start - (scheme.inset === true ? t : 0);
-    const toAbsoluteAxis = (axis) => axis == null ? null : round1(m.height_mm - (origin + frameHeight - axis));
-    const fronts = plan.fronts.map((f) => ({ ...f, top: round1(origin + f.top), axis: toAbsoluteAxis(f.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
-    const guides = plan.guides.map((g, i) => ({ ...g, id: `facade-opening-${opening.index}-${i + 1}`, axisOffset_mm: toAbsoluteAxis(g.axisOffset_mm) }));
-    return { ...plan, top: round1(origin + plan.top), fronts, guides };
-  }
-  function combineOpeningGuides(module, opening, plan) {
-    const old = Array.isArray(module.shelfGuides) ? module.shelfGuides : [];
-    const retained = old.filter((g) => {
-      const y2 = g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
-      return y2 < opening.start || y2 > opening.end;
-    });
-    const offsets = new Map(old.map((g) => [g.id, g.holePositions_mm]));
-    const inserted = plan.guides.map((g) => offsets.get(g.id)?.length ? { ...g, holePositions_mm: offsets.get(g.id) } : g);
-    const y = (g) => g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
-    return [...retained, ...inserted].sort((a, b) => y(a) - y(b)).map((g, i, list) => ({ ...g, order: list.length - i }));
   }
 
   // src/domain/drawer-guides.js
@@ -3593,6 +3621,8 @@
   var isAligned = (module) => (module.drawers || []).length === (module.shelfGuides || []).length && module.drawers.every((drawer) => drawerQuantity(drawer) === 1);
   function buildDrawerSet(module, project, settings, { openingIndex = null, scheme, idPrefix = "set" } = {}) {
     if (!moduleSupportsDrawers(module)) return { error: "\u0414\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u043C\u043E\u0434\u0443\u043B\u044F \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u044B." };
+    module = clone(module);
+    repairOpeningLinks(module, project, settings);
     const next = clone(module);
     const opening = openingIndex === null ? null : drawerSetOpenings(module, project)[openingIndex];
     if (openingIndex !== null && !opening) return { error: "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430 \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0435\u0442." };
@@ -3605,12 +3635,14 @@
     const fail = (error2) => ({ error: error2, plan });
     const depth = slideDepth(module, project);
     if (depth === null) return fail("\u0413\u043B\u0443\u0431\u0438\u043D\u044B \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0439 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.");
-    const kept = new Map(isAligned(module) ? topDown(module).map((guide, index) => [guide.id, module.drawers[index]]) : []);
+    const kept = new Map(isAligned(module) ? topDown(module).map((guide, index) => [guideY(module, guide), module.drawers[index]]) : []);
+    let renamed = /* @__PURE__ */ new Map();
     if (opening) {
       delete next.facadeScheme;
       next.openingFacadeSchemes = { ...copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count), [openingIndex]: draft };
-      const ids = new Set(plan.guides.map((guide) => guide.id));
-      next.shelfGuides = combineOpeningGuides({ ...module, shelfGuides: (module.shelfGuidesEnabled ? module.shelfGuides || [] : []).filter((guide) => !ids.has(guide.id)) }, opening, plan);
+      const outside = (module.shelfGuidesEnabled ? module.shelfGuides || [] : []).filter((guide) => guideY(module, guide) < opening.start || guideY(module, guide) > opening.end);
+      renamed = clashingGuideIds(outside, plan.guides);
+      next.shelfGuides = combineOpeningGuides({ ...module, shelfGuides: outside }, opening, plan);
     } else {
       delete next.openingFacadeSchemes;
       next.facadeScheme = draft;
@@ -3630,16 +3662,19 @@
         qty: 1,
         facadeLink: { guide: guide.id }
       });
-      else if (kept.has(guide.id)) {
-        const drawer = clone(kept.get(guide.id));
-        if (module.facadeScheme) delete drawer.facadeLink;
+      else if (kept.has(guideY(next, guide))) {
+        const drawer = clone(kept.get(guideY(next, guide)));
+        if (module.facadeScheme || renamed.has(drawer.facadeLink?.guide)) delete drawer.facadeLink;
         drawers.push(drawer);
       } else return fail("\u0412 \u0434\u0440\u0443\u0433\u0438\u0445 \u043F\u0440\u043E\u0451\u043C\u0430\u0445 \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0442 \u0441 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u043E\u0439. \u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u0412\u0437\u044F\u0442\u044C \u0438\u0437 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438\xBB \u0438\u043B\u0438 \u0441\u043E\u0431\u0435\u0440\u0438\u0442\u0435 \u043D\u0430\u0431\u043E\u0440 \u0442\u0430\u043C.");
     }
-    const used = /* @__PURE__ */ new Set();
+    const isNew = (drawer) => created.has(drawer.facadeLink?.guide);
+    const used = new Set(drawers.filter((drawer) => !isNew(drawer)).map((drawer) => drawer.id));
     drawers.forEach((drawer, index) => {
-      while (used.has(drawer.id)) drawer.id += "-x";
-      used.add(drawer.id);
+      if (isNew(drawer)) {
+        while (used.has(drawer.id)) drawer.id += "-x";
+        used.add(drawer.id);
+      }
       drawer.order = index + 1;
     });
     next.drawers = drawers;
@@ -3674,6 +3709,21 @@
     }
     return { fronts, error: errors[0] || "" };
   }
+  function repairOpeningLinks(module, project, settings) {
+    if (module.facadeScheme || !(module.drawers || []).some((drawer) => drawer.facadeLink)) return;
+    const { fronts, error } = linkedFronts(module, project, settings);
+    if (error) return;
+    const byAxis = new Map([...fronts].map(([id, front]) => [front.axis, id])), names = /* @__PURE__ */ new Map();
+    for (const drawer of module.drawers) {
+      if (!drawer.facadeLink) continue;
+      const id = drawer.facadeLink.guide, guide = module.shelfGuides.find((item2) => item2.id === id);
+      const actual = guide && byAxis.get(round1(module.height_mm - guideY(module, guide)));
+      if (!actual) return;
+      if (actual !== id) names.set(id, actual);
+    }
+    const ids = module.shelfGuides.map((guide) => names.get(guide.id) || guide.id);
+    if (new Set(ids).size === ids.length) renameModuleGuides(module, names);
+  }
   var guideScope = (id) => String(id).replace(/-\d+$/, "");
   function relinkDrawerSet(module, project, settings, { force = false } = {}) {
     const linked = (module.drawers || []).filter((drawer) => drawer.facadeLink);
@@ -3692,6 +3742,7 @@
     if (!module.shelfGuidesEnabled) return fail("\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B \u0432 \u0440\u0430\u0437\u0434\u0435\u043B\u0435 \xAB\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430\xBB.");
     if (!isAligned(module)) return fail("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0435\u0439 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442.");
     const next = clone(module);
+    repairOpeningLinks(next, project, settings);
     const { fronts, error: planError } = linkedFronts(next, project, settings);
     if (planError) return fail(planError);
     const before = topDown(next).map((guide) => guide.id);
