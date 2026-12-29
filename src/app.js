@@ -15,7 +15,7 @@ import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina
 import { GRASS_40_PATTERN, guidePatternMode, parseGuideHoleOverride } from "./domain/slide-hole-patterns.js";
 import { drawerGuideSlots } from "./domain/drawer-guides.js";
 import {
-  applyDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, releaseMovedDrawers,
+  applyDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drillingExportProblems, releaseMovedDrawers,
   relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink
 } from "./domain/drawer-sets.js";
 import { openDrawerSetWizard } from "./ui/features/drawer-set-wizard.js";
@@ -1024,18 +1024,17 @@ function buildMarksFromGaps(topBottomThicknessMm, shelfThicknessMm, gaps, shelfC
   return marks;
 }
 
-function blockInvalidAutoGuideExport(modules = state.modules) {
-  const errors = modules.flatMap((module) => {
-    const result = calculateShelfDrilling(module, state);
-    return [result.guidePatternError,result.hangerError].filter(Boolean).map(msg=>`${module.id}: ${msg}`);
-  });
+function blockInvalidDrillingExport(modules = state.modules) {
+  const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
+  const errors = modules.flatMap((module) =>
+    drillingExportProblems(module, state, settings).map((message) => `${module.id}: ${message}`));
   if (!errors.length) return false;
-  browserIo.alert("Проверьте автоматическую присадку:\n" + errors.join("\n"));
+  browserIo.alert("Экспорт остановлен, проверьте присадку:\n" + errors.join("\n"));
   return true;
 }
 
 function downloadShelfSideSvg(module) {
-  if (blockInvalidAutoGuideExport([module])) return;
+  if (blockInvalidDrillingExport([module])) return;
   const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
   const blob = new Blob([buildShelfSideSvg(module, state)], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, `${project}_${module.id}_side.svg`);
@@ -1566,7 +1565,7 @@ function buildNestingFileName(sheet) {
 
 function downloadNestingDxf(sheet) {
   const ids = new Set(sheet.placements.map(part => part.moduleId));
-  if (blockInvalidAutoGuideExport(state.modules.filter(module => ids.has(module.id)))) return;
+  if (blockInvalidDrillingExport(state.modules.filter(module => ids.has(module.id)))) return;
   try {
     const blob = new Blob([renderNestingDxf(sheet)], { type: "application/dxf" });
     browserIo.downloadBlob(blob, buildNestingFileName(sheet).replace(/\.svg$/, ".dxf"));
@@ -1576,7 +1575,7 @@ function downloadNestingDxf(sheet) {
 }
 
 function downloadNestingSheet(sheet) {
-  if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidAutoGuideExport()) return;
+  if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidDrillingExport()) return;
   const blob = new Blob([renderNestingSvg(sheet, { modules: state.modules, layers: sanitizeNestingSettings(state.nesting).exportLayers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, buildNestingFileName(sheet));
 }
@@ -1590,13 +1589,13 @@ function downloadAllNestingSheets(plan, withoutCutLines = false) {
     .slice(0, 60) || "project";
   const configuredLayers = sanitizeNestingSettings(state.nesting).exportLayers;
   const layers = withoutCutLines ? withoutNestingCutLines(configuredLayers) : configuredLayers;
-  if (layers.drilling && blockInvalidAutoGuideExport()) return;
+  if (layers.drilling && blockInvalidDrillingExport()) return;
   const blob = new Blob([renderCombinedNestingSvg(plan, { modules: state.modules, layers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, `${project}_nesting-all.svg`);
 }
 
 function downloadSheetPartsSvg() {
-  if (!latestNestingPieces.length || blockInvalidAutoGuideExport()) return;
+  if (!latestNestingPieces.length || blockInvalidDrillingExport()) return;
   const project = String(state.projectName || "project")
     .trim()
     .replace(/[\\/:*?"<>|]+/g, "-")

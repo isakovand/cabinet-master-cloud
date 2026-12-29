@@ -397,3 +397,25 @@ export function removeLinkedDrawer(module, project, settings, drawerIndex) {
 export function needsAxisOffset(project, settings) {
   return !facadeAxisRule(project.drawerSlideSystem, settings);
 }
+
+/** Why this module's stored holes must not reach a CNC file, or "" when they are current. */
+export function drillingExportProblems(module, project, settings) {
+  const drilling = calculateShelfDrilling(module, project);
+  const problems = [drilling.guidePatternError, drilling.hangerError];
+  if ((module.drawers || []).some(drawer => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
+    // A failed recalculation leaves the previous axes in place.
+    if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {
+      problems.push("Настройки направляющих ещё не загружены, поэтому присадку ящиков нельзя пересчитать.");
+    } else {
+      const { error } = relinkDrawerSet(clone(module), project, settings);
+      problems.push(error ? `Ящики не пересчитаны вместе с фасадами, в присадке остались прежние отверстия. ${error}`
+        : "Присадка ящиков изменилась после расчёта раскладки. Обновите страницу и повторите экспорт.");
+    }
+  } else if (module.shelfGuidesEnabled && module.shelfGuides?.length) {
+    for (const [index, scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))) {
+      const { error } = planScheme(module, project, settings, Number(index), scheme);
+      if (error) problems.push(`Проём ${Number(index) + 1}: ${error}`);
+    }
+  }
+  return problems.filter(Boolean);
+}

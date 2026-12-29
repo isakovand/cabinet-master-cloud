@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyDrawerSet, buildDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drawerSetOpenings, drawerSetScheme,
+  applyDrawerSet, buildDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, drawerSetOpenings, drawerSetScheme, drillingExportProblems,
   releaseMovedDrawers, relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink, setFrontHeight, fitDrawerSetScheme
 } from "../src/domain/drawer-sets.js";
 import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM } from "../src/config.js";
 import { drawerGuideSlots } from "../src/domain/drawer-guides.js";
 import { combineOpeningGuides } from "../src/domain/facades.js";
 import { removeShelfKeepingPositions } from "../src/domain/drilling.js";
-import { insertVisualShelf } from "../src/domain/visual-shelves.js";
+import { insertVisualShelf, moveVisualShelf } from "../src/domain/visual-shelves.js";
 import { normalizeDrawer } from "../src/domain/project.js";
 import { moduleGeometry } from "../src/renderers/module-isometric.js";
 
@@ -249,4 +249,35 @@ test("two neighbouring sets both survive a shelf added above them", () => {
   const next = make(module, project, { openingIndex: 1, count: 1 });
   assert.equal(next.error, undefined);
   assert.deepEqual(next.module.drawers.slice(1).map(d => d.id), ids);
+});
+
+test("CNC export stops while a shrunken opening still holds the previous holes", () => {
+  const module = withSetBelowShelf(), before = axes(module);
+  assert.deepEqual(drillingExportProblems(module, project, null), []);
+  assert.equal(moveVisualShelf(module, project, 0, 1650), true);
+  assert.ok(relinkDrawerSet(module, project, null).error);
+  assert.deepEqual(axes(module), before, "the stale axes are still stored");
+  const saved = structuredClone(module);
+  const [problem] = drillingExportProblems(module, project, null);
+  assert.match(problem, /прежние отверстия/);
+  assert.deepEqual(module, saved, "the check does not edit the project");
+  assert.equal(moveVisualShelf(module, project, 0, 1000), true);
+  assert.equal(relinkDrawerSet(module, project, null).error, undefined);
+  assert.deepEqual(drillingExportProblems(module, project, null), []);
+});
+
+test("CNC export also covers unlinked sets, a whole cabinet and an unloaded slide library", () => {
+  const unlinked = withSetBelowShelf();
+  unlinked.drawers.forEach(d => { delete d.facadeLink; });
+  unlinked.openingFacadeSchemes[1].rows.forEach(row => { row.locked = true; });
+  moveVisualShelf(unlinked, project, 0, 1650);
+  assert.match(drillingExportProblems(unlinked, project, null)[0], /Проём 2/);
+  unlinked.shelfGuidesEnabled = false;
+  assert.deepEqual(drillingExportProblems(unlinked, project, null), []);
+  const whole = make(cabinet(), project, { count: 3 }).module;
+  whole.height_mm = 250;
+  assert.match(drillingExportProblems(whole, project, null)[0], /прежние отверстия/);
+  const custom = { ...project, drawerSlideSystem: "custom:9b2e3f45-5a53-4dc8-b94b-5f9b41940f33:grass" };
+  assert.match(drillingExportProblems(whole, custom, null)[0], /ещё не загружены/);
+  assert.deepEqual(drillingExportProblems(cabinet({ shelfGuidesEnabled: true, shelfGuides: [{ id: "g", edge: "bottom", axisOffset_mm: 200 }] }), project, null), []);
 });

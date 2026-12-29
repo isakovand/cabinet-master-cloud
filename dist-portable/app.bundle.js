@@ -3860,6 +3860,24 @@
   function needsAxisOffset(project, settings) {
     return !facadeAxisRule(project.drawerSlideSystem, settings);
   }
+  function drillingExportProblems(module, project, settings) {
+    const drilling = calculateShelfDrilling(module, project);
+    const problems = [drilling.guidePatternError, drilling.hangerError];
+    if ((module.drawers || []).some((drawer) => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
+      if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {
+        problems.push("\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0435\u0449\u0451 \u043D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u044F\u0449\u0438\u043A\u043E\u0432 \u043D\u0435\u043B\u044C\u0437\u044F \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u0442\u044C.");
+      } else {
+        const { error } = relinkDrawerSet(clone(module), project, settings);
+        problems.push(error ? `\u042F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, \u0432 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0435 \u043E\u0441\u0442\u0430\u043B\u0438\u0441\u044C \u043F\u0440\u0435\u0436\u043D\u0438\u0435 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F. ${error}` : "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u044F\u0449\u0438\u043A\u043E\u0432 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0430\u0441\u044C \u043F\u043E\u0441\u043B\u0435 \u0440\u0430\u0441\u0447\u0451\u0442\u0430 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0438. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u044D\u043A\u0441\u043F\u043E\u0440\u0442.");
+      }
+    } else if (module.shelfGuidesEnabled && module.shelfGuides?.length) {
+      for (const [index, scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))) {
+        const { error } = planScheme(module, project, settings, Number(index), scheme);
+        if (error) problems.push(`\u041F\u0440\u043E\u0451\u043C ${Number(index) + 1}: ${error}`);
+      }
+    }
+    return problems.filter(Boolean);
+  }
 
   // src/ui/features/drawer-workspace.js
   var DRAWER_MODULE_TYPES = /* @__PURE__ */ new Set([MODULE_TYPE_CABINET, MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION]);
@@ -10110,17 +10128,15 @@ ${xrefOffset}
     }
     return marks;
   }
-  function blockInvalidAutoGuideExport(modules = state.modules) {
-    const errors = modules.flatMap((module) => {
-      const result = calculateShelfDrilling(module, state);
-      return [result.guidePatternError, result.hangerError].filter(Boolean).map((msg) => `${module.id}: ${msg}`);
-    });
+  function blockInvalidDrillingExport(modules = state.modules) {
+    const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
+    const errors = modules.flatMap((module) => drillingExportProblems(module, state, settings).map((message) => `${module.id}: ${message}`));
     if (!errors.length) return false;
-    browserIo.alert("\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0443\u044E \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443:\n" + errors.join("\n"));
+    browserIo.alert("\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443:\n" + errors.join("\n"));
     return true;
   }
   function downloadShelfSideSvg(module) {
-    if (blockInvalidAutoGuideExport([module])) return;
+    if (blockInvalidDrillingExport([module])) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
     const blob = new Blob([buildShelfSideSvg(module, state)], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, `${project}_${module.id}_side.svg`);
@@ -10609,7 +10625,7 @@ ${xrefOffset}
   }
   function downloadNestingDxf(sheet) {
     const ids = new Set(sheet.placements.map((part) => part.moduleId));
-    if (blockInvalidAutoGuideExport(state.modules.filter((module) => ids.has(module.id)))) return;
+    if (blockInvalidDrillingExport(state.modules.filter((module) => ids.has(module.id)))) return;
     try {
       const blob = new Blob([renderNestingDxf(sheet)], { type: "application/dxf" });
       browserIo.downloadBlob(blob, buildNestingFileName(sheet).replace(/\.svg$/, ".dxf"));
@@ -10618,7 +10634,7 @@ ${xrefOffset}
     }
   }
   function downloadNestingSheet(sheet) {
-    if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidAutoGuideExport()) return;
+    if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidDrillingExport()) return;
     const blob = new Blob([renderNestingSvg(sheet, { modules: state.modules, layers: sanitizeNestingSettings(state.nesting).exportLayers })], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, buildNestingFileName(sheet));
   }
@@ -10627,12 +10643,12 @@ ${xrefOffset}
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 60) || "project";
     const configuredLayers = sanitizeNestingSettings(state.nesting).exportLayers;
     const layers = withoutCutLines ? withoutNestingCutLines(configuredLayers) : configuredLayers;
-    if (layers.drilling && blockInvalidAutoGuideExport()) return;
+    if (layers.drilling && blockInvalidDrillingExport()) return;
     const blob = new Blob([renderCombinedNestingSvg(plan, { modules: state.modules, layers })], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, `${project}_nesting-all.svg`);
   }
   function downloadSheetPartsSvg() {
-    if (!latestNestingPieces.length || blockInvalidAutoGuideExport()) return;
+    if (!latestNestingPieces.length || blockInvalidDrillingExport()) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 60) || "project";
     const plan = planSheetNesting(latestNestingPieces, { toolDiameter_mm: sanitizeNestingSettings(state.nesting).toolDiameter_mm });
     if (plan.sheets.length > 1) {
