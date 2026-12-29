@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "fe28ed62c2f5fc1ab37800718564bce10a9c04d852c1fa98c755f53ad66b2294",
-  "outputHash": "8fbe85300620bb6b75a9eb32f5b92b9209b74e7bf2fcf24b44e71ecd1ad61fd2",
+  "sourceHash": "ae048c4f9c7ca23225b727a9e785770e5490bd939e53e5a8fe1e2559b1ece6dc",
+  "outputHash": "71744c11d79c6c7890d24fcc926a2acf01edad7cd56070624b5475e9c62eccd6",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -18,6 +18,7 @@
     "src/domain/combina.js",
     "src/domain/details.js",
     "src/domain/drawer-guides.js",
+    "src/domain/drawer-sets.js",
     "src/domain/drilling.js",
     "src/domain/extended-details.js",
     "src/domain/facades.js",
@@ -64,6 +65,7 @@
     "src/ui/features/back-cut.js",
     "src/ui/features/combina-editor.js",
     "src/ui/features/details-table.js",
+    "src/ui/features/drawer-set-wizard.js",
     "src/ui/features/drawer-workspace.js",
     "src/ui/features/facade-editor.js",
     "src/ui/features/module-editors.js",

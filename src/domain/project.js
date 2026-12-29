@@ -75,6 +75,13 @@ export function countDrawers(module) {
   return (module.drawers || []).reduce((sum, drawer) => sum + drawerQuantity(drawer), 0);
 }
 
+// Which guide a facade-linked drawer follows; side/depth === false means "chosen by hand".
+export function copyFacadeLink(link) {
+  return link && typeof link.guide === "string" && link.guide ? { facadeLink: {
+    guide: link.guide, ...(link.side === false ? { side: false } : {}), ...(link.depth === false ? { depth: false } : {})
+  } } : {};
+}
+
 export function normalizeDrawer(drawer, index = 0, slideSystem = DEFAULTS.drawerSlideSystem) {
   const system = drawerSlideBaseSystem(slideSystem);
   const allowedTypes = (String(slideSystem).startsWith("custom:") || system === "grass")
@@ -87,7 +94,8 @@ export function normalizeDrawer(drawer, index = 0, slideSystem = DEFAULTS.drawer
     height_mm: round1(Math.max(1, clampNumber(drawer?.height_mm, 150))),
     type: allowedTypes.includes(drawer?.type) ? drawer.type : "low",
     qty: drawerQuantity(drawer),
-    order: positiveInteger(drawer?.order, index + 1)
+    order: positiveInteger(drawer?.order, index + 1),
+    ...copyFacadeLink(drawer?.facadeLink)
   };
 }
 

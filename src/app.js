@@ -14,6 +14,11 @@ import { renderCombinaSvg } from "./renderers/combina-svg.js";
 import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina-editor.js";
 import { GRASS_40_PATTERN, guidePatternMode, parseGuideHoleOverride } from "./domain/slide-hole-patterns.js";
 import { drawerGuideSlots } from "./domain/drawer-guides.js";
+import {
+  applyDrawerSet, changeLinkedFacadeHeight, describeDrawerSet, releaseMovedDrawers,
+  relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink
+} from "./domain/drawer-sets.js";
+import { openDrawerSetWizard } from "./ui/features/drawer-set-wizard.js";
 import { moduleAppearance } from "./renderers/module-appearance.js";
 import { copyFacades, copyOpeningFacades, facadeAxisRule, facadeTemplates, planOpeningFacades } from "./domain/facades.js";
 import { renderFacadeEditor } from "./ui/features/facade-editor.js";
@@ -32,7 +37,7 @@ import {
   positiveOrFallback, nonNegativeInteger, positiveInteger
 } from "./utils.js";
 import { calculateDrawerParts as calculateDrawerPartsDomain } from "./domain/details.js";
-import { backDepthAllowance, moduleHasBack, countDrawers, defaultDrawerSlideLength, drawerQuantity } from "./domain/project.js";
+import { backDepthAllowance, copyFacadeLink, moduleHasBack, countDrawers, defaultDrawerSlideLength, drawerQuantity } from "./domain/project.js";
 import { backSheet } from "./domain/back-cut.js";
 import { renderBackCut } from "./ui/features/back-cut.js";
 import { calculateExtendedDetails } from "./domain/extended-details.js";
@@ -345,7 +350,8 @@ function sanitizeDrawer(value, index = 0, slideSystem = DEFAULTS.drawerSlideSyst
     height_mm: round1(Math.max(1, clampNumber(value?.height_mm, 150))),
     type: sanitizeDrawerType(value?.type, slideSystem),
     qty: drawerQuantity(value),
-    order: positiveInteger(value?.order, index + 1)
+    order: positiveInteger(value?.order, index + 1),
+    ...copyFacadeLink(value?.facadeLink)
   };
 }
 
@@ -420,6 +426,7 @@ function sanitizeModule(module, index) {
       ? module.shelfGuides.map((guide, guideIndex) => sanitizeShelfGuide(guide, guideIndex))
       : [],
     shelfGuideHoleOffsets_mm: shelvesEnabled ? guideHoleOffsets : sanitizeGuideHoleOffsets(),
+    ...(typeof module?.drawerSetKey === "string" && drawers.some(drawer => drawer.facadeLink) ? { drawerSetKey: module.drawerSetKey } : {}),
     drawers
   };
 }
@@ -778,7 +785,26 @@ async function importProjectFile(file) {
   browserIo.alert(`Проект "${state.projectName}" открыт.`);
 }
 
+function relinkDrawerSets() {
+  const settings=drawerSlideCalculationSettings(state.drawerSlideSystem);
+  for(const module of state.modules)relinkDrawerSet(module,state,settings);
+}
+
+function openDrawerSet(module, openingIndex=null) {
+  if(!moduleSupportsDrawers(module)){browserIo.alert("Для этого типа модуля ящики не предусмотрены.");return;}
+  openDrawerSetWizard({documentRef:document,module,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),openingIndex,
+    onApply(next,count){
+      const target=state.modules.find(candidate=>candidate.id===module.id);
+      if(!target)return;
+      applyDrawerSet(target,next);
+      syncMainModuleCard(target);
+      saveState(`Ящики с фасадами · ${target.id} · ${count} шт.`);
+      refreshCalculatedViews();
+    }});
+}
+
 function saveState(label) {
+  relinkDrawerSets();
   if (!storageWritesEnabled) return false;
   try {
     const history=historyManager();
@@ -956,6 +982,8 @@ function validateProject() {
     if (getWorkingDepth(module) <= 0) warnings.push(`${module.id}: рабочая глубина должна быть больше 0.`);
     for(const [i,scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes,module.shelves_count))){const plan=planOpeningFacades(module,scheme,visualShelfOpenings(module,state)[Number(i)],state.drawerSlideSystem,drawerSlideCalculationSettings(state.drawerSlideSystem),state.materialThickness_mm);if(plan.error)warnings.push(`${module.id}, проём ${Number(i)+1}: ${plan.error}`);}
     if(hangerOpeningIndices(module).length){const error=calculateShelfDrilling(module,state).hangerError;if(error)warnings.push(`${module.id}: ${error}`);}
+    const setError=relinkDrawerSet(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).error;
+    if(setError)warnings.push(`${module.id}: ящики не пересчитаны вместе с фасадами. ${setError}`);
     if(module.drawers?.some(d=>d.depth_mm>getWorkingDepth(module)))warnings.push(`${module.id}: направляющая длиннее рабочей глубины. Проверьте ящики.`);
   });
 
@@ -1631,7 +1659,10 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
   const activeModule = state.modules.find((module) => module.id === selectedId) || null;
   const slideSystem = drawerSlideBaseSystem(state.drawerSlideSystem);
   const guidePlan = activeModule && moduleSupportsDrawers(activeModule) && drawerGuideSlots(activeModule,state,drawerSlideCalculationSettings(state.drawerSlideSystem));
+  const calculationSettings=drawerSlideCalculationSettings(state.drawerSlideSystem);
   const model = buildDrawerWorkspaceViewModel({
+    drawerSet: activeModule ? describeDrawerSet(activeModule,state,calculationSettings,guidePlan?.slots) : [],
+    setError: activeModule ? relinkDrawerSet(activeModule,state,calculationSettings).error : "",
     guidePlan, thickness:state.materialThickness_mm,
     thumbnail: embedded?undefined:moduleThumbnailWithLocation,
     modules: embedded?(activeModule?[activeModule]:[]):state.modules,
@@ -1676,6 +1707,34 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         }));
         refreshWorkspace();
       },
+      onDrawerSet() {
+        const module = currentModule();
+        if (module) openDrawerSet(module, embedded ? visualUi.openingIndex : null);
+      },
+      onFacadeHeight(index, height) {
+        const module = currentModule();
+        if (!module) return;
+        const changed = changeLinkedFacadeHeight(module, state, calculationSettings, index, height);
+        if (changed !== true) browserIo.alert(changed);
+        refreshWorkspace();
+      },
+      onLink(index, enabled) {
+        const module = currentModule();
+        if (!module) return;
+        const changed = setDrawerFacadeLink(module, state, calculationSettings, index, enabled);
+        if (changed !== true) browserIo.alert(changed);
+        refreshWorkspace();
+      },
+      onFit(index) {
+        const module = currentModule();
+        const drawer = module?.drawers?.[index];
+        const suggestion = module && describeDrawerSet(module, state, calculationSettings, guidePlan?.slots)[index]?.suggestion;
+        if (!drawer || !suggestion) return;
+        delete drawer.rearHeight_mm;
+        Object.assign(drawer, suggestion);
+        if (drawer.facadeLink) delete drawer.facadeLink.side;
+        refreshWorkspace();
+      },
       onAdd() {
         const module = currentModule();
         if (!module) return;
@@ -1688,6 +1747,12 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const module = currentModule();
         const drawer = module?.drawers?.[index];
         if (!drawer) return;
+        // A blur without an edit must not turn an automatic side into a manual one.
+        if (value === String(drawer[field] ?? "")) return;
+        if (drawer.facadeLink) {
+          if (field === "qty") delete drawer.facadeLink;
+          else drawer.facadeLink[field === "depth_mm" ? "depth" : "side"] = false;
+        }
         if (field === "depth_mm") drawer.depth_mm = round1(Math.max(1, clampNumber(value, 550)));
         else if (field === "height_mm") drawer.height_mm = round1(Math.max(30, clampNumber(value, 150)));
         else if (field === "rearHeight_mm") {
@@ -1702,12 +1767,13 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const module = currentModule();
         if (!module?.drawers?.[index]) return;
         module.drawers[index].qty = positiveInteger(module.drawers[index].qty + step, 1);
+        if (module.drawers[index].qty > 1) delete module.drawers[index].facadeLink;
         refreshWorkspace();
       },
       onDelete(index) {
         const module = currentModule();
         if (!module?.drawers?.[index]) return;
-        module.drawers.splice(index, 1);
+        removeLinkedDrawer(module, state, calculationSettings, index);
         normalizeDrawerOrder(module);
         refreshWorkspace();
       },
@@ -1715,7 +1781,7 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const module = currentModule();
         const source = module?.drawers?.[index];
         if (!source) return;
-        module.drawers.splice(index + 1, 0, sanitizeDrawer({ ...source, id: `drawer-${Date.now().toString(36)}`, order: index + 2 }, index + 1, state.drawerSlideSystem));
+        module.drawers.splice(index + 1, 0, sanitizeDrawer({ ...source, facadeLink: null, id: `drawer-${Date.now().toString(36)}`, order: index + 2 }, index + 1, state.drawerSlideSystem));
         normalizeDrawerOrder(module);
         refreshWorkspace();
       },
@@ -1724,6 +1790,12 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         const target = index + direction;
         if (!module?.drawers?.[index] || target < 0 || target >= module.drawers.length) return;
         [module.drawers[index], module.drawers[target]] = [module.drawers[target], module.drawers[index]];
+        // The place in the cabinet keeps its facade; the moved box keeps its chosen side.
+        const [first, second] = [module.drawers[index], module.drawers[target]], links = [second.facadeLink, first.facadeLink];
+        [first, second].forEach((drawer, i) => {
+          if (links[i]) drawer.facadeLink = { ...links[i], side: false };
+          else delete drawer.facadeLink;
+        });
         normalizeDrawerOrder(module);
         refreshWorkspace();
       }
@@ -2188,6 +2260,7 @@ function renderVisualPage(){
       if(!m)return;
       if(action==="delete-group"&&actual){deleteProjectModules([],[actual.id]);return;}
       if(action==="delete-picker"){openModuleDeletionPicker(m);return;}
+      if(action==="drawer-set"){if(m)openDrawerSet(m,visualUi.openingIndex);return;}
       if(action==="opening-facades"){visualUi.tab="facades";renderVisualPage();return;}
       if(action==="classic-body"){openModuleCard(m.id);return;}
       if(action==="dimensions"||action==="breakdown"){if(actual)openCombina(actual.id);else{visualUi.tab="body";renderVisualPage();}return;}
@@ -2556,12 +2629,13 @@ function renderDrawerEditor(module, host, options = {}) {
         rerenderDrawer();
       },
       onDelete: (index) => {
-        module.drawers.splice(index, 1);
+        removeLinkedDrawer(module, state, drawerSlideCalculationSettings(state.drawerSlideSystem), index);
         rerenderDrawer();
       },
       onStep: (index, step) => {
         if (!module.drawers[index]) return;
         module.drawers[index].qty = positiveInteger(module.drawers[index].qty + step, 1);
+        if (module.drawers[index].qty > 1) delete module.drawers[index].facadeLink;
         rerenderDrawer();
       }
     }
@@ -2687,6 +2761,7 @@ function renderGuideEditor(module, host, options = {}) {
     invalidGuideHoleCount: drilling.points.filter((point) => point.kind === "guide" && point.invalid).length
   };
   const rerenderGuides = () => {
+    releaseMovedDrawers(module, state, drawerSlideCalculationSettings(state.drawerSlideSystem));
     syncMainModuleCard(module);
     saveState();
     refreshCalculatedViews();

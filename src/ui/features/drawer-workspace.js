@@ -7,6 +7,7 @@ import {
 } from "../../config.js";
 import { countDrawers, drawerQuantity, drawerSlideLengths } from "../../domain/project.js";
 import { positiveInteger } from "../../utils.js";
+import { drawerSideLabel } from "../../domain/drawer-sets.js";
 import { escapeHtml } from "../html.js";
 
 const DRAWER_MODULE_TYPES = new Set([MODULE_TYPE_CABINET, MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION]);
@@ -32,6 +33,7 @@ export function buildDrawerWorkspaceViewModel({
   slideSystem = "dtc",
   slideLabel = "DTC",
   customSystem = null,
+  drawerSet = [], setError = "",
   thumbnail, getTypeLabel = (type) => String(type || ""),
   calculateParts
 } = {}) {
@@ -61,7 +63,7 @@ export function buildDrawerWorkspaceViewModel({
       typeLabel: getTypeLabel(active.type),
       dimensions: `${active.width_mm} × ${active.height_mm} × ${active.depth_mm} мм`,
       copies: positiveInteger(active.qty),
-      guidePlan,
+      guidePlan, setError,
       unsupported:!activeSupported,
       drawers: (activeSupported ? active.drawers || [] : []).map((drawer, index) => ({
         ...drawer,
@@ -69,6 +71,7 @@ export function buildDrawerWorkspaceViewModel({
         number: index + 1,
         thickness,
         slot: guidePlan?.slots?.length===active.drawers.length && activeCount===active.drawers.length ? guidePlan.slots[index] : null,
+        set: drawerSet[index] || {},
         typeOptions: options,
         slideLengths: drawerSlideLengths(drawer.type === DRAWER_TYPE_BLUM_TANDEM ? "dtc" : slideSystem),
         calculated: calculateParts?.(active.width_mm, drawer, slideSystem) || {}
@@ -93,10 +96,13 @@ function renderDrawerRow(drawer, total) {
   const slot=drawer.slot;
   const parts=drawer.calculated;
   const boxHeight=parts.isBlumTandem ? parts.sideHeight : parts.rearHeight+drawer.thickness;
+  const {facade,suggestion}=drawer.set;
+  const tooTall=drawer.set.tooTall || (slot && boxHeight>slot.available);
+  const size=value=>String(value).replace(".",",");
   return `
     <article class="drawer-workspace-row" data-drawer-index="${drawer.index}">
       <div class="drawer-workspace-row-head">
-        <strong>Ящик ${drawer.number}</strong>
+        <strong>Ящик ${drawer.number}${facade ? `<span class="drawer-set-line"> · фасад ${size(facade.height)} мм · борт ${escapeHtml(drawerSideLabel(drawer))}</span>` : ""}</strong>
         <div class="drawer-workspace-row-actions">
           <button class="button button-light" data-drawer-move="-1" data-drawer-index="${drawer.index}" type="button" aria-label="Переместить ящик выше" ${drawer.index === 0 ? "disabled" : ""}>↑</button>
           <button class="button button-light" data-drawer-move="1" data-drawer-index="${drawer.index}" type="button" aria-label="Переместить ящик ниже" ${drawer.index === total - 1 ? "disabled" : ""}>↓</button>
@@ -107,8 +113,10 @@ function renderDrawerRow(drawer, total) {
       ${slot ? `<div class="guide-position">Ось от низа ${slot.axis} мм · ${slot.estimated ? "Доступно примерно" : "До верхней границы по оси"} ${slot.available} мм
       ${slot.floorGap!=null && !parts.isBlumTandem ? `<div>Зазор между днищами — ${String(slot.floorGap).replace(".",",")} мм</div>` : ""}
       ${slot.pushClearanceLow && !parts.isBlumTandem ? '<strong class="facade-error">Для Push-to-open нужно 58 мм от дна корпуса до оси.</strong>' : ""}
-      ${boxHeight>slot.available ? '<strong class="facade-error">Проверьте высоту ящика</strong>' : ""}</div>` : ""}
+      ${tooTall ? `<strong class="facade-error">Ящик не помещается по высоте.</strong> ${suggestion ? `<button type="button" class="button button-light" data-drawer-fit data-drawer-index="${drawer.index}">Поставить борт: ${escapeHtml(drawerSideLabel(suggestion))}</button>` : "Увеличьте фасад или расстояние между осями."}` : ""}</div>` : ""}
+      ${facade ? `<label class="drawer-set-link"><input type="checkbox" data-drawer-link data-drawer-index="${drawer.index}" ${facade.linked ? "checked" : ""}> Ось и ящик следуют за фасадом</label>` : ""}
       <div class="drawer-workspace-fields">
+        ${facade?.linked ? `<label class="field"><span>Высота фасада, мм</span><input data-drawer-facade data-drawer-index="${drawer.index}" type="number" min="0.1" step="0.1" value="${facade.height}" /></label>` : ""}
         <label class="field"><span>Глубина, мм</span><select data-drawer-field="depth_mm" data-drawer-index="${drawer.index}">${drawer.slideLengths.map((depth) => `<option value="${depth}" ${drawer.depth_mm === depth ? "selected" : ""}>${depth}</option>`).join("")}</select></label>
         <label class="field"><span>Высота борта</span><select data-drawer-field="type" data-drawer-index="${drawer.index}">${options}</select></label>
         ${drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `<label class="field"><span>Высота ящика, мм</span><input data-drawer-field="height_mm" data-drawer-index="${drawer.index}" type="number" min="30" step="0.1" value="${drawer.height_mm}" /></label>` : `<label class="field"><span>Спинка, мм</span><input data-drawer-field="rearHeight_mm" data-drawer-index="${drawer.index}" type="number" min="0.1" step="0.1" placeholder="${drawer.calculated.rearHeight ?? ""}" value="${drawer.rearHeight_mm ?? ""}" title="Оставьте пустым для стандартной высоты" /></label>`}
@@ -140,15 +148,21 @@ export function renderDrawerWorkspaceFeature({ moduleListHost, editorHost, model
       <div class="drawer-workspace-module-head">
         <div><h2>${escapeHtml(module.id)} · ${escapeHtml(module.typeLabel)}</h2><p>${escapeHtml(module.dimensions)}${module.copies > 1 ? ` · ${module.copies} экземпляра` : ""}</p></div>
         <div class="drawer-import-actions"><button class="button button-light" type="button" data-import-guides ${module.guidePlan?.slots ? "" : "disabled"}>Взять из присадки${module.guidePlan?.slots ? " · "+module.guidePlan.slots.length : ""}</button>
-        <button class="button button-primary" data-drawer-add type="button">Добавить ящик</button></div>
+        <button class="button button-light" data-drawer-add type="button">Добавить ящик</button>
+        <button class="button button-primary" data-drawer-set type="button">Ящики с фасадами</button></div>
       </div>
-      <div class="drawer-workspace-readonly" aria-label="Параметры модуля только для чтения">${module.guidePlan?.error || "Одна карточка на каждую ось, сверху вниз. Присадка не изменится. Высоты ориентировочные, проверьте монтажные зазоры."}</div>
-      <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">В этом модуле ящиков пока нет.</div>`}</div>`;
+      ${module.setError ? `<p class="facade-error" role="status">Ящики не пересчитаны вместе с фасадами. ${escapeHtml(module.setError)}</p>` : ""}
+      <div class="drawer-workspace-readonly" aria-label="Параметры модуля только для чтения">${module.guidePlan?.error || (module.drawers.some(drawer=>drawer.set.facade?.linked) ? "Измените высоту фасада, и ось, присадка и борт пересчитаются. Борт или глубина, выбранные вручную, сохранятся. Проверьте монтажные зазоры." : "") || "Одна карточка на каждую ось, сверху вниз. Присадка не изменится. Высоты ориентировочные, проверьте монтажные зазоры."}</div>
+      <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">В этом модуле ящиков пока нет. Нажмите «Ящики с фасадами», чтобы сразу получить фасады, присадку и ящики.</div>`}</div>`;
   }
 
   moduleListHost.querySelectorAll("[data-drawer-module-id]").forEach((button) => button.addEventListener("click", () => callbacks.onSelectModule?.(button.dataset.drawerModuleId)));
   editorHost.querySelector("[data-import-guides]")?.addEventListener("click",()=>callbacks.onImportGuides?.());
   editorHost.querySelector("[data-drawer-add]")?.addEventListener("click", () => callbacks.onAdd?.());
+  editorHost.querySelector("[data-drawer-set]")?.addEventListener("click", () => callbacks.onDrawerSet?.());
+  editorHost.querySelectorAll("[data-drawer-fit]").forEach((button) => button.addEventListener("click", () => callbacks.onFit?.(Number(button.dataset.drawerIndex))));
+  editorHost.querySelectorAll("[data-drawer-link]").forEach((input) => input.addEventListener("change", () => callbacks.onLink?.(Number(input.dataset.drawerIndex), input.checked)));
+  editorHost.querySelectorAll("[data-drawer-facade]").forEach((input) => input.addEventListener("change", () => callbacks.onFacadeHeight?.(Number(input.dataset.drawerIndex), input.valueAsNumber)));
   editorHost.querySelectorAll("[data-drawer-delete]").forEach((button) => button.addEventListener("click", () => callbacks.onDelete?.(Number(button.dataset.drawerIndex))));
   editorHost.querySelectorAll("[data-drawer-duplicate]").forEach((button) => button.addEventListener("click", () => callbacks.onDuplicate?.(Number(button.dataset.drawerIndex))));
   editorHost.querySelectorAll("[data-drawer-move]").forEach((button) => button.addEventListener("click", () => callbacks.onMove?.(Number(button.dataset.drawerIndex), Number(button.dataset.drawerMove))));
