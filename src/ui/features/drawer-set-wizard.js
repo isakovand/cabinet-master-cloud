@@ -2,6 +2,8 @@ import {
   DRAWER_SET_MAX, buildDrawerSet, defaultDrawerSetGaps, drawerSetOpenings, drawerSetReplaces, drawerSetScheme,
   drawerSideLabel, fitDrawerSetScheme, needsAxisOffset, schemeGaps, setFrontHeight, setSchemeGaps
 } from "../../domain/drawer-sets.js";
+import { copySectionShelves } from "../../domain/section-shelves.js";
+import { defaultDrawerSection, moduleSections, partitionLayout } from "../../domain/sections.js";
 import { copyFacades } from "../../domain/facades.js";
 import { round1 } from "../../utils.js";
 import { escapeHtml } from "../html.js";
@@ -25,23 +27,28 @@ function pictureIcon(weights) {
 function previewSvg(module, project, plan, drawers, openings) {
   const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = project.materialThickness_mm * scale;
   const w = module.width_mm * scale, h = module.height_mm * scale;
+  const middle = (plan.left + plan.width / 2) * scale;
+  const partitions = partitionLayout(module, t, w - 2 * t, t, project.materialThickness_mm).partitions.map(x => `<rect x="${x}" y="${t}" width="${t}" height="${h - 2 * t}" class="ds-board"/>`).join("");
   const shelves = openings.slice(0, -1).map(opening => `<rect x="${t}" y="${opening.end * scale}" width="${w - 2 * t}" height="${t}" class="ds-board"/>`).join("");
   const fronts = plan.fronts.map((front, index) => {
     const y = front.top * scale, fh = front.height * scale, side = drawers?.[index];
     const big = fh > 34;
     return `<rect x="${plan.left * scale}" y="${y}" width="${plan.width * scale}" height="${fh}" rx="1.5" class="ds-front"/>
-      ${fh > 11 ? `<text x="${w / 2}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
-      ${big && side ? `<text x="${w / 2}" y="${y + fh / 2 + 9}" class="ds-side">борт ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
+      ${fh > 11 ? `<text x="${middle}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
+      ${big && side ? `<text x="${middle}" y="${y + fh / 2 + 9}" class="ds-side">борт ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
   }).join("");
   const edges = plan.fronts.map(front => [front.top, round1(front.top + front.height)]);
   const reveals = edges.slice(1).map(([top], index) => [edges[index][1], top]).filter(([from, to]) => (to - from) * scale > 10)
-    .map(([from, to]) => `<text x="${w / 2}" y="${(from + to) / 2 * scale}" class="ds-gap">${number(to - from)}</text>`).join("");
-  return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="Схема фасадов: ${plan.fronts.map(front => number(front.height)).join(", ")} мм"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}${reveals}</svg>`;
+    .map(([from, to]) => `<text x="${middle}" y="${(from + to) / 2 * scale}" class="ds-gap">${number(to - from)}</text>`).join("");
+  return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="Схема фасадов: ${plan.fronts.map(front => number(front.height)).join(", ")} мм"><rect width="${w}" height="${h}" class="ds-body"/>${partitions}${shelves}${fronts}${reveals}</svg>`;
 }
 
 export function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
   documentRef.querySelector(".drawer-set-dialog")?.remove();
   const openings = drawerSetOpenings(module, project);
+  const sections = moduleSections(module, project.materialThickness_mm);
+  // A draft only: the module changes when the finished set is applied.
+  if (sections.length) module = { ...module, drawerSection: defaultDrawerSection(module, project.materialThickness_mm) };
   const savedScheme = scope => copyFacades(scope === null ? module.facadeScheme : module.openingFacadeSchemes?.[scope]);
   const largest = openings.reduce((best, opening) => opening.clearance > best.clearance ? opening : best, openings[0]);
   const askOffset = needsAxisOffset(project, settings);
@@ -88,6 +95,7 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
       <button class="vc-close" type="button" data-ds-close aria-label="Закрыть">×</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
+        ${sections.length ? `<label class="vc-field"><span>В какой части модуля</span><select data-ds-section>${sections.map(section => `<option value="${section.index}"${section.index === module.drawerSection ? " selected" : ""}>Часть ${section.index + 1} · ${number(section.width)} мм${copySectionShelves(module)[section.index] ? " · есть полки" : ""}</option>`).join("")}</select></label>` : ""}
         ${openings.length > 1 ? `<label class="vc-field"><span>Где сделать ящики</span><select data-ds-scope><option value="all">Весь корпус</option>${openings.map(opening => `<option value="${opening.index}">Проём ${opening.index + 1} сверху · ${number(opening.clearance)} мм</option>`).join("")}</select></label>` : ""}
         <div class="vc-field"><span id="ds-count-label">Сколько ящиков</span><div class="ds-counts" role="group" aria-labelledby="ds-count-label">${Array.from({ length: DRAWER_SET_MAX }, (_, i) => `<button type="button" data-ds-count="${i + 1}">${i + 1}</button>`).join("")}</div></div>
         <div class="vc-field"><span id="ds-picture-label">Как разделить фасады</span><div class="ds-pictures" role="group" aria-labelledby="ds-picture-label">${PICTURES.map(([key, label, weights]) => `<button type="button" data-ds-picture="${key}">${pictureIcon(weights)}<span>${label}</span></button>`).join("")}</div></div>
@@ -155,6 +163,10 @@ export function openDrawerSetWizard({ documentRef = document, module, project, s
   const refresh = () => { renderHeights(); update(); };
   const close = () => { if (dialog.open) dialog.close(); else dialog.remove(); };
 
+  q("[data-ds-section]")?.addEventListener("change", event => {
+    module = { ...module, drawerSection: Number(event.target.value) };
+    update();
+  });
   if (q("[data-ds-scope]")) q("[data-ds-scope]").addEventListener("change", event => {
     chooseScope(event.target.value === "all" ? null : Number(event.target.value));
     refresh();

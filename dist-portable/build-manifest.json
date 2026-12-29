@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "c0cf595cd60614ef3b6978b5ab28073dda6a328ce3568847d3a45c28276c0efc",
-  "outputHash": "dbe5ec4b3d0e87b8a7263227a02881d2e482b537da3babecf70b4375a4012288",
+  "sourceHash": "987d1885a92b60ae07134b125b0bb6c8f2e8c7a589ddae7861bf2e121d81ee93",
+  "outputHash": "f3c3c94b065030819e89240235803ef1810dec5cae1250f2d7a872962f7bb893",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -26,6 +26,8 @@
     "src/domain/nesting-settings.js",
     "src/domain/nesting.js",
     "src/domain/project.js",
+    "src/domain/section-shelves.js",
+    "src/domain/sections.js",
     "src/domain/sheet-nesting.js",
     "src/domain/slide-hole-patterns.js",
     "src/domain/strip-mixer.js",
@@ -72,6 +74,7 @@
     "src/ui/features/nesting.js",
     "src/ui/features/preview-lightbox.js",
     "src/ui/features/project-overview.js",
+    "src/ui/features/section-shelves.js",
     "src/ui/features/shelf-workspace.js",
     "src/ui/features/strip-maps.js",
     "src/ui/features/strip-mixer.js",

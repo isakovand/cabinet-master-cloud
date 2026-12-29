@@ -4,6 +4,7 @@ import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM, DRAWER_TYPE_REAR_300
 import { round1 } from "../utils.js";
 import { calculateDrawerParts } from "./details.js";
 import { calculateShelfDrilling, hangerOpeningIndices, shelfOpeningsFromMarks } from "./drilling.js";
+import { drawerSectionIndex, drawerSectionProblem, drawerSpace, sectionLayout, sectionShelfProblems } from "./section-shelves.js";
 import { drawerFloorOffset, drawerGuideSlots } from "./drawer-guides.js";
 import {
   FACADE_GAP_MM, clashingGuideIds, combineOpeningGuides, copyFacades, copyOpeningFacades, distributeFacades, facadeAxisRule,
@@ -113,7 +114,7 @@ function planProblem(plan, scheme) {
 }
 
 function boxHeight(module, project, settings, drawer) {
-  const parts = calculateDrawerParts(module.width_mm, drawer, project.drawerSlideSystem, settings);
+  const parts = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, settings);
   if (parts.isBlumTandem) return parts.sideHeight;
   const side = settings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
   return round1(Math.max(parts.rearHeight + project.materialThickness_mm, Number.isFinite(side) ? side : 0));
@@ -147,12 +148,17 @@ function slideDepth(module, project) {
     drawerSlideBaseSystem(project.drawerSlideSystem));
 }
 
+/** Section shelves standing in the same part as the drawers. */
+const drawerShelves = (module, project) => sectionLayout(module, project.materialThickness_mm)[drawerSectionIndex(module)]?.marks || [];
+
 function setKey(module, project) {
   const text = JSON.stringify([
     module.type, module.height_mm, round1(module.depth_mm - backDepthAllowance(project, module)), project.materialThickness_mm,
     project.drawerSlideSystem, facadeBottomThickness(module, project.materialThickness_mm),
     drawerSetOpenings(module, project).map(opening => [opening.start, opening.end]),
-    copyFacades(module.facadeScheme), copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count)
+    copyFacades(module.facadeScheme), copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count),
+    // Added only when present, so the keys of ordinary cabinets stay valid.
+    ...(drawerShelves(module, project).length ? [drawerShelves(module, project)] : [])
   ]);
   let hash = 2166136261;
   for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -178,6 +184,9 @@ const isAligned = module => (module.drawers || []).length === (module.shelfGuide
 /** Returns a complete replacement module, or a readable error. Never edits its input. */
 export function buildDrawerSet(module, project, settings, { openingIndex = null, scheme, idPrefix = "set" } = {}) {
   if (!moduleSupportsDrawers(module)) return { error: "Для этого типа модуля ящики не предусмотрены." };
+  if (drawerSectionProblem({ ...module, drawers: [{}] })) return { error: "В модуле есть перегородка. Выберите часть, в которой стоят ящики." };
+  const { bottomWidth } = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, { type: project.drawerSlideSystem === DRAWER_SLIDE_BLUM_TANDEM ? DRAWER_TYPE_BLUM_TANDEM : "low", depth_mm: 500, height_mm: 150 }, project.drawerSlideSystem, settings);
+  if (!(bottomWidth > 0)) return { error: "Эта часть слишком узкая для ящика." };
   module = clone(module);
   repairOpeningLinks(module, project, settings);
   const next = clone(module);
@@ -340,7 +349,7 @@ export function relinkDrawerSet(module, project, settings, { force = false } = {
 }
 
 export function applyDrawerSet(module, next) {
-  for (const key of ["facadeScheme", "openingFacadeSchemes", "shelfGuides", "shelfGuidesEnabled", "drawers", "drawerSetKey"]) {
+  for (const key of ["facadeScheme", "openingFacadeSchemes", "shelfGuides", "shelfGuidesEnabled", "drawers", "drawerSetKey", "drawerSection"]) {
     if (next[key] === undefined) delete module[key];
     else module[key] = next[key];
   }
@@ -453,10 +462,21 @@ export function needsAxisOffset(project, settings) {
   return !facadeAxisRule(project.drawerSlideSystem, settings);
 }
 
+/** Wrong part sizes: these block every cutting file, not only the drilling layer. */
+export function drawerSectionProblems(module, project, settings) {
+  const missing = drawerSectionProblem(module);
+  if (missing) return [missing];
+  if (drawerSectionIndex(module) === null) return [];
+  const { width } = drawerSpace(module, project.materialThickness_mm);
+  return (module.drawers || []).some(drawer => !(calculateDrawerParts(width, drawer, project.drawerSlideSystem, settings).bottomWidth > 0))
+    ? [`Часть ${drawerSectionIndex(module) + 1} слишком узкая для ящика.`] : [];
+}
+
 /** Why this module's stored holes must not reach a CNC file, or "" when they are current. */
 export function drillingExportProblems(module, project, settings) {
   const drilling = calculateShelfDrilling(module, project);
-  const problems = [drilling.guidePatternError, drilling.hangerError];
+  const problems = [drilling.guidePatternError, drilling.hangerError, ...drawerSectionProblems(module, project, settings), ...sectionShelfProblems(module, project)];
+  if (module.drawers?.length && drawerShelves(module, project).length) problems.push(drawerGuideSlots(module, project, settings).error);
   if ((module.drawers || []).some(drawer => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
     // A failed recalculation leaves the previous axes in place.
     if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {

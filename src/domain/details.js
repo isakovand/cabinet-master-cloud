@@ -14,6 +14,7 @@ import {
   MODULE_TYPE_SINK
 } from "../config.js";
 import { clampNumber, positiveInteger, round1 } from "../utils.js";
+import { copySectionWidths, countSectionShelves, drawerSpace, hasSectionDrilling, sectionLayout } from "./section-shelves.js";
 import { backDepthAllowance, moduleHasBack, drawerSlideBaseSystem, moduleSupportsDrawers, moduleSupportsShelves, normalizeDrawer, normalizeProject } from "./project.js";
 
 /**
@@ -140,13 +141,31 @@ export function calculateBaseDetails(rawProject, options = {}) {
     if (moduleSupportsShelves(module) && module.shelves_count > 0) {
       items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, innerWidth, Math.max(0, workingDepth - 5), module.shelves_count * qty, material));
     }
+    const sectionShelves = countSectionShelves(module);
+    if (sectionShelves) {
+      // Полки одинаковой ширины — одна деталь, из какой бы части они ни были.
+      const byWidth = new Map();
+      for (const { width, marks } of sectionLayout(module, project.materialThickness_mm)) {
+        if (marks.length) byWidth.set(width, (byWidth.get(width) || 0) + marks.length);
+      }
+      const customWidths = copySectionWidths(module).length > 0;
+      byWidth.forEach((count, width) => items.push(item(module.id, "Полка", DETAIL_GROUP_HORIZONTAL, width, Math.max(0, workingDepth - 5), count * qty, material,
+        `auto:${module.id}:Полка:sections${customWidths ? `:${width}` : ""}`)));
+    }
     if (cabinet && module.partitions_count > 0) {
-      items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material));
+      if (hasSectionDrilling(module) && module.partitions_count > 1) {
+        // Присадка у перегородок разная, их нельзя считать копиями одной детали.
+        for (let index = 1; index <= module.partitions_count; index += 1) {
+          items.push(item(module.id, `Внутренняя перегородка ${index}`, DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, qty, material, null, { partitionIndex: index }));
+        }
+      } else {
+        items.push(item(module.id, "Внутренняя перегородка", DETAIL_GROUP_VERTICAL, workingDepth, innerHeight, module.partitions_count * qty, material, null, hasSectionDrilling(module) ? { partitionIndex: 1 } : {}));
+      }
     }
     if (moduleSupportsDrawers(module)) {
       module.drawers.forEach((rawDrawer, drawerIndex) => {
         const drawer = normalizeDrawer(rawDrawer, drawerIndex, project.drawerSlideSystem);
-        const calculated = calculateDrawerParts(module.width_mm, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
+        const calculated = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
         const drawerQty = drawer.qty * qty;
         if (calculated.isBlumTandem) {
           items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));

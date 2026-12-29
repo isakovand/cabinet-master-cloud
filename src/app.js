@@ -2,6 +2,11 @@ import { bindMobileInputVisibility } from "./ui/mobile-input.js";
 import { bindNumericInputs } from "./ui/numeric-input.js";
 import { bindFloatingAddButton, bindKeyboardShortcuts } from "./ui/workspace-comfort.js";
 import { createVisualHistory } from "./domain/visual-history.js";
+import {
+  copySectionShelves, copySectionWidths, defaultDrawerSection, drawerSectionIndex, drawerSectionProblem, drawerSpace, hasSectionDrilling, moduleSections, setSectionWidth, countSectionShelves, drillingFaces, equalizeSectionShelves, hasSectionShelves, MAX_SECTION_SHELVES,
+  moveSectionShelf, sectionLayout, sectionShelfProblems, setSectionShelfCount, setSectionShelfMode, splitCommonShelves
+} from "./domain/section-shelves.js";
+import { renderSectionShelvesFeature } from "./ui/features/section-shelves.js";
 import { moveVisualShelf, insertVisualShelf, visualShelfOpenings } from "./domain/visual-shelves.js";
 import { renderVisualHistory } from "./ui/features/visual-history.js";
 import { openVisualCreate } from "./ui/features/visual-create.js";
@@ -15,7 +20,7 @@ import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina
 import { GRASS_40_PATTERN, guidePatternMode, parseGuideHoleOverride } from "./domain/slide-hole-patterns.js";
 import { drawerGuideSlots } from "./domain/drawer-guides.js";
 import {
-  applyDrawerSet, changeLinkedFacadeHeight, changeLinkedGaps, linkedGapScopes, describeDrawerSet, drillingExportProblems, releaseMovedDrawers,
+  applyDrawerSet, changeLinkedFacadeHeight, changeLinkedGaps, linkedGapScopes, describeDrawerSet, drawerSectionProblems, drillingExportProblems, releaseMovedDrawers,
   relinkDrawerSet, removeLinkedDrawer, setDrawerFacadeLink
 } from "./domain/drawer-sets.js";
 import { openDrawerSetWizard } from "./ui/features/drawer-set-wizard.js";
@@ -113,13 +118,13 @@ import {
   buildNestingPartLabelPages as buildNestingLabelPages,
   getLabelFormatConfig
 } from "./renderers/labels.js";
-import { buildShelfSideSvg } from "./exports/shelf-side-svg.js";
+import { buildDrillingFaceSvg, buildShelfSideSvg } from "./exports/shelf-side-svg.js";
 import { renderNestingDxf } from "./exports/nesting-dxf.js";
 import { renderCombinedNestingSvg, renderNestingSvg, withoutNestingCutLines } from "./exports/nesting-svg.js";
 import { renderSheetPartsSvg } from "./exports/sheet-parts-svg.js";
 import { encodeJpegPagesPdf } from "./exports/pdf-encoder.js";
 import { renderProjectDrillingPages } from "./exports/project-drilling-pages.js";
-import { renderProjectPdfHtml, renderProjectModulePdfPage } from "./exports/project-pdf-html.js";
+import { renderProjectPdfHtml, renderProjectModulePdfPage, renderSectionShelvesPdfPage } from "./exports/project-pdf-html.js";
 
 function normalizeStripLayoutMode(value) {
   return [STRIP_LAYOUT_MODE_EFFICIENT, STRIP_LAYOUT_MODE_GROUPED, STRIP_LAYOUT_MODE_STRICT].includes(value)
@@ -402,6 +407,9 @@ function sanitizeModule(module, index) {
     ...([0,1,2].includes(module?.rearRailCount)?{rearRailCount:module.rearRailCount}:{}),
     shelves_count: shelvesCount,
     partitions_count: interiorEnabled ? nonNegativeInteger(module?.partitions_count, 0) : 0,
+    ...(interiorEnabled&&hasSectionShelves({...module,type})?{sectionShelves:copySectionShelves({...module,type})}:{}),
+    ...(drawerSectionIndex({...module,type})!==null?{drawerSection:module.drawerSection}:{}),
+    ...(copySectionWidths({...module,type}).length?{sectionWidths_mm:copySectionWidths({...module,type})}:{}),
     cheburashkaDirection: normalizeCheburashkaDirection(module?.cheburashkaDirection),
     cheburashkaEar_mm: round1(
       Math.max(
@@ -982,6 +990,8 @@ function validateProject() {
     if (getWorkingDepth(module) <= 0) warnings.push(`${module.id}: рабочая глубина должна быть больше 0.`);
     for(const [i,scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes,module.shelves_count))){const plan=planOpeningFacades(module,scheme,visualShelfOpenings(module,state)[Number(i)],state.drawerSlideSystem,drawerSlideCalculationSettings(state.drawerSlideSystem),state.materialThickness_mm);if(plan.error)warnings.push(`${module.id}, проём ${Number(i)+1}: ${plan.error}`);}
     if(hangerOpeningIndices(module).length){const error=calculateShelfDrilling(module,state).hangerError;if(error)warnings.push(`${module.id}: ${error}`);}
+    warnings.push(...drawerSectionProblems(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).map(problem=>`${module.id}: ${problem}`));
+    warnings.push(...sectionShelfProblems(module,state).map(problem=>`${module.id}: ${problem}`));
     const setError=relinkDrawerSet(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).error;
     if(setError)warnings.push(`${module.id}: ящики не пересчитаны вместе с фасадами. ${setError}`);
     if(module.drawers?.some(d=>d.depth_mm>getWorkingDepth(module)))warnings.push(`${module.id}: направляющая длиннее рабочей глубины. Проверьте ящики.`);
@@ -1024,20 +1034,22 @@ function buildMarksFromGaps(topBottomThicknessMm, shelfThicknessMm, gaps, shelfC
   return marks;
 }
 
-function blockInvalidDrillingExport(modules = state.modules) {
+function blockInvalidDrillingExport(modules = state.modules, { drilling = true } = {}) {
   const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
   const errors = modules.flatMap((module) =>
-    drillingExportProblems(module, state, settings).map((message) => `${module.id}: ${message}`));
+    (drilling ? drillingExportProblems : drawerSectionProblems)(module, state, settings).map((message) => `${module.id}: ${message}`));
   if (!errors.length) return false;
-  browserIo.alert("Экспорт остановлен, проверьте присадку:\n" + errors.join("\n"));
+  browserIo.alert(`Экспорт остановлен, проверьте ${drilling ? "присадку" : "ящики"}:\n` + errors.join("\n"));
   return true;
 }
 
 function downloadShelfSideSvg(module) {
   if (blockInvalidDrillingExport([module])) return;
   const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
-  const blob = new Blob([buildShelfSideSvg(module, state)], { type: "image/svg+xml;charset=utf-8" });
-  browserIo.downloadBlob(blob, `${project}_${module.id}_side.svg`);
+  const save = (svg, name) => browserIo.downloadBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${project}_${module.id}_${name}.svg`);
+  if (!hasSectionDrilling(module)) return save(buildShelfSideSvg(module, state), "side");
+  // Полки в частях: у боковин и у сторон перегородок присадка своя.
+  drillingFaces(module, state).filter((face) => face.points.length).forEach((face) => save(buildDrillingFaceSvg(module, face), face.key));
 }
 
 function renderShelfSidePreviewSvg(module) {
@@ -1350,7 +1362,7 @@ function buildProjectPdfHtml(options = state.pdfSettings) {
   const settings = sanitizePdfSettings(options);
   const details = calculateDetails();
   const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${group.depth} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>`).join("");
-  const modulePages = settings.modules ? groupPages + state.modules.map(buildModulePdfPage).join("") : "";
+  const modulePages = settings.modules ? groupPages + state.modules.map(module => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
   const drillingPages = renderProjectDrillingPages(state,{geometry:combinaGeometry,selected:settings.drilling});
   return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });
 }
@@ -1575,7 +1587,7 @@ function downloadNestingDxf(sheet) {
 }
 
 function downloadNestingSheet(sheet) {
-  if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidDrillingExport()) return;
+  if (blockInvalidDrillingExport(state.modules, { drilling: sanitizeNestingSettings(state.nesting).exportLayers.drilling })) return;
   const blob = new Blob([renderNestingSvg(sheet, { modules: state.modules, layers: sanitizeNestingSettings(state.nesting).exportLayers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, buildNestingFileName(sheet));
 }
@@ -1589,7 +1601,7 @@ function downloadAllNestingSheets(plan, withoutCutLines = false) {
     .slice(0, 60) || "project";
   const configuredLayers = sanitizeNestingSettings(state.nesting).exportLayers;
   const layers = withoutCutLines ? withoutNestingCutLines(configuredLayers) : configuredLayers;
-  if (layers.drilling && blockInvalidDrillingExport()) return;
+  if (blockInvalidDrillingExport(state.modules, { drilling: layers.drilling })) return;
   const blob = new Blob([renderCombinedNestingSvg(plan, { modules: state.modules, layers })], { type: "image/svg+xml;charset=utf-8" });
   browserIo.downloadBlob(blob, `${project}_nesting-all.svg`);
 }
@@ -1663,6 +1675,9 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
     drawerSet: activeModule ? describeDrawerSet(activeModule,state,calculationSettings,guidePlan?.slots) : [],
     gapScopes: activeModule ? linkedGapScopes(activeModule,state) : [],
     setError: activeModule ? relinkDrawerSet(activeModule,state,calculationSettings).error : "",
+    sections: activeModule ? moduleSections(activeModule,state.materialThickness_mm) : [],
+    drawerSection: drawerSectionIndex(activeModule),
+    sectionError: activeModule ? drawerSectionProblem(activeModule) : "",
     guidePlan, thickness:state.materialThickness_mm,
     thumbnail: embedded?undefined:moduleThumbnailWithLocation,
     modules: embedded?(activeModule?[activeModule]:[]):state.modules,
@@ -1671,7 +1686,7 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
     slideLabel: drawerSlideLabel(state.drawerSlideSystem),
     customSystem: supportsMediumDrawer(state.drawerSlideSystem),
     getTypeLabel: getModuleTypeLabel,
-    calculateParts: (width, drawer, system) => calculateDrawerPartsDomain(width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem))
+    calculateParts: (_width, drawer, system) => calculateDrawerPartsDomain(drawerSpace(activeModule,state.materialThickness_mm).width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem))
   });
   if (elements.drawerWorkspaceSummary) elements.drawerWorkspaceSummary.textContent = `${model.totalDrawers} ${drawerNoun(model.totalDrawers)}`;
   const refreshWorkspace = () => {
@@ -1705,6 +1720,13 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
           ...prototype, id:prototype.id+"-"+i, order:i+1,
           ...(prototype.type===DRAWER_TYPE_BLUM_TANDEM ? {height_mm:Math.max(30,Math.min(150,slot.available))} : {})
         }));
+        refreshWorkspace();
+      },
+      onSection(index) {
+        const module = currentModule();
+        if (!module) return;
+        module.drawerSection = index;
+        state.cutChecklist = {strips:{},cuts:{}};
         refreshWorkspace();
       },
       onDrawerSet() {
@@ -1747,6 +1769,8 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
         if (!module) return;
         const drawer = createNewDrawer(module, module.drawers.length + 1);
         if (!drawer) return;
+        const section = module.drawers.length ? null : defaultDrawerSection(module, state.materialThickness_mm);
+        if (section !== null) module.drawerSection = section;
         module.drawers.push(drawer);
         refreshWorkspace();
       },
@@ -1812,7 +1836,7 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
 
 function syncModuleSummary(module, card) {
   const edit = card.querySelector(".module-expand");
-  if (edit) edit.textContent = `${module.width_mm} × ${module.height_mm} × ${module.depth_mm} мм · ${module.shelves_count} пол. · ${countDrawers(module)} ящ.`;
+  if (edit) edit.textContent = `${module.width_mm} × ${module.height_mm} × ${module.depth_mm} мм · ${module.shelves_count + countSectionShelves(module)} пол. · ${countDrawers(module)} ящ.`;
 }
 
 function syncMainModuleCard(module) {
@@ -1874,6 +1898,7 @@ function renderShelfWorkspace() {
     }
   });
   if (activeModule) {
+    renderSectionShelves(activeModule, hosts.sectionHost, renderShelfWorkspace);
     renderFacadeEditor(hosts.facadeHost, activeModule, state, () => {
       const saved = saveState();
       if (saved) {
@@ -2064,7 +2089,7 @@ function visualApplyDraft(group,draft,label){
     }});
     const affected=result.modules.filter(m=>{
       const old=previous.find(p=>p.id===m.id);
-      return old&&(old.height_mm!==m.height_mm||old.width_mm!==m.width_mm||old.depth_mm!==m.depth_mm)&&(old.shelves_count||old.drawers?.length||old.shelfGuides?.length||old.facadeScheme);
+      return old&&(old.height_mm!==m.height_mm||old.width_mm!==m.width_mm||old.depth_mm!==m.depth_mm)&&(old.shelves_count||hasSectionShelves(old)||old.drawers?.length||old.shelfGuides?.length||old.facadeScheme);
     });
     if(group&&(affected.length||result.removed.length)&&!browserIo.confirm("Изменяются размеры настроенных корпусов. При изменении высоты зазоры пересчитываются; перепроверьте ящики, присадку и фасады. Доступна отмена. Продолжить?"))return "Изменение отменено.";
     const previousIds=new Set(previous.map(m=>m.id)),index=group?state.modules.findIndex(m=>previousIds.has(m.id)):0;
@@ -2159,7 +2184,7 @@ function visualBodyField(m,key,input){
     }
     return visualApplyDraft(group,draft,`Габариты · ${m.id}`);
   }
-  if(key==="height_mm"&&(m.shelves_count||m.drawers?.length||m.shelfGuides?.length||m.facadeScheme)&&!browserIo.confirm("Высота корпуса изменится. Проверьте полки, ящики, фасады и присадку. Продолжить?"))return "Изменение отменено.";
+  if(key==="height_mm"&&(m.shelves_count||hasSectionShelves(m)||m.drawers?.length||m.shelfGuides?.length||m.facadeScheme)&&!browserIo.confirm("Высота корпуса изменится. Проверьте полки, ящики, фасады и присадку. Продолжить?"))return "Изменение отменено.";
   m[key]=value;
   if(key==="height_mm"){m.shelfGaps_mm=buildEqualShelfGaps(m);m.shelfGapLocks=m.shelfGaps_mm.map(()=>false);}
   state.cutChecklist={strips:{},cuts:{}};
@@ -2210,12 +2235,43 @@ function toggleModuleHanger(module,index,enabled){
   visualCommit(`${enabled?"Добавлена":"Удалена"} штанга · ${module.id}`);
   return true;
 }
+// Общий для визуального редактора и страницы «Полки»: какая часть открыта.
+const sectionShelvesUi={open:false,index:0};
+function renderSectionShelves(module,host,redraw){
+  const commit=label=>{state.cutChecklist={strips:{},cuts:{}};visualCommit(`${label} · ${module.id}`);};
+  renderSectionShelvesFeature({host,module,project:state,ui:sectionShelvesUi,callbacks:{
+    onToggle(open){sectionShelvesUi.open=open;redraw();},
+    onSelect(index){sectionShelvesUi.index=index;redraw();},
+    onCount(index,count){
+      if(!Number.isInteger(count)||count<0||count>MAX_SECTION_SHELVES){if(count!==-1)browserIo.alert(`Количество полок от 0 до ${MAX_SECTION_SHELVES}.`);redraw();return;}
+      if(count===(sectionLayout(module,state.materialThickness_mm)[index]?.marks.length||0))return;
+      setSectionShelfCount(module,index,count);commit(`Полки части ${index+1}`);
+    },
+    onWidth(index,width){
+      if(!setSectionWidth(module,state,index,width)){browserIo.alert("Такая ширина не помещается: остальным частям не хватает места.");redraw();return;}
+      commit(`Ширина части ${index+1}`);
+    },
+    onEqualWidths(){delete module.sectionWidths_mm;commit("Одинаковые части");},
+    onMark(index,shelf,mark){
+      if(!moveSectionShelf(module,state,index,shelf,mark)){browserIo.alert("Полка пересекает соседнюю деталь или выходит за границы части.");redraw();return;}
+      commit(`Перемещена полка части ${index+1}`);
+    },
+    onMode(index,mode){setSectionShelfMode(module,index,mode);commit(`Отверстия полок части ${index+1}`);},
+    onEqual(index){equalizeSectionShelves(module,index);commit(`Равные зазоры части ${index+1}`);},
+    onSplit(){
+      if(!splitCommonShelves(module,state)){browserIo.alert("К проёмам общих полок привязаны штанги или фасады. Сначала уберите их.");return;}
+      commit("Полки перенесены в части");
+    },
+    onDownload:()=>downloadShelfSideSvg(module)
+  }});
+}
 function renderVisualPage(){
   const host=document.querySelector("#visual-page");if(!host||state.activePage!=="visual")return;
   const m=currentVisualModule(), actual=m?getCombinaForModule(m):null;
   const group=actual||standaloneVisualGroup(m), history=historyManager();
   if(m&&visualUi.shelfIndex!==null&&visualUi.shelfIndex>=m.shelves_count)visualUi.shelfIndex=null;
   if(m&&visualUi.openingIndex!==null&&visualUi.openingIndex>m.shelves_count)visualUi.openingIndex=null;
+  if(m)visualUi.sectionIndex=sectionShelvesUi.open?(sectionLayout(m,state.materialThickness_mm)[sectionShelvesUi.index]?sectionShelvesUi.index:0):null;
   const callbacks={
     select:visualSelect,
     view(v){visualUi.view=v==="3d"?"3d":"front";renderVisualPage();},
@@ -2288,6 +2344,7 @@ function renderVisualPage(){
     }
   };
   const refs=renderVisualWorkspace({host,project:state,groups:collectCombinas(state.modules,state.combinaVoids),module:m,group,ui:visualUi,history,geometry:combinaGeometry,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),callbacks});
+  if(m&&refs?.sectionHost)renderSectionShelves(m,refs.sectionHost,renderVisualPage);
   if(m&&refs?.embedded){
     if(visualUi.tab==="drawers")renderDrawerWorkspace({moduleListHost:document.createElement("div"),editorHost:refs.embedded,embedded:true});
     else if(visualUi.tab==="facades"){
@@ -2610,7 +2667,7 @@ function renderDrawerEditor(module, host, options = {}) {
     model: buildDrawerEditorViewModel(
       module,
       slideSystem,
-      (width, drawer, system) => calculateDrawerPartsDomain(width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem)),
+      (_width, drawer, system) => calculateDrawerPartsDomain(drawerSpace(module,state.materialThickness_mm).width, drawer, system, drawerSlideCalculationSettings(state.drawerSlideSystem)),
       drawerSlideLabel(state.drawerSlideSystem),
       supportsMediumDrawer(state.drawerSlideSystem)
     ),
@@ -2680,6 +2737,7 @@ function renderShelfEditor(module, host, options = {}) {
       markBottom: marksBottom[index],
       mode: module.shelfHoleModes[index] === 1 ? 1 : 3
     })),
+    sectionShelves: hasSectionDrilling(module),
     previewSvg: renderShelfSidePreviewSvg(module)
   };
   const rerenderShelf = ({ refresh = false, updatePreview = false } = {}) => {

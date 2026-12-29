@@ -1,4 +1,5 @@
 import { calculateShelfDrilling, hangerOpeningIndices } from "../domain/drilling.js";
+import { partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { modulePadHeight, hasOpenBottom, hasBottomPanel, rearRailCount, REAR_BASE_RAIL_MM, BASE_SIDE_EXTENSION_MM } from "../domain/cabinet-base.js";
 import {
   CHEBURASHKA_DIRECTION_LEFT,
@@ -107,9 +108,11 @@ export function buildModuleShapeCommands(module, box, options = {}) {
   if (moduleType === MODULE_TYPE_CABINET) {
     buildModulePreviewOffsets(module, innerY, innerHeight, thickness, options.workingShelfGaps || [])
       .forEach((top) => commands.push(board(innerX, top, innerWidth, thickness)));
-    Array.from({ length: Math.max(0, Math.round(module.partitions_count)) }, (_, index) =>
-      innerX + innerWidth * ((index + 1) / (module.partitions_count + 1))
-    ).forEach((position) => commands.push(board(position - thickness / 2, innerY, thickness, innerHeight)));
+    const parts = partitionLayout(module, innerX, innerWidth, thickness, Number(options.materialThicknessMm) || 16.5);
+    parts.partitions.forEach((position) => commands.push(board(position, innerY, thickness, innerHeight)));
+    for (const section of sectionLayout(module, Number(options.materialThicknessMm) || 16.5)) {
+      if (!section.error) section.marks.forEach((mark) => commands.push(board(parts.sections[section.index], y + (mark - 5) * scale - thickness, parts.widths[section.index], thickness)));
+    }
   }
   if(hangerOpeningIndices(module).length){
     const rods=calculateShelfDrilling(module,{materialThickness_mm:Number(options.materialThicknessMm)||16.5,backPanelEnabled:false}).points.filter(p=>p.kind==="hanger"&&!p.invalid);

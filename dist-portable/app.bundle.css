@@ -6747,6 +6747,56 @@ body:has(#batch-dialog[open]) {
     position: static;
   }
 }
+.section-shelves {
+  border: 1px solid var(--panel-border, #ddd);
+  border-radius: 10px;
+  min-width: 0;
+}
+.section-shelves > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.section-shelves > summary small {
+  color: var(--muted, #687169);
+  font-size: 13px;
+  font-weight: 400;
+}
+.section-shelves-body {
+  display: grid;
+  gap: 12px;
+  padding: 4px 12px 14px;
+}
+.section-shelves-body > .button {
+  justify-self: start;
+}
+.section-shelves-parts,
+.section-shelves-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.section-shelves-marks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.section-shelves .section-shelves-note {
+  margin: 0;
+  color: var(--muted, #687169);
+  font-size: 13px;
+}
+.section-shelves .section-shelves-error {
+  margin: 0;
+  color: #a41e20;
+  font-size: 13px;
+}
 
 /* assets/css/mobile-input.css */
 @media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {

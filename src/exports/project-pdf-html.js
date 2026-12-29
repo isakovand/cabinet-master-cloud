@@ -1,3 +1,5 @@
+import { countSectionShelves, drillingFaces, hasSectionDrilling, sectionLayout, sectionShelfProblems } from "../domain/section-shelves.js";
+import { renderDrillingFacePreview } from "./shelf-side-svg.js";
 import {
   DETAIL_GROUP_DRAWER,
   DETAIL_GROUP_HORIZONTAL,
@@ -107,12 +109,13 @@ export function renderProjectModulePdfPage({ module, moduleSvg, sideSvg = "", lo
     .sort((a, b) => a.y - b.y)
     .map(axis => [dimension(drilling.height - axis.y), axis.xs.sort((a, b) => a - b).map(round1).join(" · ") + (axis.invalid ? " (проверьте)" : "")]));
   const hangerTable=table("Штанги",["Проём","От верха боковины","От передней кромки"],(drilling?.points||[]).filter(p=>p.kind==="hanger").map(p=>[p.openingIndex+1,dimension(p.y),dimension(p.x)]));
+  const sectionShelves = countSectionShelves(module);
   const warning = drilling?.hangerError || drilling?.guidePatternError || (drilling?.points?.some(point => point.invalid) ? "Некоторые отверстия выходят за пределы боковины." : "");
   return `<section class="pdf-page pdf-module-page">
     <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">${sideSvg ? "Модуль и присадка" : "Модуль"}</div><h1>${escapeHtml(module.id)}</h1></div></div>
     <p class="pdf-module-meta"><span><strong>${round1(module.width_mm)} × ${round1(module.height_mm)} × ${round1(module.depth_mm)} мм</strong> (Ш × В × Г)</span>
       <span>Количество: <strong>${positiveInteger(module.qty, 1)}</strong></span>
-      ${supportsShelves ? `<span>Полки: <strong>${module.shelves_count}</strong></span>` : ""}
+      ${supportsShelves ? `<span>Полки: <strong>${module.shelves_count}</strong></span>${sectionShelves ? `<span>Полки в частях: <strong>${sectionShelves}</strong></span>` : ""}` : ""}
       ${supportsPartitions ? `<span>Перегородки: <strong>${module.partitions_count}</strong></span>` : ""}</p>
     <div class="pdf-module-figures${sideSvg ? "" : " pdf-module-figures-single"}">
       <figure><figcaption>Объёмный вид</figcaption>${locationSvg ? `<div class="pdf-module-location-pair" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,32mm);align-items:center;gap:3mm;">
@@ -122,8 +125,28 @@ export function renderProjectModulePdfPage({ module, moduleSvg, sideSvg = "", lo
           ${locationSvg}</div></div>` : moduleSvg}</figure>
       ${sideSvg ? `<figure><figcaption>Присадка боковины</figcaption>${sideSvg}</figure>` : ""}
     </div>
+    ${hasSectionDrilling(module) ? '<p class="pdf-drill-note">Боковины и перегородки сверлятся по-разному. Присадка каждой стороны на следующей странице.</p>' : ""}
     ${warning ? `<p class="pdf-drill-note pdf-drill-warning">${escapeHtml(warning)}</p>` : ""}
     ${sideSvg ? `<div class="pdf-module-tables">${guideTable}${hangerTable}${gapTable || shelfTable ? `<div class="pdf-dual-table">${gapTable}${shelfTable}</div>` : ""}</div>` : ""}
+  </section>`;
+}
+
+/** Отдельная страница: при полках в частях боковины и перегородки сверлятся по-разному. */
+export function renderSectionShelvesPdfPage(module, project) {
+  if (!hasSectionDrilling(module)) return "";
+  const faces = drillingFaces(module, project).filter((face) => face.points.length);
+  const problems = sectionShelfProblems(module, project);
+  const rows = sectionLayout(module, project.materialThickness_mm).flatMap((section) => section.marks.map((mark, index) => `<tr>${[
+    section.index + 1, `${section.width} мм`, index + 1, `${mark} мм`, `${round1(mark - project.materialThickness_mm)} мм`, section.modes[index]
+  ].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`)).join("");
+  return `<section class="pdf-page pdf-module-page pdf-section-shelves-page">
+    <style>.pdf-section-shelves-page .pdf-module-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); break-inside: auto; } .pdf-section-shelves-page figure { break-inside: avoid; } .pdf-section-shelves-page .pdf-module-figures svg { height: 84mm; }</style>
+    <div class="pdf-page-head pdf-module-head"><div><div class="pdf-kicker">Присадка по частям</div><h1>${escapeHtml(module.id)}</h1></div></div>
+    <p class="pdf-drill-note">Части считаются слева направо. Каждая сторона показана так, как её видно изнутри части. Жирная линия: передняя кромка. Числа: от верхнего торца этой детали до центра отверстия, мм.</p>
+    <p class="pdf-drill-note">Ширина частей в свету слева направо: ${sectionLayout(module, project.materialThickness_mm).map((section) => section.width).join(" / ")} мм.</p>
+    ${problems.length ? `<p class="pdf-drill-note pdf-drill-warning">${problems.map(escapeHtml).join("<br>")}</p>` : ""}
+    <div class="pdf-module-figures">${faces.map((face) => `<figure><figcaption>${escapeHtml(face.title)}</figcaption>${renderDrillingFacePreview(face)}</figure>`).join("")}</div>
+    ${rows ? `<div class="pdf-module-tables"><table class="pdf-table"><thead><tr><th>Часть</th><th>Ширина</th><th>Полка</th><th>От верха боковины</th><th>От верха перегородки</th><th>Отверстий в ряду</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
   </section>`;
 }
 

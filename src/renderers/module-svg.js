@@ -11,6 +11,7 @@ import {
   MODULE_TYPE_RAIL_HEIGHTS_MM,
   MODULE_TYPE_SINK
 } from "../config.js";
+import { partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { positiveInteger, round1 } from "../utils.js";
 
 const MODULE_TYPES = new Set([MODULE_TYPE_CABINET, MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION, MODULE_TYPE_CHEBURASHKA]);
@@ -124,15 +125,16 @@ export function renderModuleSvg(module, options = {}) {
   const shelfOffsets = interiorEnabled
     ? buildModulePreviewOffsets(module, innerY, innerHeight, boardThickness, options.workingShelfGaps || [])
     : [];
-  const partitions = interiorEnabled ? Array.from({ length: module.partitions_count }, (_, index) =>
-    innerX + innerWidth * ((index + 1) / (module.partitions_count + 1))
-  ) : [];
+  const parts = partitionLayout({ ...module, type: moduleType }, innerX, innerWidth, boardThickness, Number(options.materialThicknessMm) || 16.5);
   const shelvesSvg = shelfOffsets.map((top) =>
     `<rect class="module-shelf" x="${innerX}" y="${top}" width="${innerWidth}" height="${boardThickness}" />`
   ).join("");
   const rodsSvg=hangerOpeningIndices(module).length?calculateShelfDrilling(module,{materialThickness_mm:Number(options.materialThicknessMm)||16.5,backPanelEnabled:false}).points.filter(p=>p.kind==="hanger"&&!p.invalid).map(p=>`<line data-part="hanger-rod" x1="${innerX}" y1="${y+p.y*scale}" x2="${innerX+innerWidth}" y2="${y+p.y*scale}" stroke="#626a6c" stroke-width="${Math.max(1.5,20*scale)}"/>`).join(""):"";
-  const partitionsSvg = partitions.map((position) =>
-    `<rect class="module-partition" x="${position - boardThickness / 2}" y="${innerY}" width="${boardThickness}" height="${innerHeight}" />`
+  const sectionShelvesSvg = sectionLayout(module, Number(options.materialThicknessMm) || 16.5).flatMap((section) => section.error ? [] : section.marks.map((mark) =>
+    `<rect class="module-shelf" x="${parts.sections[section.index]}" y="${y + (mark - 5) * scale - boardThickness}" width="${parts.widths[section.index]}" height="${boardThickness}" />`
+  )).join("");
+  const partitionsSvg = sectionShelvesSvg + parts.partitions.map((position) =>
+    `<rect class="module-partition" x="${position}" y="${innerY}" width="${boardThickness}" height="${innerHeight}" />`
   ).join("");
   const railSvg = [MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION].includes(moduleType)
     ? `<rect class="module-rail" x="${innerX}" y="${innerY}" width="${innerWidth}" height="${railHeight}" />`

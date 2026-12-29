@@ -9,6 +9,7 @@ import {
 import { clampNumber, positiveInteger, round1 } from "../utils.js";
 import { calculateBaseDetails } from "./details.js";
 import { calculateBottomDrillShapes, calculateShelfDrilling, hangerOpeningIndices } from "./drilling.js";
+import { drillingFaces, hasSectionDrilling, partitionMachining } from "./section-shelves.js";
 import { applyStripManualLayout } from "./strip-mixer.js";
 import { planStrips } from "./strips.js";
 
@@ -64,6 +65,7 @@ function addPieces(collection, piece) {
       detailId: String(piece.detailId), material: piece.material,
       stripWidth_mm: round1(piece.stripWidth_mm), cutLength_mm: round1(piece.cutLength_mm),
       ...(piece.blumTandemSide ? { blumTandemSide: true } : {}),
+      ...(piece.mirrored ? { mirrored: true } : {}),
       partName: piece.partName, moduleId: piece.moduleId,
       moduleWidth_mm: round1(Math.max(0, clampNumber(piece.moduleWidth_mm, 0))),
       moduleCopyCount: copyCount, moduleCopyIndex: copyCount > 1 ? index % copyCount + 1 : 1,
@@ -113,8 +115,13 @@ export function calculateExtendedDetails(project, options = {}) {
     const horizontal = [DETAIL_GROUP_HORIZONTAL, DETAIL_GROUP_DRAWER].includes(item.partGroup);
     const module = moduleById.get(String(item.moduleId));
     const drilledSide = module && item.source === "generated" && ["Левая боковина", "Правая боковина"].includes(item.partName)
-      && (module.shelves_count > 0 || hangerOpeningIndices(module).length || (module.shelfGuidesEnabled && module.shelfGuides?.length));
-    const drillPoints = drilledSide ? calculateShelfDrilling(module, project).points : [];
+      && (module.shelves_count > 0 || hangerOpeningIndices(module).length || (module.shelfGuidesEnabled && module.shelfGuides?.length) || hasSectionDrilling(module));
+    const partition = module && item.source === "generated" && item.partitionIndex ? partitionMachining(module, project, item.partitionIndex) : null;
+    if (partition?.note) base.warnings.push(partition.note);
+    const drillPoints = partition ? partition.points
+      : !drilledSide ? []
+      : hasSectionDrilling(module) ? drillingFaces(module, project).find((face) => face.title === item.partName).points
+      : calculateShelfDrilling(module, project).points;
     const drillShapes = module && item.partName === "Дно" ? calculateBottomDrillShapes(module, item) : [];
     if (item.blumTandemSide) {
       // Ящик в раскрое повёрнут: X — высота боковины, Y — её длина.
@@ -131,6 +138,7 @@ export function calculateExtendedDetails(project, options = {}) {
       stripWidth_mm: horizontal ? item.height_mm : item.width_mm,
       cutLength_mm: horizontal ? item.width_mm : item.height_mm,
       blumTandemSide: item.blumTandemSide,
+      mirrored: partition?.mirrored,
       partName: item.partName, partGroup: item.partGroup,
       moduleWidth_mm: module?.width_mm || 0,
       moduleCopyCount: module && item.source === "generated" ? positiveInteger(module.qty, 1) : 1,
