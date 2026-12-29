@@ -8,13 +8,13 @@
   </head>
   <body>
     <nav class="v2-nav" aria-label="Разделы проекта">
-      <button type="button" data-workspace="main">Модули</button>
-      <button type="button" data-workspace="visual" aria-label="Визуальный редактор">Схема</button>
-      <button type="button" data-workspace="drawers">Ящики</button>
-      <button type="button" data-workspace="shelves">Присадка</button>
-      <button type="button" data-workspace="cut">Распил</button>
-      <button type="button" data-workspace="backs">Задники</button>
-      <button type="button" data-workspace="nesting">ЧПУ</button>
+      <button type="button" data-workspace="main"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 12h16M10 7.5h4M10 16.5h4"/></svg><span>Модули</span></button>
+      <button type="button" data-workspace="visual" aria-label="Визуальный редактор"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Схема</span></button>
+      <button type="button" data-workspace="drawers"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.3h18M3 14.6h18M10.5 6.7h3M10.5 12h3M10.5 17.3h3"/></svg><span>Ящики</span></button>
+      <button type="button" data-workspace="shelves"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7.5h.01M15 7.5h.01M9 12h.01M15 12h.01M9 16.5h.01M15 16.5h.01" stroke-width="2.6"/></svg><span>Присадка</span></button>
+      <button type="button" data-workspace="cut"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M8.2 7.9L20 16.5M8.2 16.1L20 7.5"/></svg><span>Распил</span></button>
+      <button type="button" data-workspace="backs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M10 5v14M10 12h11"/></svg><span>Задники</span></button>
+      <button type="button" data-workspace="nesting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v7l-4 4-4-4zM12 14v3M4 21h16"/></svg><span>ЧПУ</span></button>
     </nav>
     <div id="main-app" class="app-shell">
       <header class="hero">
@@ -29,7 +29,6 @@
           <button id="visual-workspace-toggle" class="button button-light" type="button">Визуальный редактор</button>
           <button id="add-module-top" class="button button-primary" type="button">Добавить модуль</button>
           <button id="add-batch-top" class="button button-light" type="button">Пакетный ввод</button>
-          <button id="v2-demo" class="button button-light" type="button" hidden>Открыть пример</button>
           <button id="drawer-workspace-toggle" type="button" hidden>Ящики</button>
           <button id="shelf-workspace-toggle" type="button" hidden>Присадка</button>
         </div>
@@ -139,29 +138,14 @@
           <div class="panel-header">
             <div>
               <h2>Модули</h2>
-              <p>Каждый модуль редактируется отдельно, превью обновляется сразу.</p>
+              <p>Нажмите на строку с размерами, чтобы изменить модуль. Галочками можно выбрать несколько сразу.</p>
             </div>
             <div class="batch-actions">
               <button id="add-module" class="button button-primary" type="button">Добавить модуль</button>
               <button id="add-batch" class="button button-light" type="button">Пакетный ввод</button>
             </div>
           </div>
-          <div class="module-tools">
-            <div id="bulk-toolbar" class="bulk-toolbar">
-              <strong id="bulk-selected-count">Выбрано: 0</strong>
-              <select id="bulk-field" aria-label="Параметр для массового изменения">
-                <option value="width_mm">Ширина</option>
-                <option value="height_mm">Высота</option>
-                <option value="depth_mm">Глубина</option>
-                <option value="qty">Количество</option>
-                <option value="shelves_count">Полки</option>
-                <option value="partitions_count">Перегородки</option>
-              </select>
-              <input id="bulk-value" type="number" min="0" step="0.1" placeholder="Значение" aria-label="Новое значение" />
-              <button id="bulk-apply" class="button button-light" type="button" disabled>Применить</button>
-              <button id="bulk-delete" class="button button-light button-delete" type="button" disabled>Удалить выбранные</button>
-              <button id="bulk-clear" class="button button-light" type="button" disabled>Снять выбор</button>
-            </div>
+          <div class="module-tools" hidden>
             <div class="template-toolbar">
               <select id="module-template-select" aria-label="Шаблон модуля"></select>
               <button id="add-from-template" class="button button-light" type="button">Добавить из шаблона</button>
@@ -169,7 +153,28 @@
             </div>
           </div>
           <div id="combina-overviews" class="combina-overviews"></div>
+          <div id="modules-empty" class="modules-empty" hidden>
+            <strong>В проекте пока нет модулей</strong>
+            <p>Добавьте первый шкаф кнопкой «Добавить модуль» или посмотрите, как всё устроено, на готовом примере.</p>
+            <button id="v2-demo" class="button button-light" type="button" hidden>Открыть пример</button>
+          </div>
           <div id="modules-list" class="modules-list"></div>
+          <div id="bulk-toolbar" class="bulk-toolbar" role="group" aria-label="Действия с выбранными модулями" hidden>
+            <strong id="bulk-selected-count">Выбрано: 0</strong>
+            <select id="bulk-field" aria-label="Параметр для массового изменения">
+              <option value="width_mm">Ширина</option>
+              <option value="height_mm">Высота</option>
+              <option value="depth_mm">Глубина</option>
+              <option value="qty">Количество</option>
+              <option value="shelves_count">Полки</option>
+              <option value="partitions_count">Перегородки</option>
+            </select>
+            <input id="bulk-value" type="number" min="0" step="0.1" placeholder="Значение" aria-label="Новое значение" />
+            <button id="bulk-apply" class="button button-light" type="button" disabled>Применить</button>
+            <button id="bulk-delete" class="button button-light button-delete" type="button" aria-label="Удалить выбранные" disabled>Удалить</button>
+            <button id="bulk-all" class="button button-light" type="button" aria-label="Выбрать все модули">Все</button>
+            <button id="bulk-clear" class="button button-light" type="button" aria-label="Снять выбор" disabled>Снять</button>
+          </div>
         </section>
 
         <section class="panel">
@@ -182,7 +187,7 @@
 
         <section class="panel compact-panel">
           <details id="warnings-panel">
-            <summary>Предупреждения</summary>
+            <summary>Предупреждения <span id="warnings-count" class="count-badge" hidden></span></summary>
             <div id="warnings-list" class="warnings-list"></div>
           </details>
         </section>

@@ -284,6 +284,14 @@ textarea::placeholder {
   .public-cut-chips { flex: 1 1 100%; width: 100%; }
 }
 
+/* Мелкие текстовые действия трудно нажать пальцем. */
+@media (pointer: coarse) {
+  .cloud-card-actions { padding-block: .35rem; }
+  .cloud-card-actions button, .cloud-table-actions button, .cloud-share-row button, .cloud-default-drawer-slide { min-height: 44px; padding-inline: .4rem; font-size: .88rem; }
+  .cloud-editor-bar a { display: inline-flex; align-items: center; min-height: 40px; }
+  .cloud-search input, .cloud-auth-form input, .cloud-modal input, .cloud-modal select { font-size: 16px; }
+}
+
 @media print {
   .public-cut-page { padding: 0; background: #fff; }
   .public-cut-actions, .public-cut-filters, .public-cut-tabs, .public-cut-footer, .public-cut-expiry { display: none !important; }

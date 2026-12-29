@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DrawerTypeManager } from './drawer-type-manager';
 import { TemplateManager } from './template-manager';
 import { AccountControl } from './account-control';
+import { bindNumericInputs } from '../../src/ui/numeric-input.js';
 
 type ProjectSummary = { id: string; name: string; revision: number; moduleCount: number; source: string; updatedAt: string };
 type Account = { email: string; companyName: string; mustChangePassword: boolean };
@@ -61,6 +62,8 @@ export function CabinetDashboard() {
     return data;
   }, []);
 
+  // Числовые поля библиотек ведут себя так же, как в редакторе.
+  useEffect(() => bindNumericInputs(), []);
   useEffect(() => {
     let active = true;
     Promise.all([

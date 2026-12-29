@@ -1,5 +1,6 @@
 import { FACADE_GAP_MM, facadeAutoEdge, batchFacades, facadeBottomThickness, facadeInsets, facadeAxisRule, copyFacades, distributeFacades, planFacades, presetFacades, copyOpeningFacades, facadeFrameHeight, planOpeningFacades, combineOpeningGuides } from "../../domain/facades.js";
 import { calculateShelfDrilling, shelfOpeningsFromMarks } from "../../domain/drilling.js";
+import { relinkDrawerSet } from "../../domain/drawer-sets.js";
 import { countDrawers } from "../../domain/project.js";
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
@@ -298,7 +299,8 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
   };
   el("save").onclick=()=>{
     if(!saveDraft())return;
-    summary();sources();message(save() ? "Схема сохранена. Для изменения отверстий нажмите «Применить к присадке»." : "Не удалось сохранить схему.");
+    const linked=m.drawers?.some(drawer=>drawer.facadeLink);
+    summary();sources();message(save() ? linked&&!relinkDrawerSet(m,state,settings).error ? "Схема сохранена. Связанные оси и ящики пересчитаны." : "Схема сохранена. Для изменения отверстий нажмите «Применить к присадке»." : "Не удалось сохранить схему.");
   };
   el("apply").onclick=()=>{
     const plan=planDraft();

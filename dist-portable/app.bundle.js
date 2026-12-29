@@ -15,7 +15,7 @@
   function bindMobileInputVisibility({ windowRef = window, documentRef = document } = {}) {
     const root = documentRef.documentElement, media = windowRef.matchMedia("(max-width: 760px), (max-width: 1024px) and (pointer: coarse)");
     const visual = windowRef.visualViewport;
-    let active = null, frame = 0, settle = 0, blurTimer = 0, lastHeight = 0, lastTop = 0, baselineHeight = 0, keyboardOpened = false;
+    let active = null, frame2 = 0, settle = 0, blurTimer = 0, lastHeight = 0, lastTop = 0, baselineHeight = 0, keyboardOpened = false;
     const isEditable = (node) => node?.matches?.(editableSelector) && !node.disabled && !node.readOnly && node.isConnected;
     const viewport = () => mobileInputViewport(root.clientHeight, visual?.height || windowRef.innerHeight, visual?.offsetTop || 0);
     function updateViewport(v) {
@@ -33,13 +33,13 @@
       keyboardOpened = false;
       root.classList.remove("is-mobile-input-active");
       for (const key of ["--mobile-input-height", "--mobile-input-top", "--mobile-input-inset"]) root.style.removeProperty(key);
-      if (frame) windowRef.cancelAnimationFrame(frame);
-      frame = 0;
+      if (frame2) windowRef.cancelAnimationFrame(frame2);
+      frame2 = 0;
       windowRef.clearTimeout(settle);
       windowRef.clearTimeout(blurTimer);
     }
     function keepVisible() {
-      frame = 0;
+      frame2 = 0;
       if (!media.matches || !isEditable(active) || documentRef.activeElement !== active) {
         clear();
         return;
@@ -57,8 +57,8 @@
       }
     }
     function schedule() {
-      if (frame) windowRef.cancelAnimationFrame(frame);
-      frame = windowRef.requestAnimationFrame(keepVisible);
+      if (frame2) windowRef.cancelAnimationFrame(frame2);
+      frame2 = windowRef.requestAnimationFrame(keepVisible);
     }
     function activate(node) {
       if (!media.matches || !isEditable(node)) return;
@@ -122,6 +122,92 @@
       else if (isEditable(documentRef.activeElement)) activate(documentRef.activeElement);
     });
     if (isEditable(documentRef.activeElement)) activate(documentRef.activeElement);
+  }
+
+  // src/ui/numeric-input.js
+  var NUMERIC_FIELD = 'input[type="number"]';
+  function numericInputMode({ min = "", step = "" } = {}) {
+    if (min !== "" && Number(min) < 0) return null;
+    return step !== "" && step !== "any" && Number.isInteger(Number(step)) ? "numeric" : "decimal";
+  }
+  function bindNumericInputs({ documentRef = document, defer = (callback) => setTimeout(callback, 0) } = {}) {
+    let selectOnClick = null;
+    const field2 = (event) => {
+      const input = event.target?.closest?.(NUMERIC_FIELD);
+      return input && !input.disabled && !input.readOnly ? input : null;
+    };
+    const prepare = (input) => {
+      if (input.hasAttribute("inputmode")) return;
+      const mode = numericInputMode(input);
+      if (mode) input.setAttribute("inputmode", mode);
+    };
+    const select = (input) => defer(() => {
+      if (documentRef.activeElement === input) input.select();
+    });
+    const onPointerDown = (event) => {
+      const input = field2(event);
+      selectOnClick = null;
+      if (!input) return;
+      prepare(input);
+      if (event.pointerType !== "mouse" || documentRef.activeElement !== input) selectOnClick = input;
+    };
+    const onFocus = (event) => {
+      const input = field2(event);
+      if (!input) return;
+      prepare(input);
+      select(input);
+    };
+    const onClick = (event) => {
+      const input = field2(event);
+      if (input && input === selectOnClick) select(input);
+      selectOnClick = null;
+    };
+    documentRef.addEventListener("pointerdown", onPointerDown, true);
+    documentRef.addEventListener("focusin", onFocus);
+    documentRef.addEventListener("click", onClick);
+    return () => {
+      documentRef.removeEventListener("pointerdown", onPointerDown, true);
+      documentRef.removeEventListener("focusin", onFocus);
+      documentRef.removeEventListener("click", onClick);
+    };
+  }
+
+  // src/ui/workspace-comfort.js
+  var DIALOG_CLOSE_BUTTONS = [
+    ["#module-modal", "#module-modal-close"],
+    ["#label-modal", "#label-modal-close"],
+    ["#pdf-modal", "#pdf-modal-close"]
+  ];
+  var TEXT_FIELD = "input, select, textarea, [contenteditable=true]";
+  var OPEN_OVERLAY = ".modal-backdrop:not([hidden]), dialog[open], [data-visual-history-host]:not([hidden])";
+  function historyShortcut(event) {
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) return null;
+    if (event.code === "KeyZ") return event.shiftKey ? "redo" : "undo";
+    if (event.code === "KeyY" && !event.shiftKey) return "redo";
+    return null;
+  }
+  function bindKeyboardShortcuts({ documentRef = document } = {}) {
+    documentRef.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        const open = DIALOG_CLOSE_BUTTONS.find(([modal]) => documentRef.querySelector(modal)?.hidden === false);
+        if (open) documentRef.querySelector(open[1])?.click();
+        return;
+      }
+      const action = historyShortcut(event);
+      if (!action) return;
+      const page = documentRef.querySelector("#visual-page");
+      if (!page || page.hidden || event.target?.closest?.(TEXT_FIELD) || documentRef.querySelector(OPEN_OVERLAY)) return;
+      event.preventDefault();
+      const button2 = page.querySelector(`[data-visual-action="${action}"]`);
+      if (button2 && !button2.disabled) button2.click();
+    });
+  }
+  function bindFloatingAddButton({ documentRef = document, Observer = globalThis.IntersectionObserver } = {}) {
+    const main = documentRef.querySelector("#add-module");
+    const fab = documentRef.querySelector("#add-module-fab");
+    if (!main || !fab || !Observer) return;
+    new Observer(([entry]) => fab.classList.toggle("is-redundant", entry.isIntersecting)).observe(main);
   }
 
   // src/domain/visual-history.js
@@ -539,14 +625,6 @@
       });
     });
   }
-  function bindMobileDimensionSelection() {
-    document.addEventListener("pointerup", (event) => {
-      if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-      const input = event.target.closest?.("input[data-dimension-input]");
-      if (!input || input.disabled) return;
-      window.setTimeout(() => input.select(), 0);
-    });
-  }
   function positiveOrFallback(value, fallback) {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -558,6 +636,217 @@
   function positiveInteger(value, fallback = 1) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : fallback;
+  }
+
+  // src/domain/facades.js
+  function copyFacades(value) {
+    if (!Array.isArray(value?.rows) || !value.rows.length) return null;
+    const { top, bottom, left, right } = value;
+    const rows = value.rows.map((r) => ({
+      height: r?.height,
+      locked: r?.locked !== false,
+      gap: r?.gap,
+      offset: r?.offset ?? null,
+      guide: r?.guide !== false
+    }));
+    return {
+      top,
+      bottom,
+      left,
+      right,
+      rows,
+      ...value.inset === true ? { inset: true } : {},
+      ...value.referenceEdge === "top" || value.referenceEdge === "bottom" ? { referenceEdge: value.referenceEdge } : {},
+      ...value.autoGap === false ? { autoGap: false } : {},
+      ...value.equalFreeHeights === true ? { equalFreeHeights: true } : {},
+      ...Number.isFinite(value.autoGapTarget) && value.autoGapTarget >= 0 ? { autoGapTarget: value.autoGapTarget } : {}
+    };
+  }
+  function facadeTemplates(value) {
+    return (Array.isArray(value) ? value : []).map((item2) => ({
+      name: String(item2?.name || "").trim(),
+      scheme: copyFacades(item2?.scheme)
+    })).filter((item2) => item2.name && item2.scheme);
+  }
+  var facadeBottomThickness = (module, t) => hasBottomPanel(module) || hasOpenBottom(module) ? t : 0;
+  function facadeInsets(scheme, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const t = scheme.inset === true ? Math.max(0, Number(thickness) || 0) : 0;
+    return Object.fromEntries(["top", "bottom", "left", "right"].map((key) => [key, Number.isFinite(scheme[key]) ? round1(scheme[key] + (key === "bottom" && scheme.inset === true ? bottomThickness : t)) : null]));
+  }
+  var DEFAULT_TOP_GAP_MM = 4;
+  var validDimension = (n) => Number.isFinite(n) && n >= 0;
+  function facadeAutoEdge(scheme) {
+    return scheme.autoGap === false ? null : scheme.referenceEdge === "top" ? "bottom" : "top";
+  }
+  function remainingFacadeGap(scheme, height, edge, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const opposite = edge === "top" ? "bottom" : "top";
+    if (!validDimension(height) || !validDimension(scheme[opposite])) return null;
+    let available = height - scheme[opposite] - (scheme.inset === true ? thickness + bottomThickness : 0);
+    for (const [i, row] of scheme.rows.entries()) {
+      if (!validDimension(row.height) || i < scheme.rows.length - 1 && !validDimension(row.gap)) return null;
+      available -= row.height + (i < scheme.rows.length - 1 ? row.gap : 0);
+    }
+    return round1(available);
+  }
+  function distributeFacades(scheme, height, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
+    const free = scheme.rows.filter((row) => !row.locked);
+    const auto = facadeAutoEdge(scheme);
+    const manualEdges = ["top", "bottom"].filter((edge) => edge !== auto);
+    if (free.length && manualEdges.every((edge) => validDimension(scheme[edge])) && scheme.rows.every((row, i) => (!row.locked || validDimension(row.height)) && (i === scheme.rows.length - 1 || validDimension(row.gap)))) {
+      let available = height - manualEdges.reduce((sum, edge) => sum + scheme[edge], 0) - (scheme.inset === true ? thickness + bottomThickness : 0);
+      scheme.rows.forEach((row, i) => {
+        if (row.locked) available -= row.height;
+        if (i < scheme.rows.length - 1) available -= row.gap;
+      });
+      const target = auto ? validDimension(scheme.autoGapTarget) ? scheme.autoGapTarget : validDimension(scheme[auto]) ? scheme[auto] : DEFAULT_TOP_GAP_MM : 0;
+      const reserve = Math.min(target, Math.max(0, available - free.length * 0.1));
+      const units = Math.max(0, Math.round((available - reserve) * 10));
+      free.forEach((row, i) => {
+        row.height = (Math.floor(units / free.length) + Number(!scheme.equalFreeHeights && i < units % free.length)) / 10;
+      });
+    }
+    if (auto) scheme[auto] = remainingFacadeGap(scheme, height, auto, thickness, bottomThickness);
+    return scheme;
+  }
+  function batchFacades(scheme, height, { count: count2, gap, frontHeight = null, topGap = gap, bottomGap = gap, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
+    if (!Number.isInteger(count2) || count2 < 1 || count2 > 50 || ![gap, topGap, bottomGap].every(validDimension) || frontHeight !== null && (!validDimension(frontHeight) || frontHeight === 0)) return null;
+    const result = {
+      ...copyFacades(scheme),
+      top: topGap,
+      bottom: bottomGap,
+      equalFreeHeights: true,
+      autoGapTarget: scheme.referenceEdge === "top" ? bottomGap : topGap,
+      rows: Array.from({ length: count2 }, () => ({ height: frontHeight ?? 0, locked: frontHeight !== null, gap, guide: true, offset: null }))
+    };
+    return distributeFacades(result, height, thickness, bottomThickness);
+  }
+  var FACADE_GAP_MM = 3;
+  function presetFacades(height, weights, { inset = false, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
+    const top = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right = inset ? 2 : 0;
+    const available = height - top - bottom - (inset ? thickness + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
+    const total = weights.reduce((a, b) => a + b, 0);
+    const largest = Math.max(...weights);
+    return distributeFacades({
+      top,
+      bottom,
+      left,
+      right,
+      ...inset ? { inset: true } : {},
+      rows: weights.map((weight) => ({
+        height: round1(available * weight / total),
+        locked: weight < largest,
+        gap: FACADE_GAP_MM,
+        guide: true,
+        offset: null
+      }))
+    }, height, thickness, bottomThickness);
+  }
+  function facadeAxisRule(system, settings) {
+    if (system?.startsWith("custom:") && Number.isFinite(settings?.firstGuideOffsetMm) && Number.isFinite(settings?.nextGuideOffsetMm))
+      return { name: settings.builtin === "grass" ? "Grass" : settings.builtin === "dtc" ? "DTC" : "\u0421\u0432\u043E\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u0430", first: settings.firstGuideOffsetMm, next: settings.nextGuideOffsetMm };
+    if (system === "grass") return { name: "Grass", first: 75, next: 58 };
+    if (system === "dtc") return { name: "DTC", first: 55, next: 38 };
+    return null;
+  }
+  function planFacades(m, scheme, system, settings, thickness = DEFAULTS.materialThickness_mm, { opening = false } = {}) {
+    const rule = facadeAxisRule(system, settings);
+    const { rows } = scheme;
+    const bottomThickness = facadeBottomThickness(m, thickness);
+    const auto = facadeAutoEdge(scheme);
+    const remainder = auto ? remainingFacadeGap(scheme, m.height_mm, auto, thickness, bottomThickness) : null;
+    if (auto && remainder === null) return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
+    if (auto && remainder < 0) return { error: `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-remainder} \u043C\u043C.` };
+    const resolved = auto ? { ...scheme, [auto]: remainder } : scheme;
+    const { top, bottom, left, right } = facadeInsets(resolved, thickness, bottomThickness);
+    const valid = validDimension;
+    const width = round1(m.width_mm - left - right);
+    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top, bottom, left, right].every(valid) || width <= 0)
+      return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0437\u0430\u0437\u043E\u0440\u044B \u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u0441\u043D\u0438\u0437\u0443." };
+    let cursor = top;
+    const fronts = [];
+    for (const [index, r] of rows.entries()) {
+      const gap = index === rows.length - 1 ? 0 : r.gap;
+      if (!valid(r.height) || !r.height || !valid(gap))
+        return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
+      const end = round1(cursor + r.height);
+      const base = round1(m.height_mm - end);
+      const offset = rule ? index === rows.length - 1 && scheme.inset !== true && !opening ? rule.first - base : rule.next : r.offset;
+      const axis = r.guide && valid(offset) && offset > 0 && offset < r.height ? round1(base + offset) : null;
+      fronts.push({ top: cursor, height: r.height, axis, guide: r.guide });
+      cursor = round1(end + gap);
+    }
+    const rest = round1(m.height_mm - bottom - cursor);
+    if (rest) return { error: rest > 0 ? `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C ${rest} \u043C\u043C.` : `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-rest} \u043C\u043C.` };
+    const selected = fronts.filter((row) => row.guide);
+    const guides = selected.map((row, i) => ({
+      id: `facade-${i + 1}`,
+      edge: "bottom",
+      axisOffset_mm: row.axis,
+      order: selected.length - i
+    }));
+    return { width, left, top, bottom, right, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
+  }
+  function copyOpeningFacades(value, shelfCount = 100) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).flatMap(([key, raw]) => {
+      const i = Number(key), scheme = copyFacades(raw);
+      return Number.isInteger(i) && i >= 0 && i <= shelfCount && scheme ? [[String(i), scheme]] : [];
+    }));
+  }
+  function facadeFrameHeight(m, scheme, t, opening) {
+    return opening ? round1(opening.clearance + (scheme.inset === true ? 2 * t : 0)) : m.height_mm;
+  }
+  function planOpeningFacades(m, scheme, opening, system, settings, t) {
+    if (!opening || !(opening.clearance > 0)) return { error: "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435 \u043D\u0435\u0442 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B." };
+    const frameHeight = facadeFrameHeight(m, scheme, t, opening);
+    const local = { ...m, height_mm: frameHeight, bottomPanelEnabled: true, openBottomRearRail: false };
+    delete local.combina;
+    const plan = planFacades(local, distributeFacades(scheme, frameHeight, t, t), system, settings, t, { opening: true });
+    if (plan.error) return plan;
+    const origin = opening.start - (scheme.inset === true ? t : 0);
+    const toAbsoluteAxis = (axis) => axis == null ? null : round1(m.height_mm - (origin + frameHeight - axis));
+    const fronts = plan.fronts.map((f) => ({ ...f, top: round1(origin + f.top), axis: toAbsoluteAxis(f.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
+    const guides = plan.guides.map((g, i) => ({ ...g, id: `facade-opening-${opening.index}-${i + 1}`, axisOffset_mm: toAbsoluteAxis(g.axisOffset_mm) }));
+    return { ...plan, top: round1(origin + plan.top), fronts, guides };
+  }
+  function clashingGuideIds(retained, added) {
+    const wanted = new Set(added.map((g) => g.id)), taken = /* @__PURE__ */ new Set([...wanted, ...retained.map((g) => g.id)]), names = /* @__PURE__ */ new Map();
+    for (const { id } of retained) {
+      if (!wanted.has(id)) continue;
+      let n = 1;
+      while (taken.has(`guide-kept-${n}`)) n += 1;
+      names.set(id, `guide-kept-${n}`);
+      taken.add(`guide-kept-${n}`);
+    }
+    return names;
+  }
+  var renameGuides = (guides, names) => guides.map((g) => names.has(g.id) ? { ...g, id: names.get(g.id) } : g);
+  function renameModuleGuides(module, names) {
+    if (!names.size) return;
+    if (Array.isArray(module.shelfGuides)) module.shelfGuides = renameGuides(module.shelfGuides, names);
+    if (Array.isArray(module.drawers)) module.drawers = module.drawers.map((d) => names.has(d.facadeLink?.guide) ? { ...d, facadeLink: { ...d.facadeLink, guide: names.get(d.facadeLink.guide) } } : d);
+  }
+  function renumberOpeningFacades(module, moveIndex) {
+    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [moveIndex(Number(i)), s]));
+    const names = /* @__PURE__ */ new Map();
+    for (const { id } of module.shelfGuides || []) {
+      const match = /^facade-opening-(\d+)-(\d+)$/.exec(id);
+      if (match && moveIndex(Number(match[1])) !== Number(match[1])) names.set(id, `facade-opening-${moveIndex(Number(match[1]))}-${match[2]}`);
+    }
+    renameModuleGuides(module, names);
+  }
+  function combineOpeningGuides(module, opening, plan) {
+    const old = Array.isArray(module.shelfGuides) ? module.shelfGuides : [];
+    const retained = old.filter((g) => {
+      const y2 = g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
+      return y2 < opening.start || y2 > opening.end;
+    });
+    const replaced = old.filter((g) => !retained.includes(g));
+    const offsets = new Map(replaced.map((g) => [g.id, g.holePositions_mm]));
+    const renamed = renameGuides(retained, clashingGuideIds(retained, plan.guides));
+    const inserted = plan.guides.map((g) => offsets.get(g.id)?.length ? { ...g, holePositions_mm: offsets.get(g.id) } : g);
+    const y = (g) => g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
+    return [...renamed, ...inserted].sort((a, b) => y(a) - y(b)).map((g, i, list) => ({ ...g, order: list.length - i }));
   }
 
   // src/domain/project.js
@@ -608,6 +897,13 @@
   function countDrawers(module) {
     return (module.drawers || []).reduce((sum, drawer) => sum + drawerQuantity(drawer), 0);
   }
+  function copyFacadeLink(link) {
+    return link && typeof link.guide === "string" && link.guide ? { facadeLink: {
+      guide: link.guide,
+      ...link.side === false ? { side: false } : {},
+      ...link.depth === false ? { depth: false } : {}
+    } } : {};
+  }
   function normalizeDrawer(drawer, index = 0, slideSystem = DEFAULTS.drawerSlideSystem) {
     const system = drawerSlideBaseSystem(slideSystem);
     const allowedTypes = String(slideSystem).startsWith("custom:") || system === "grass" ? ["low", "medium", "high", DRAWER_TYPE_REAR_300, DRAWER_TYPE_BLUM_TANDEM] : ["low", "high", DRAWER_TYPE_REAR_300, DRAWER_TYPE_BLUM_TANDEM];
@@ -618,7 +914,8 @@
       height_mm: round1(Math.max(1, clampNumber(drawer?.height_mm, 150))),
       type: allowedTypes.includes(drawer?.type) ? drawer.type : "low",
       qty: drawerQuantity(drawer),
-      order: positiveInteger(drawer?.order, index + 1)
+      order: positiveInteger(drawer?.order, index + 1),
+      ...copyFacadeLink(drawer?.facadeLink)
     };
   }
   function normalizeModule(module, index = 0, slideSystem = DEFAULTS.drawerSlideSystem) {
@@ -795,7 +1092,7 @@
     const rods = hangerOpeningIndices(module).map((i) => i > index ? i - 1 : i);
     module.shelves_count = count2 - 1;
     setHangerOpenings(module, rods);
-    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [Number(i) > index ? Number(i) - 1 : Number(i), s]));
+    renumberOpeningFacades(module, (i) => i > index ? i - 1 : i);
     module.shelfHoleModes = modes;
     if (!module.shelves_count) {
       module.shelfGaps_mm = [];
@@ -939,7 +1236,7 @@
     modes.splice(openingIndex, 0, 3);
     if (!replaceMarks(module, project, marksTop, modes)) return false;
     setHangerOpenings(module, rods.map((i) => i > openingIndex ? i + 1 : i));
-    if (module.openingFacadeSchemes) module.openingFacadeSchemes = Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i, s]) => [Number(i) > openingIndex ? Number(i) + 1 : Number(i), s]));
+    renumberOpeningFacades(module, (i) => i > openingIndex ? i + 1 : i);
     return true;
   }
 
@@ -1192,25 +1489,25 @@
   }
   function validateCombina(draft, thickness = 17) {
     const errors = [];
-    const number = (value) => Number(value);
-    const valid = (value) => value !== "" && Number.isFinite(number(value)) && number(value) > 0 && number(value) <= 1e5;
-    const width = number(draft.width), height = combinaDraftHeight(draft), depth = number(draft.depth);
+    const number2 = (value) => Number(value);
+    const valid = (value) => value !== "" && Number.isFinite(number2(value)) && number2(value) > 0 && number2(value) <= 1e5;
+    const width = number2(draft.width), height = combinaDraftHeight(draft), depth = number2(draft.depth);
     const min = 2 * Math.max(0, Number(thickness) || 17);
     if (![draft.width, height, draft.depth].every(valid)) errors.push("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0433\u0430\u0431\u0430\u0440\u0438\u0442\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F.");
     if (!Array.isArray(draft.columns) || !draft.columns.length || draft.columns.length > LIMIT) return ["\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043E\u0442 1 \u0434\u043E 24 \u043A\u043E\u043B\u043E\u043D\u043E\u043A."];
-    if (Math.abs(draft.columns.reduce((s, col) => s + number(col.width), 0) - width) > 0.05) errors.push("\u0421\u0443\u043C\u043C\u0430 \u0448\u0438\u0440\u0438\u043D \u043A\u043E\u043B\u043E\u043D\u043E\u043A \u0434\u043E\u043B\u0436\u043D\u0430 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0442\u044C \u0441 \u043E\u0431\u0449\u0435\u0439 \u0448\u0438\u0440\u0438\u043D\u043E\u0439. \u0421\u043D\u0438\u043C\u0438\u0442\u0435 \u0444\u0438\u043A\u0441\u0430\u0446\u0438\u044E \u043E\u0434\u043D\u043E\u0439 \u0438\u0437 \u043A\u043E\u043B\u043E\u043D\u043E\u043A \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443.");
-    if (draft.columns.some((c) => c.widthLocked) && draft.columns.some((c) => !c.widthLocked && number(c.width) <= 0)) errors.push("\u0424\u0438\u043A\u0441\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043A\u043E\u043B\u043E\u043D\u043A\u0438 \u0437\u0430\u043D\u044F\u043B\u0438 \u0432\u0441\u0451 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0435 \u043C\u0435\u0441\u0442\u043E. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0438\u0445 \u0448\u0438\u0440\u0438\u043D\u0443.");
+    if (Math.abs(draft.columns.reduce((s, col) => s + number2(col.width), 0) - width) > 0.05) errors.push("\u0421\u0443\u043C\u043C\u0430 \u0448\u0438\u0440\u0438\u043D \u043A\u043E\u043B\u043E\u043D\u043E\u043A \u0434\u043E\u043B\u0436\u043D\u0430 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0442\u044C \u0441 \u043E\u0431\u0449\u0435\u0439 \u0448\u0438\u0440\u0438\u043D\u043E\u0439. \u0421\u043D\u0438\u043C\u0438\u0442\u0435 \u0444\u0438\u043A\u0441\u0430\u0446\u0438\u044E \u043E\u0434\u043D\u043E\u0439 \u0438\u0437 \u043A\u043E\u043B\u043E\u043D\u043E\u043A \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443.");
+    if (draft.columns.some((c) => c.widthLocked) && draft.columns.some((c) => !c.widthLocked && number2(c.width) <= 0)) errors.push("\u0424\u0438\u043A\u0441\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043A\u043E\u043B\u043E\u043D\u043A\u0438 \u0437\u0430\u043D\u044F\u043B\u0438 \u0432\u0441\u0451 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0435 \u043C\u0435\u0441\u0442\u043E. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0438\u0445 \u0448\u0438\u0440\u0438\u043D\u0443.");
     for (const [i, col] of draft.columns.entries()) {
       if (!col.widthLocked && !Number.isFinite(combinaWidthWeight(col.widthShare))) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435\u043B\u044C\u043D\u0443\u044E \u0434\u043E\u043B\u044E, \u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440 1/4.`);
-      if (!valid(col.width) || col.rows?.some((_, j) => !col.emptyRows?.[j]) && number(col.width) <= min) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D.`);
+      if (!valid(col.width) || col.rows?.some((_, j) => !col.emptyRows?.[j]) && number2(col.width) <= min) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D.`);
       if (!Array.isArray(col.rows) || !col.rows.length || col.rows.length > LIMIT) {
         errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0448\u043A\u0430\u0444\u044B.`);
         continue;
       }
-      if (!draft.differentHeights && Math.abs(col.rows.reduce((s, row) => s + number(row), 0) - height) > 0.05) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u0441\u0443\u043C\u043C\u0430 \u0432\u044B\u0441\u043E\u0442 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C ${height} \u043C\u043C.`);
+      if (!draft.differentHeights && Math.abs(col.rows.reduce((s, row) => s + number2(row), 0) - height) > 0.05) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u0441\u0443\u043C\u043C\u0430 \u0432\u044B\u0441\u043E\u0442 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C ${height} \u043C\u043C.`);
       const bottom = draft.bottomUp ? 0 : col.rows.length - 1;
       if (col.rows.some((_, j) => !col.emptyRows?.[j] && !valid(combinaRowDepth(draft, col, j)))) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F.`);
-      if (col.rows.some((row, j) => !valid(row) || number(row) <= (col.emptyRows?.[j] ? 0 : min) + (j === bottom && draft.heightModel !== "body" ? COMBINA_BASE_HEIGHTS[combinaColumnBase(draft, col)] : 0))) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u043A\u0430\u0436\u0434\u044B\u0439 \u0448\u043A\u0430\u0444 \u0434\u043E\u043B\u0436\u0435\u043D \u0432\u043C\u0435\u0449\u0430\u0442\u044C \u0434\u043D\u043E \u0438 \u043A\u0440\u044B\u0448\u043A\u0443.`);
+      if (col.rows.some((row, j) => !valid(row) || number2(row) <= (col.emptyRows?.[j] ? 0 : min) + (j === bottom && draft.heightModel !== "body" ? COMBINA_BASE_HEIGHTS[combinaColumnBase(draft, col)] : 0))) errors.push(`\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}: \u043A\u0430\u0436\u0434\u044B\u0439 \u0448\u043A\u0430\u0444 \u0434\u043E\u043B\u0436\u0435\u043D \u0432\u043C\u0435\u0449\u0430\u0442\u044C \u0434\u043D\u043E \u0438 \u043A\u0440\u044B\u0448\u043A\u0443.`);
     }
     if (!draft.columns.some((col) => col.rows?.some((_, j) => !col.emptyRows?.[j]))) errors.push("\u0412 \u043A\u043E\u043C\u0431\u0438\u043D\u0435 \u0434\u043E\u043B\u0436\u0435\u043D \u043E\u0441\u0442\u0430\u0432\u0430\u0442\u044C\u0441\u044F \u0445\u043E\u0442\u044F \u0431\u044B \u043E\u0434\u0438\u043D \u0448\u043A\u0430\u0444.");
     if (draft.columns.reduce((s, col) => s + (col.rows?.length || 0), 0) > 100) errors.push("\u0412 \u043F\u0440\u043E\u0442\u043E\u0442\u0438\u043F\u0435 \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 100 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u0432 \u043E\u0434\u043D\u043E\u043C \u0438\u0437\u0434\u0435\u043B\u0438\u0438.");
@@ -2021,189 +2318,6 @@
     };
   }
 
-  // src/domain/facades.js
-  function copyFacades(value) {
-    if (!Array.isArray(value?.rows) || !value.rows.length) return null;
-    const { top, bottom, left, right } = value;
-    const rows = value.rows.map((r) => ({
-      height: r?.height,
-      locked: r?.locked !== false,
-      gap: r?.gap,
-      offset: r?.offset ?? null,
-      guide: r?.guide !== false
-    }));
-    return {
-      top,
-      bottom,
-      left,
-      right,
-      rows,
-      ...value.inset === true ? { inset: true } : {},
-      ...value.referenceEdge === "top" || value.referenceEdge === "bottom" ? { referenceEdge: value.referenceEdge } : {},
-      ...value.autoGap === false ? { autoGap: false } : {},
-      ...value.equalFreeHeights === true ? { equalFreeHeights: true } : {},
-      ...Number.isFinite(value.autoGapTarget) && value.autoGapTarget >= 0 ? { autoGapTarget: value.autoGapTarget } : {}
-    };
-  }
-  function facadeTemplates(value) {
-    return (Array.isArray(value) ? value : []).map((item2) => ({
-      name: String(item2?.name || "").trim(),
-      scheme: copyFacades(item2?.scheme)
-    })).filter((item2) => item2.name && item2.scheme);
-  }
-  var facadeBottomThickness = (module, t) => hasBottomPanel(module) || hasOpenBottom(module) ? t : 0;
-  function facadeInsets(scheme, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const t = scheme.inset === true ? Math.max(0, Number(thickness) || 0) : 0;
-    return Object.fromEntries(["top", "bottom", "left", "right"].map((key) => [key, Number.isFinite(scheme[key]) ? round1(scheme[key] + (key === "bottom" && scheme.inset === true ? bottomThickness : t)) : null]));
-  }
-  var DEFAULT_TOP_GAP_MM = 4;
-  var validDimension = (n) => Number.isFinite(n) && n >= 0;
-  function facadeAutoEdge(scheme) {
-    return scheme.autoGap === false ? null : scheme.referenceEdge === "top" ? "bottom" : "top";
-  }
-  function remainingFacadeGap(scheme, height, edge, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const opposite = edge === "top" ? "bottom" : "top";
-    if (!validDimension(height) || !validDimension(scheme[opposite])) return null;
-    let available = height - scheme[opposite] - (scheme.inset === true ? thickness + bottomThickness : 0);
-    for (const [i, row] of scheme.rows.entries()) {
-      if (!validDimension(row.height) || i < scheme.rows.length - 1 && !validDimension(row.gap)) return null;
-      available -= row.height + (i < scheme.rows.length - 1 ? row.gap : 0);
-    }
-    return round1(available);
-  }
-  function distributeFacades(scheme, height, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness) {
-    const free = scheme.rows.filter((row) => !row.locked);
-    const auto = facadeAutoEdge(scheme);
-    const manualEdges = ["top", "bottom"].filter((edge) => edge !== auto);
-    if (free.length && manualEdges.every((edge) => validDimension(scheme[edge])) && scheme.rows.every((row, i) => (!row.locked || validDimension(row.height)) && (i === scheme.rows.length - 1 || validDimension(row.gap)))) {
-      let available = height - manualEdges.reduce((sum, edge) => sum + scheme[edge], 0) - (scheme.inset === true ? thickness + bottomThickness : 0);
-      scheme.rows.forEach((row, i) => {
-        if (row.locked) available -= row.height;
-        if (i < scheme.rows.length - 1) available -= row.gap;
-      });
-      const target = auto ? validDimension(scheme.autoGapTarget) ? scheme.autoGapTarget : validDimension(scheme[auto]) ? scheme[auto] : DEFAULT_TOP_GAP_MM : 0;
-      const reserve = Math.min(target, Math.max(0, available - free.length * 0.1));
-      const units = Math.max(0, Math.round((available - reserve) * 10));
-      free.forEach((row, i) => {
-        row.height = (Math.floor(units / free.length) + Number(!scheme.equalFreeHeights && i < units % free.length)) / 10;
-      });
-    }
-    if (auto) scheme[auto] = remainingFacadeGap(scheme, height, auto, thickness, bottomThickness);
-    return scheme;
-  }
-  function batchFacades(scheme, height, { count: count2, gap, frontHeight = null, topGap = gap, bottomGap = gap, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
-    if (!Number.isInteger(count2) || count2 < 1 || count2 > 50 || ![gap, topGap, bottomGap].every(validDimension) || frontHeight !== null && (!validDimension(frontHeight) || frontHeight === 0)) return null;
-    const result = {
-      ...copyFacades(scheme),
-      top: topGap,
-      bottom: bottomGap,
-      equalFreeHeights: true,
-      autoGapTarget: scheme.referenceEdge === "top" ? bottomGap : topGap,
-      rows: Array.from({ length: count2 }, () => ({ height: frontHeight ?? 0, locked: frontHeight !== null, gap, guide: true, offset: null }))
-    };
-    return distributeFacades(result, height, thickness, bottomThickness);
-  }
-  var FACADE_GAP_MM = 3;
-  function presetFacades(height, weights, { inset = false, thickness = DEFAULTS.materialThickness_mm, bottomThickness = thickness } = {}) {
-    const top = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right = inset ? 2 : 0;
-    const available = height - top - bottom - (inset ? thickness + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
-    const total = weights.reduce((a, b) => a + b, 0);
-    const largest = Math.max(...weights);
-    return distributeFacades({
-      top,
-      bottom,
-      left,
-      right,
-      ...inset ? { inset: true } : {},
-      rows: weights.map((weight) => ({
-        height: round1(available * weight / total),
-        locked: weight < largest,
-        gap: FACADE_GAP_MM,
-        guide: true,
-        offset: null
-      }))
-    }, height, thickness, bottomThickness);
-  }
-  function facadeAxisRule(system, settings) {
-    if (system?.startsWith("custom:") && Number.isFinite(settings?.firstGuideOffsetMm) && Number.isFinite(settings?.nextGuideOffsetMm))
-      return { name: settings.builtin === "grass" ? "Grass" : settings.builtin === "dtc" ? "DTC" : "\u0421\u0432\u043E\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u0430", first: settings.firstGuideOffsetMm, next: settings.nextGuideOffsetMm };
-    if (system === "grass") return { name: "Grass", first: 75, next: 58 };
-    if (system === "dtc") return { name: "DTC", first: 55, next: 38 };
-    return null;
-  }
-  function planFacades(m, scheme, system, settings, thickness = DEFAULTS.materialThickness_mm, { opening = false } = {}) {
-    const rule = facadeAxisRule(system, settings);
-    const { rows } = scheme;
-    const bottomThickness = facadeBottomThickness(m, thickness);
-    const auto = facadeAutoEdge(scheme);
-    const remainder = auto ? remainingFacadeGap(scheme, m.height_mm, auto, thickness, bottomThickness) : null;
-    if (auto && remainder === null) return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
-    if (auto && remainder < 0) return { error: `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-remainder} \u043C\u043C.` };
-    const resolved = auto ? { ...scheme, [auto]: remainder } : scheme;
-    const { top, bottom, left, right } = facadeInsets(resolved, thickness, bottomThickness);
-    const valid = validDimension;
-    const width = round1(m.width_mm - left - right);
-    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top, bottom, left, right].every(valid) || width <= 0)
-      return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0437\u0430\u0437\u043E\u0440\u044B \u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u0441\u043D\u0438\u0437\u0443." };
-    let cursor = top;
-    const fronts = [];
-    for (const [index, r] of rows.entries()) {
-      const gap = index === rows.length - 1 ? 0 : r.gap;
-      if (!valid(r.height) || !r.height || !valid(gap))
-        return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
-      const end = round1(cursor + r.height);
-      const base = round1(m.height_mm - end);
-      const offset = rule ? index === rows.length - 1 && scheme.inset !== true && !opening ? rule.first - base : rule.next : r.offset;
-      const axis = r.guide && valid(offset) && offset > 0 && offset < r.height ? round1(base + offset) : null;
-      fronts.push({ top: cursor, height: r.height, axis, guide: r.guide });
-      cursor = round1(end + gap);
-    }
-    const rest = round1(m.height_mm - bottom - cursor);
-    if (rest) return { error: rest > 0 ? `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C ${rest} \u043C\u043C.` : `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-rest} \u043C\u043C.` };
-    const selected = fronts.filter((row) => row.guide);
-    const guides = selected.map((row, i) => ({
-      id: `facade-${i + 1}`,
-      edge: "bottom",
-      axisOffset_mm: row.axis,
-      order: selected.length - i
-    }));
-    return { width, left, top, bottom, right, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
-  }
-  function copyOpeningFacades(value, shelfCount = 100) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).flatMap(([key, raw]) => {
-      const i = Number(key), scheme = copyFacades(raw);
-      return Number.isInteger(i) && i >= 0 && i <= shelfCount && scheme ? [[String(i), scheme]] : [];
-    }));
-  }
-  function facadeFrameHeight(m, scheme, t, opening) {
-    return opening ? round1(opening.clearance + (scheme.inset === true ? 2 * t : 0)) : m.height_mm;
-  }
-  function planOpeningFacades(m, scheme, opening, system, settings, t) {
-    if (!opening || !(opening.clearance > 0)) return { error: "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435 \u043D\u0435\u0442 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B." };
-    const frameHeight = facadeFrameHeight(m, scheme, t, opening);
-    const local = { ...m, height_mm: frameHeight, bottomPanelEnabled: true, openBottomRearRail: false };
-    delete local.combina;
-    const plan = planFacades(local, distributeFacades(scheme, frameHeight, t, t), system, settings, t, { opening: true });
-    if (plan.error) return plan;
-    const origin = opening.start - (scheme.inset === true ? t : 0);
-    const toAbsoluteAxis = (axis) => axis == null ? null : round1(m.height_mm - (origin + frameHeight - axis));
-    const fronts = plan.fronts.map((f) => ({ ...f, top: round1(origin + f.top), axis: toAbsoluteAxis(f.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
-    const guides = plan.guides.map((g, i) => ({ ...g, id: `facade-opening-${opening.index}-${i + 1}`, axisOffset_mm: toAbsoluteAxis(g.axisOffset_mm) }));
-    return { ...plan, top: round1(origin + plan.top), fronts, guides };
-  }
-  function combineOpeningGuides(module, opening, plan) {
-    const old = Array.isArray(module.shelfGuides) ? module.shelfGuides : [];
-    const retained = old.filter((g) => {
-      const y2 = g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
-      return y2 < opening.start || y2 > opening.end;
-    });
-    const offsets = new Map(old.map((g) => [g.id, g.holePositions_mm]));
-    const inserted = plan.guides.map((g) => offsets.get(g.id)?.length ? { ...g, holePositions_mm: offsets.get(g.id) } : g);
-    const y = (g) => g.edge === "bottom" ? module.height_mm - g.axisOffset_mm : g.axisOffset_mm;
-    return [...retained, ...inserted].sort((a, b) => y(a) - y(b)).map((g, i, list) => ({ ...g, order: list.length - i }));
-  }
-
   // src/domain/drawer-guides.js
   function drawerFloorOffset(system, settings) {
     if (system?.startsWith("custom:") && Number.isFinite(settings?.floorOffsetMm)) return settings.floorOffsetMm;
@@ -2760,7 +2874,7 @@
       return `<label class="hanger-option"><input type="checkbox" data-visual-hanger="${o.index}" ${checked ? "checked" : ""} ${!checked && !canFitHanger(o) ? "disabled" : ""}><span>\u0428\u0442\u0430\u043D\u0433\u0430 \xB7 \u043F\u0440\u043E\u0451\u043C ${o.index + 1}<small>${o.clearance} \u043C\u043C${canFitHanger(o) ? " \xB7 100 \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430" : " \xB7 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430"}</small></span></label>`;
     };
     const field2 = index !== null ? `<div class="visual-shelf-title"><h3>\u041F\u043E\u043B\u043A\u0430 ${index + 1}</h3><span class="visual-tag">\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435</span></div><div class="visual-two-fields">${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u0432\u0435\u0440\u0445\u0430, \u043C\u043C", "markTop", marks[index])}${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u043D\u0438\u0437\u0430, \u043C\u043C", "markBottom", round1(m.height_mm - marks[index]))}</div>
- <p class="visual-subhead">\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043A\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u0435\u043B\u0435\u0439</p><div class="visual-two-fields">${button("1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0435", 'data-visual-mode="1"', m.shelfHoleModes?.[index] === 1)}${button("3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F", 'data-visual-mode="3"', m.shelfHoleModes?.[index] !== 1)}</div>${button("\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0431\u0435\u0437 \u0441\u043C\u0435\u0449\u0435\u043D\u0438\u044F", 'data-visual-action="remove-shelf"')}` : gap ? `<div class="visual-shelf-title"><h3>\u041F\u0440\u043E\u0451\u043C ${gap.index + 1}</h3><span class="visual-tag">${gap.clearance} \u043C\u043C</span></div>${rodOption(gap)}${button("\u0424\u0430\u0441\u0430\u0434\u044B \u044D\u0442\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430", 'data-visual-action="opening-facades"', false, true)}<p>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0441\u0435\u0440\u0435\u0434\u0438\u043D\u0435 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430.</p>` : `<p>\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u0443\u044E \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u043F\u0440\u043E\u0451\u043C \u043D\u0430 \u0441\u0445\u0435\u043C\u0435.</p>`;
+ <p class="visual-subhead">\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043A\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u0435\u043B\u0435\u0439</p><div class="visual-two-fields">${button("1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0435", 'data-visual-mode="1"', m.shelfHoleModes?.[index] === 1)}${button("3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F", 'data-visual-mode="3"', m.shelfHoleModes?.[index] !== 1)}</div>${button("\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0431\u0435\u0437 \u0441\u043C\u0435\u0449\u0435\u043D\u0438\u044F", 'data-visual-action="remove-shelf"')}` : gap ? `<div class="visual-shelf-title"><h3>\u041F\u0440\u043E\u0451\u043C ${gap.index + 1}</h3><span class="visual-tag">${gap.clearance} \u043C\u043C</span></div>${rodOption(gap)}${["cabinet", "sink", "induction"].includes(m.type) ? button("\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438", 'data-visual-action="drawer-set"', false, true) : ""}${button("\u0424\u0430\u0441\u0430\u0434\u044B \u044D\u0442\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430", 'data-visual-action="opening-facades"')}<p>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0441\u0435\u0440\u0435\u0434\u0438\u043D\u0435 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430.</p>` : `<p>\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u0443\u044E \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u043F\u0440\u043E\u0451\u043C \u043D\u0430 \u0441\u0445\u0435\u043C\u0435.</p>`;
     return `<div class="visual-shelf-panel"><div class="visual-panel-actions">${numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A", "shelfCount", m.shelves_count || 0)}${button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443", 'data-visual-action="equal-shelves"')}</div>${field2}
  <div class="visual-shelf-add"><label class="field"><span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0432 \u043F\u0440\u043E\u0451\u043C</span><select data-visual-gap>${openings.map((o) => option(o.index, `\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C`, o.index === (gap?.index ?? Math.min((index ?? -1) + 1, openings.length - 1)))).join("")}</select></label>${button("+ \u041F\u043E\u043B\u043A\u0430 \u0432 \u043F\u0440\u043E\u0451\u043C", 'data-visual-action="insert-shelf"', false, true)}</div>
  ${gap ? "" : `<h3>\u0428\u0442\u0430\u043D\u0433\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C\u0430\u0445</h3><div class="hanger-options">${openings.map(rodOption).join("")}</div>`}<h3>\u0412\u0441\u0435 \u043F\u043E\u043B\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</h3><div class="visual-shelf-list">${marks.map((mark, i) => button(`\u041F\u043E\u043B\u043A\u0430 ${i + 1} \xB7 ${mark} \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430`, `data-visual-shelf-list="${i}"`, i === index)).join("") || '<p class="empty">\u0412 \u043A\u043E\u0440\u043F\u0443\u0441\u0435 \u043D\u0435\u0442 \u043F\u043E\u043B\u043E\u043A.</p>'}</div>
@@ -3390,6 +3504,735 @@
     host.querySelectorAll("[data-combo-dissolve]").forEach((b) => b.addEventListener("click", () => onDissolve(b.dataset.comboDissolve)));
   }
 
+  // src/domain/drawer-sets.js
+  var DRAWER_SET_MAX = 5;
+  var LOW_FRONT_MM = 140;
+  var TANDEM_MIN_MM = 30;
+  var TANDEM_MAX_MM = 150;
+  var SIDE_LABELS = { low: "\u043D\u0438\u0437\u043A\u0438\u0439", medium: "\u0441\u0440\u0435\u0434\u043D\u0438\u0439", high: "\u0432\u044B\u0441\u043E\u043A\u0438\u0439", [DRAWER_TYPE_REAR_300]: "300 \u043C\u043C" };
+  var clone = (value) => JSON.parse(JSON.stringify(value));
+  var guideY = (module, guide) => round1(guide.edge === "bottom" ? module.height_mm - guide.axisOffset_mm : guide.axisOffset_mm);
+  var topDown = (module) => [...module.shelfGuides || []].sort((a, b) => guideY(module, a) - guideY(module, b));
+  var mm = (value) => String(round1(value)).replace(".", ",");
+  function drawerSideLabel(drawer) {
+    return drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `${mm(drawer.height_mm)} \u043C\u043C` : SIDE_LABELS[drawer.type] || String(drawer.type);
+  }
+  function drawerSetOpenings(module, project) {
+    return shelfOpeningsFromMarks(module, project.materialThickness_mm, calculateShelfDrilling(module, project).marksTop);
+  }
+  function frame(module, project, openingIndex, inset) {
+    const t = project.materialThickness_mm;
+    const opening = Number.isInteger(openingIndex) ? drawerSetOpenings(module, project)[openingIndex] : null;
+    return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
+  }
+  function drawerSetScheme(module, project, { openingIndex = null, count: count2 = 3, picture = "equal", inset = openingIndex !== null, offsets = null } = {}) {
+    const { t, bottom, height } = frame(module, project, openingIndex, inset);
+    const scheme = presetFacades(height, Array(count2).fill(1), { inset, thickness: t, bottomThickness: bottom });
+    scheme.autoGapTarget = 4;
+    if (picture === "low-top" && count2 > 1) {
+      const total = scheme.rows.reduce((sum, row) => sum + row.height, 0);
+      const low = Math.round(Math.max(LOW_FRONT_MM, total / (2 * count2 - 1)));
+      if (low < total / count2) Object.assign(scheme.rows[0], { height: low, locked: true });
+    }
+    if (offsets) scheme.rows.forEach((row, index) => {
+      row.offset = index === count2 - 1 ? offsets.last : offsets.next;
+    });
+    return distributeFacades(scheme, height, t, bottom);
+  }
+  function setFrontHeight(scheme, index, value) {
+    const rows = scheme.rows;
+    if (!rows[index]) return scheme;
+    Object.assign(rows[index], { height: round1(value), locked: true });
+    if (rows.length > 1 && rows.every((row) => row.locked)) rows[index + 1 < rows.length ? index + 1 : index - 1].locked = false;
+    return scheme;
+  }
+  function fitDrawerSetScheme(module, project, openingIndex, scheme) {
+    const { t, bottom, height } = frame(module, project, openingIndex, scheme.inset === true);
+    return distributeFacades(scheme, height, t, bottom);
+  }
+  function planScheme(module, project, settings, openingIndex, scheme) {
+    const system = project.drawerSlideSystem, t = project.materialThickness_mm;
+    if (openingIndex !== null) {
+      return planOpeningFacades(module, scheme, drawerSetOpenings(module, project)[openingIndex], system, settings, t);
+    }
+    return planFacades(module, fitDrawerSetScheme(module, project, null, scheme), system, settings, t);
+  }
+  function planProblem(plan, scheme) {
+    if (scheme.rows.some((row) => !row.locked && !(row.height > 0))) return "\u0424\u0430\u0441\u0430\u0434\u044B \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0437\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0438\u043B\u0438 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E.";
+    if (plan.error) return plan.error;
+    return plan.ready || !plan.guides.length ? "" : "\u041E\u0441\u044C \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439 \u0432\u044B\u0445\u043E\u0434\u0438\u0442 \u0437\u0430 \u0433\u0440\u0430\u043D\u0438\u0446\u0443 \u0444\u0430\u0441\u0430\u0434\u0430. \u0423\u0432\u0435\u043B\u0438\u0447\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0444\u0430\u0441\u0430\u0434\u0430 \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0441\u0438.";
+  }
+  function boxHeight(module, project, settings, drawer) {
+    const parts = calculateDrawerParts(module.width_mm, drawer, project.drawerSlideSystem, settings);
+    if (parts.isBlumTandem) return parts.sideHeight;
+    const side = settings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
+    return round1(Math.max(parts.rearHeight + project.materialThickness_mm, Number.isFinite(side) ? side : 0));
+  }
+  function boxLimit(module, project, settings, slot, front) {
+    if (!front) return slot.available;
+    const floor = module.height_mm - slot.axis + drawerFloorOffset(project.drawerSlideSystem, settings);
+    return round1(Math.min(slot.available, floor - front.top));
+  }
+  function tallestSide(module, project, settings, limit, tandem) {
+    if (tandem) return limit < TANDEM_MIN_MM ? null : { type: DRAWER_TYPE_BLUM_TANDEM, height_mm: Math.floor(Math.min(TANDEM_MAX_MM, limit)) };
+    const system = String(project.drawerSlideSystem);
+    const types = system.startsWith("custom:") || drawerSlideBaseSystem(system) === "grass" ? ["high", "medium", "low"] : ["high", "low"];
+    const fitting = types.map((type) => ({ type, box: boxHeight(module, project, settings, { type, depth_mm: 500 }) })).filter((item2) => item2.box <= limit).sort((a, b) => b.box - a.box)[0];
+    return fitting ? { type: fitting.type } : null;
+  }
+  function noSideMessage(module, project, settings, limit, index, tandem) {
+    const need = tandem ? TANDEM_MIN_MM : boxHeight(module, project, settings, { type: "low", depth_mm: 500 });
+    return `\u042F\u0449\u0438\u043A ${index + 1}: \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0433\u043E \u043D\u0438\u0437\u043A\u043E\u0433\u043E \u0431\u043E\u0440\u0442\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${mm(need - limit)} \u043C\u043C \u0432\u044B\u0441\u043E\u0442\u044B.`;
+  }
+  function slideDepth(module, project) {
+    const depth = module.depth_mm - backDepthAllowance(project, module);
+    return defaultDrawerSlideLength(
+      module.type,
+      guidePatternMode(module.shelfGuidePattern) === "manual" ? depth : depth - 2.95,
+      drawerSlideBaseSystem(project.drawerSlideSystem)
+    );
+  }
+  function setKey(module, project) {
+    const text2 = JSON.stringify([
+      module.type,
+      module.height_mm,
+      round1(module.depth_mm - backDepthAllowance(project, module)),
+      project.materialThickness_mm,
+      project.drawerSlideSystem,
+      facadeBottomThickness(module, project.materialThickness_mm),
+      drawerSetOpenings(module, project).map((opening) => [opening.start, opening.end]),
+      copyFacades(module.facadeScheme),
+      copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count)
+    ]);
+    let hash = 2166136261;
+    for (let i = 0; i < text2.length; i += 1) hash = Math.imul(hash ^ text2.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(36);
+  }
+  function drawerSetReplaces(module, project, openingIndex = null) {
+    const opening = openingIndex === null ? null : drawerSetOpenings(module, project)[openingIndex];
+    const inside = (y) => !opening || y >= opening.start && y <= opening.end;
+    const sorted = topDown(module), aligned = isAligned(module);
+    return {
+      guides: sorted.filter((guide) => inside(guideY(module, guide))).length,
+      drawers: aligned ? sorted.filter((guide) => inside(guideY(module, guide))).length : (module.drawers || []).reduce((sum, drawer) => sum + drawerQuantity(drawer), 0),
+      otherSchemes: opening ? !!module.facadeScheme : Object.keys(module.openingFacadeSchemes || {}).length > 0
+    };
+  }
+  var isAligned = (module) => (module.drawers || []).length === (module.shelfGuides || []).length && module.drawers.every((drawer) => drawerQuantity(drawer) === 1);
+  function buildDrawerSet(module, project, settings, { openingIndex = null, scheme, idPrefix = "set" } = {}) {
+    if (!moduleSupportsDrawers(module)) return { error: "\u0414\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u043C\u043E\u0434\u0443\u043B\u044F \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u044B." };
+    module = clone(module);
+    repairOpeningLinks(module, project, settings);
+    const next = clone(module);
+    const opening = openingIndex === null ? null : drawerSetOpenings(module, project)[openingIndex];
+    if (openingIndex !== null && !opening) return { error: "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430 \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0435\u0442." };
+    if (hangerOpeningIndices(module).some((index) => openingIndex === null || index === openingIndex))
+      return { error: "\u0417\u0434\u0435\u0441\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u0448\u0442\u0430\u043D\u0433\u0430. \u0423\u0431\u0435\u0440\u0438\u0442\u0435 \u0435\u0451 \u0438\u043B\u0438 \u0432\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0440\u0443\u0433\u043E\u0439 \u043F\u0440\u043E\u0451\u043C." };
+    const draft = copyFacades(scheme);
+    const plan = planScheme(module, project, settings, openingIndex, draft);
+    const problem = planProblem(plan, draft);
+    if (problem) return { error: problem, plan: plan.error ? null : plan };
+    const fail = (error2) => ({ error: error2, plan });
+    const depth = slideDepth(module, project);
+    if (depth === null) return fail("\u0413\u043B\u0443\u0431\u0438\u043D\u044B \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0439 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.");
+    const kept = new Map(isAligned(module) ? topDown(module).map((guide, index) => [guideY(module, guide), module.drawers[index]]) : []);
+    let renamed = /* @__PURE__ */ new Map();
+    if (opening) {
+      delete next.facadeScheme;
+      next.openingFacadeSchemes = { ...copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count), [openingIndex]: draft };
+      const outside = (module.shelfGuidesEnabled ? module.shelfGuides || [] : []).filter((guide) => guideY(module, guide) < opening.start || guideY(module, guide) > opening.end);
+      renamed = clashingGuideIds(outside, plan.guides);
+      next.shelfGuides = combineOpeningGuides({ ...module, shelfGuides: outside }, opening, plan);
+    } else {
+      delete next.openingFacadeSchemes;
+      next.facadeScheme = draft;
+      next.shelfGuides = plan.guides;
+    }
+    next.shelfGuidesEnabled = true;
+    const tandem = project.drawerSlideSystem === DRAWER_SLIDE_BLUM_TANDEM;
+    const fronts = plan.fronts.filter((front) => front.guide);
+    const created = new Map(plan.guides.map((guide, index) => [guide.id, fronts[index]]));
+    const drawers = [];
+    for (const guide of topDown(next)) {
+      if (created.has(guide.id)) drawers.push({
+        id: `drawer-${idPrefix}-${drawers.length + 1}`,
+        depth_mm: depth,
+        height_mm: TANDEM_MAX_MM,
+        type: tandem ? DRAWER_TYPE_BLUM_TANDEM : "low",
+        qty: 1,
+        facadeLink: { guide: guide.id }
+      });
+      else if (kept.has(guideY(next, guide))) {
+        const drawer = clone(kept.get(guideY(next, guide)));
+        if (module.facadeScheme || renamed.has(drawer.facadeLink?.guide)) delete drawer.facadeLink;
+        drawers.push(drawer);
+      } else return fail("\u0412 \u0434\u0440\u0443\u0433\u0438\u0445 \u043F\u0440\u043E\u0451\u043C\u0430\u0445 \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0442 \u0441 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u043E\u0439. \u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u0412\u0437\u044F\u0442\u044C \u0438\u0437 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438\xBB \u0438\u043B\u0438 \u0441\u043E\u0431\u0435\u0440\u0438\u0442\u0435 \u043D\u0430\u0431\u043E\u0440 \u0442\u0430\u043C.");
+    }
+    const isNew = (drawer) => created.has(drawer.facadeLink?.guide);
+    const used = new Set(drawers.filter((drawer) => !isNew(drawer)).map((drawer) => drawer.id));
+    drawers.forEach((drawer, index) => {
+      if (isNew(drawer)) {
+        while (used.has(drawer.id)) drawer.id += "-x";
+        used.add(drawer.id);
+      }
+      drawer.order = index + 1;
+    });
+    next.drawers = drawers;
+    const { slots, error } = drawerGuideSlots(next, project, settings);
+    if (error) return fail(error);
+    if (slots.length !== drawers.length) return fail("\u0414\u0432\u0435 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u043E\u043A\u0430\u0437\u0430\u043B\u0438\u0441\u044C \u043D\u0430 \u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u0435. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443.");
+    for (const [index, drawer] of drawers.entries()) {
+      const front = created.get(drawer.facadeLink?.guide);
+      if (!front) continue;
+      const limit = boxLimit(next, project, settings, slots[index], front);
+      const side = tallestSide(next, project, settings, limit, tandem);
+      if (!side) return fail(noSideMessage(next, project, settings, limit, index, tandem));
+      Object.assign(drawer, side);
+    }
+    next.drawerSetKey = setKey(next, project);
+    return { module: next, plan, drawers: drawers.filter((drawer) => created.has(drawer.facadeLink?.guide)) };
+  }
+  function linkedFronts(module, project, settings) {
+    const scopes = module.facadeScheme ? [[null, module.facadeScheme]] : Object.entries(module.openingFacadeSchemes || {}).map(([index, scheme]) => [Number(index), scheme]);
+    const fronts = /* @__PURE__ */ new Map(), errors = [];
+    for (const [openingIndex, source] of scopes) {
+      const scheme = copyFacades(source);
+      if (!scheme) continue;
+      const plan = planScheme(module, project, settings, openingIndex, scheme);
+      const problem = planProblem(plan, scheme);
+      if (problem) {
+        errors.push(problem);
+        continue;
+      }
+      const rows = plan.fronts.map((front, row) => ({ ...front, row })).filter((front) => front.guide);
+      plan.guides.forEach((guide, index) => fronts.set(guide.id, { ...rows[index], openingIndex, scheme, guideCount: plan.guides.length }));
+    }
+    return { fronts, error: errors[0] || "" };
+  }
+  function repairOpeningLinks(module, project, settings) {
+    if (module.facadeScheme || !(module.drawers || []).some((drawer) => drawer.facadeLink)) return;
+    const { fronts, error } = linkedFronts(module, project, settings);
+    if (error) return;
+    const byAxis = new Map([...fronts].map(([id, front]) => [front.axis, id])), names = /* @__PURE__ */ new Map();
+    for (const drawer of module.drawers) {
+      if (!drawer.facadeLink) continue;
+      const id = drawer.facadeLink.guide, guide = module.shelfGuides.find((item2) => item2.id === id);
+      const actual = guide && byAxis.get(round1(module.height_mm - guideY(module, guide)));
+      if (!actual) return;
+      if (actual !== id) names.set(id, actual);
+    }
+    const ids = module.shelfGuides.map((guide) => names.get(guide.id) || guide.id);
+    if (new Set(ids).size === ids.length) renameModuleGuides(module, names);
+  }
+  var guideScope = (id) => String(id).replace(/-\d+$/, "");
+  function relinkDrawerSet(module, project, settings, { force = false } = {}) {
+    const linked = (module.drawers || []).filter((drawer) => drawer.facadeLink);
+    if (!linked.length) return { changed: false };
+    const custom = String(project.drawerSlideSystem).startsWith("custom:");
+    if (custom && !settings) return { changed: false };
+    if (!force && module.drawerSetKey === setKey(module, project)) return { changed: false };
+    if (!module.facadeScheme && !Object.keys(module.openingFacadeSchemes || {}).length) {
+      linked.forEach((drawer) => {
+        delete drawer.facadeLink;
+      });
+      delete module.drawerSetKey;
+      return { changed: true };
+    }
+    const fail = (error2) => ({ changed: false, error: error2 });
+    if (!module.shelfGuidesEnabled) return fail("\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B \u0432 \u0440\u0430\u0437\u0434\u0435\u043B\u0435 \xAB\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430\xBB.");
+    if (!isAligned(module)) return fail("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0435\u0439 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442.");
+    const next = clone(module);
+    repairOpeningLinks(next, project, settings);
+    const { fronts, error: planError } = linkedFronts(next, project, settings);
+    if (planError) return fail(planError);
+    const before = topDown(next).map((guide) => guide.id);
+    for (const drawer of next.drawers) {
+      if (!drawer.facadeLink) continue;
+      const id = drawer.facadeLink.guide;
+      const front = fronts.get(id), guide = next.shelfGuides.find((item2) => item2.id === id);
+      if (!front || !guide || front.guideCount !== next.shelfGuides.filter((item2) => guideScope(item2.id) === guideScope(id)).length)
+        return fail("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u043E\u0441\u044C. \u0421\u043E\u0431\u0435\u0440\u0438\u0442\u0435 \u043D\u0430\u0431\u043E\u0440 \u0437\u0430\u043D\u043E\u0432\u043E \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438\xBB.");
+      Object.assign(guide, { edge: "bottom", axisOffset_mm: front.axis });
+      if (front.openingIndex === null) next.facadeScheme = front.scheme;
+      else next.openingFacadeSchemes[front.openingIndex] = front.scheme;
+    }
+    if (topDown(next).some((guide, index) => guide.id !== before[index])) return fail("\u041E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u043F\u043E\u043C\u0435\u043D\u044F\u043B\u0438\u0441\u044C \u043C\u0435\u0441\u0442\u0430\u043C\u0438. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u0435\u0441\u0432\u044F\u0437\u0430\u043D\u043D\u044B\u0435 \u044F\u0449\u0438\u043A\u0438.");
+    const depth = slideDepth(next, project);
+    if (depth === null) return fail("\u0413\u043B\u0443\u0431\u0438\u043D\u044B \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0439 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.");
+    const tandem = project.drawerSlideSystem === DRAWER_SLIDE_BLUM_TANDEM;
+    next.drawers.forEach((drawer) => {
+      if (drawer.facadeLink && drawer.facadeLink.depth !== false) drawer.depth_mm = depth;
+    });
+    const { slots, error } = drawerGuideSlots(next, project, settings);
+    if (error) return fail(error);
+    if (slots.length !== next.drawers.length) return fail("\u0414\u0432\u0435 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u043E\u043A\u0430\u0437\u0430\u043B\u0438\u0441\u044C \u043D\u0430 \u043E\u0434\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u0435.");
+    for (const [index, drawer] of next.drawers.entries()) {
+      if (!drawer.facadeLink || drawer.facadeLink.side === false) continue;
+      const limit = boxLimit(next, project, settings, slots[index], fronts.get(drawer.facadeLink.guide));
+      const side = tallestSide(next, project, settings, limit, tandem);
+      if (!side) return fail(noSideMessage(next, project, settings, limit, index, tandem));
+      Object.assign(drawer, side);
+    }
+    next.drawerSetKey = setKey(next, project);
+    applyDrawerSet(module, next);
+    return { changed: true };
+  }
+  function applyDrawerSet(module, next) {
+    for (const key of ["facadeScheme", "openingFacadeSchemes", "shelfGuides", "shelfGuidesEnabled", "drawers", "drawerSetKey"]) {
+      if (next[key] === void 0) delete module[key];
+      else module[key] = next[key];
+    }
+  }
+  function describeDrawerSet(module, project, settings, slots) {
+    const drawers = module.drawers || [];
+    if (!isAligned(module) || !module.shelfGuidesEnabled) return drawers.map(() => ({}));
+    const guides = topDown(module), { fronts } = linkedFronts(module, project, settings);
+    return drawers.map((drawer, index) => {
+      const front = fronts.get(guides[index].id);
+      const slot = slots?.length === drawers.length ? slots[index] : null;
+      const linked = !!drawer.facadeLink && drawer.facadeLink.guide === guides[index].id;
+      const info = { ...front ? { facade: { height: front.height, linked } } : {} };
+      if (slot) {
+        const limit = boxLimit(module, project, settings, slot, linked ? front : null);
+        if (boxHeight(module, project, settings, drawer) > limit) {
+          info.tooTall = true;
+          info.suggestion = tallestSide(module, project, settings, limit, drawer.type === DRAWER_TYPE_BLUM_TANDEM);
+        }
+      }
+      return info;
+    });
+  }
+  function changeLinkedFacadeHeight(module, project, settings, drawerIndex, height) {
+    if (!Number.isFinite(height) || height <= 0) return "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0444\u0430\u0441\u0430\u0434\u0430 \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F.";
+    const link = module.drawers?.[drawerIndex]?.facadeLink;
+    const draft = clone(module);
+    const front = link && linkedFronts(draft, project, settings).fronts.get(link.guide);
+    if (!front) return "\u0424\u0430\u0441\u0430\u0434 \u044D\u0442\u043E\u0433\u043E \u044F\u0449\u0438\u043A\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D.";
+    if (front.height === round1(height)) return true;
+    setFrontHeight(front.scheme, front.row, height);
+    if (front.openingIndex === null) draft.facadeScheme = front.scheme;
+    else draft.openingFacadeSchemes[front.openingIndex] = front.scheme;
+    const result = relinkDrawerSet(draft, project, settings, { force: true });
+    if (result.error) return result.error;
+    applyDrawerSet(module, draft);
+    return true;
+  }
+  function setDrawerFacadeLink(module, project, settings, drawerIndex, enabled) {
+    const draft = clone(module), drawer = draft.drawers?.[drawerIndex];
+    if (!drawer) return "\u042F\u0449\u0438\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D.";
+    delete drawer.facadeLink;
+    if (enabled) {
+      if (!isAligned(draft)) return "\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0435\u0439 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442.";
+      drawer.facadeLink = { guide: topDown(draft)[drawerIndex].id };
+      const result = relinkDrawerSet(draft, project, settings, { force: true });
+      if (result.error) return result.error;
+    }
+    applyDrawerSet(module, draft);
+    return true;
+  }
+  function releaseMovedDrawers(module, project, settings) {
+    if (!(module.drawers || []).some((drawer) => drawer.facadeLink)) return;
+    const { fronts, error } = linkedFronts(module, project, settings);
+    if (error) return;
+    for (const drawer of module.drawers) {
+      if (!drawer.facadeLink) continue;
+      const guide = (module.shelfGuides || []).find((item2) => item2.id === drawer.facadeLink.guide), front = fronts.get(drawer.facadeLink.guide);
+      if (!guide || !front || guideY(module, guide) !== round1(module.height_mm - front.axis)) delete drawer.facadeLink;
+    }
+  }
+  function removeLinkedDrawer(module, project, settings, drawerIndex) {
+    const link = module.drawers?.[drawerIndex]?.facadeLink;
+    const front = link && linkedFronts(module, project, settings).fronts.get(link.guide);
+    module.drawers.splice(drawerIndex, 1);
+    if (!front) return;
+    const scheme = front.openingIndex === null ? module.facadeScheme : module.openingFacadeSchemes[front.openingIndex];
+    scheme.rows[front.row].guide = false;
+    const scope = guideScope(link.guide), removed = Number(link.guide.slice(scope.length + 1));
+    const rename = (id) => {
+      const number2 = guideScope(id) === scope ? Number(String(id).slice(scope.length + 1)) : 0;
+      return number2 > removed ? `${scope}-${number2 - 1}` : id;
+    };
+    module.shelfGuides = module.shelfGuides.filter((guide) => guide.id !== link.guide).map((guide) => ({ ...guide, id: rename(guide.id) }));
+    module.drawers.forEach((drawer) => {
+      if (drawer.facadeLink) drawer.facadeLink = { ...drawer.facadeLink, guide: rename(drawer.facadeLink.guide) };
+    });
+  }
+  function needsAxisOffset(project, settings) {
+    return !facadeAxisRule(project.drawerSlideSystem, settings);
+  }
+  function drillingExportProblems(module, project, settings) {
+    const drilling = calculateShelfDrilling(module, project);
+    const problems = [drilling.guidePatternError, drilling.hangerError];
+    if ((module.drawers || []).some((drawer) => drawer.facadeLink) && module.drawerSetKey !== setKey(module, project)) {
+      if (String(project.drawerSlideSystem).startsWith("custom:") && !settings) {
+        problems.push("\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0435\u0449\u0451 \u043D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u044F\u0449\u0438\u043A\u043E\u0432 \u043D\u0435\u043B\u044C\u0437\u044F \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u0442\u044C.");
+      } else {
+        const { error } = relinkDrawerSet(clone(module), project, settings);
+        problems.push(error ? `\u042F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, \u0432 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0435 \u043E\u0441\u0442\u0430\u043B\u0438\u0441\u044C \u043F\u0440\u0435\u0436\u043D\u0438\u0435 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F. ${error}` : "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u044F\u0449\u0438\u043A\u043E\u0432 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0430\u0441\u044C \u043F\u043E\u0441\u043B\u0435 \u0440\u0430\u0441\u0447\u0451\u0442\u0430 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0438. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u044D\u043A\u0441\u043F\u043E\u0440\u0442.");
+      }
+    } else if (module.shelfGuidesEnabled && module.shelfGuides?.length) {
+      for (const [index, scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))) {
+        const { error } = planScheme(module, project, settings, Number(index), scheme);
+        if (error) problems.push(`\u041F\u0440\u043E\u0451\u043C ${Number(index) + 1}: ${error}`);
+      }
+    }
+    return problems.filter(Boolean);
+  }
+
+  // src/ui/features/drawer-workspace.js
+  var DRAWER_MODULE_TYPES = /* @__PURE__ */ new Set([MODULE_TYPE_CABINET, MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION]);
+  function supportsDrawerWorkspace(module) {
+    return DRAWER_MODULE_TYPES.has(module?.type);
+  }
+  var drawerPlural = new Intl.PluralRules("ru");
+  function drawerNoun(count2) {
+    return { one: "\u044F\u0449\u0438\u043A", few: "\u044F\u0449\u0438\u043A\u0430", many: "\u044F\u0449\u0438\u043A\u043E\u0432" }[drawerPlural.select(count2)] || "\u044F\u0449\u0438\u043A\u043E\u0432";
+  }
+  function typeOptions(slideSystem, customSystem) {
+    const grass = customSystem ?? slideSystem === "grass";
+    const common = [["low", "\u041D\u0438\u0437\u043A\u0438\u0439"], ["high", "\u0412\u044B\u0441\u043E\u043A\u0438\u0439"], [DRAWER_TYPE_REAR_300, "300 \u043C\u043C"], [DRAWER_TYPE_BLUM_TANDEM, "Blum Tandem"]];
+    return grass ? [["low", "\u041D\u0438\u0437\u043A\u0438\u0439"], ["medium", "\u0421\u0440\u0435\u0434\u043D\u0438\u0439"], ...common.slice(1)] : common;
+  }
+  function buildDrawerWorkspaceViewModel({
+    modules = [],
+    guidePlan,
+    thickness = 17,
+    activeModuleId = "",
+    slideSystem = "dtc",
+    slideLabel = "DTC",
+    customSystem = null,
+    drawerSet = [],
+    setError = "",
+    thumbnail,
+    getTypeLabel = (type) => String(type || ""),
+    calculateParts
+  } = {}) {
+    const supported = modules.filter(supportsDrawerWorkspace);
+    const active = modules.find((module) => String(module.id) === String(activeModuleId)) || supported[0] || null;
+    const visibleModules = modules.filter((module) => supportsDrawerWorkspace(module) || module === active);
+    const options = typeOptions(slideSystem, customSystem);
+    const activeSupported = supportsDrawerWorkspace(active);
+    const activeCount = activeSupported ? countDrawers(active) : 0;
+    const cards = visibleModules.map((module) => ({
+      ...thumbnail ? { preview: thumbnail(module) } : {},
+      id: String(module.id),
+      typeLabel: getTypeLabel(module.type),
+      dimensions: `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C`,
+      drawersCount: supportsDrawerWorkspace(module) ? countDrawers(module) : 0,
+      copies: positiveInteger(module.qty),
+      active: module === active
+    }));
+    return {
+      empty: visibleModules.length === 0,
+      activeModuleId: active?.id || "",
+      slideLabel,
+      totalDrawers: cards.reduce((sum, card) => sum + card.drawersCount * card.copies, 0),
+      modules: cards,
+      activeModule: active ? {
+        id: String(active.id),
+        typeLabel: getTypeLabel(active.type),
+        dimensions: `${active.width_mm} \xD7 ${active.height_mm} \xD7 ${active.depth_mm} \u043C\u043C`,
+        copies: positiveInteger(active.qty),
+        guidePlan,
+        setError,
+        unsupported: !activeSupported,
+        drawers: (activeSupported ? active.drawers || [] : []).map((drawer, index) => ({
+          ...drawer,
+          index,
+          number: index + 1,
+          thickness,
+          slot: guidePlan?.slots?.length === active.drawers.length && activeCount === active.drawers.length ? guidePlan.slots[index] : null,
+          set: drawerSet[index] || {},
+          typeOptions: options,
+          slideLengths: drawerSlideLengths(drawer.type === DRAWER_TYPE_BLUM_TANDEM ? "dtc" : slideSystem),
+          calculated: calculateParts?.(active.width_mm, drawer, slideSystem) || {}
+        }))
+      } : null
+    };
+  }
+  function renderCalculation(drawer) {
+    const value = drawer.calculated || {};
+    const qty = drawerQuantity(drawer);
+    if (value.isBlumTandem) {
+      return `<span>\u0414\u043D\u043E ${value.bottomWidth}\xD7${value.bottomDepth} \xB7 ${qty} \u0448\u0442.</span><span>\u041F\u0435\u0440\u0435\u0434/\u0437\u0430\u0434 ${value.frontBackWidth}\xD7${value.frontBackHeight} \xB7 ${qty * 2} \u0448\u0442.</span><span>\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u044B ${value.sideWidth}\xD7${value.sideHeight} \xB7 ${qty * 2} \u0448\u0442.</span>`;
+    }
+    return `<span>\u0414\u043D\u043E ${value.bottomWidth}\xD7${value.bottomDepth} \xB7 ${qty} \u0448\u0442.</span><span>\u0421\u043F\u0438\u043D\u043A\u0430 ${value.rearWidth}\xD7${value.rearHeight} \xB7 ${qty} \u0448\u0442.</span>`;
+  }
+  function renderDrawerRow(drawer, total) {
+    const options = drawer.typeOptions.map(([value, label]) => `<option value="${value}" ${drawer.type === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+    const slot = drawer.slot;
+    const parts = drawer.calculated;
+    const boxHeight2 = parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + drawer.thickness;
+    const { facade, suggestion } = drawer.set;
+    const tooTall = drawer.set.tooTall || slot && boxHeight2 > slot.available;
+    const size = (value) => String(value).replace(".", ",");
+    return `
+    <article class="drawer-workspace-row" data-drawer-index="${drawer.index}">
+      <div class="drawer-workspace-row-head">
+        <strong>\u042F\u0449\u0438\u043A ${drawer.number}${facade ? `<span class="drawer-set-line"> \xB7 \u0444\u0430\u0441\u0430\u0434 ${size(facade.height)} \u043C\u043C \xB7 \u0431\u043E\u0440\u0442 ${escapeHtml(drawerSideLabel(drawer))}</span>` : ""}</strong>
+        <div class="drawer-workspace-row-actions">
+          <button class="button button-light" data-drawer-move="-1" data-drawer-index="${drawer.index}" type="button" aria-label="\u041F\u0435\u0440\u0435\u043C\u0435\u0441\u0442\u0438\u0442\u044C \u044F\u0449\u0438\u043A \u0432\u044B\u0448\u0435" ${drawer.index === 0 ? "disabled" : ""}>\u2191</button>
+          <button class="button button-light" data-drawer-move="1" data-drawer-index="${drawer.index}" type="button" aria-label="\u041F\u0435\u0440\u0435\u043C\u0435\u0441\u0442\u0438\u0442\u044C \u044F\u0449\u0438\u043A \u043D\u0438\u0436\u0435" ${drawer.index === total - 1 ? "disabled" : ""}>\u2193</button>
+          <button class="button button-light" data-drawer-duplicate data-drawer-index="${drawer.index}" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button>
+          <button class="button button-light drawer-delete" data-drawer-delete data-drawer-index="${drawer.index}" type="button">\u0423\u0434\u0430\u043B\u0438\u0442\u044C</button>
+        </div>
+      </div>
+      ${slot ? `<div class="guide-position">\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 ${slot.axis} \u043C\u043C \xB7 ${slot.estimated ? "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u043F\u0440\u0438\u043C\u0435\u0440\u043D\u043E" : "\u0414\u043E \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u0433\u0440\u0430\u043D\u0438\u0446\u044B \u043F\u043E \u043E\u0441\u0438"} ${slot.available} \u043C\u043C
+      ${slot.floorGap != null && !parts.isBlumTandem ? `<div>\u0417\u0430\u0437\u043E\u0440 \u043C\u0435\u0436\u0434\u0443 \u0434\u043D\u0438\u0449\u0430\u043C\u0438 \u2014 ${String(slot.floorGap).replace(".", ",")} \u043C\u043C</div>` : ""}
+      ${slot.pushClearanceLow && !parts.isBlumTandem ? '<strong class="facade-error">\u0414\u043B\u044F Push-to-open \u043D\u0443\u0436\u043D\u043E 58 \u043C\u043C \u043E\u0442 \u0434\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0434\u043E \u043E\u0441\u0438.</strong>' : ""}
+      ${tooTall ? `<strong class="facade-error">\u042F\u0449\u0438\u043A \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435.</strong> ${suggestion ? `<button type="button" class="button button-light" data-drawer-fit data-drawer-index="${drawer.index}">\u041F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0431\u043E\u0440\u0442: ${escapeHtml(drawerSideLabel(suggestion))}</button>` : "\u0423\u0432\u0435\u043B\u0438\u0447\u044C\u0442\u0435 \u0444\u0430\u0441\u0430\u0434 \u0438\u043B\u0438 \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u043C\u0435\u0436\u0434\u0443 \u043E\u0441\u044F\u043C\u0438."}` : ""}</div>` : ""}
+      ${facade ? `<label class="drawer-set-link"><input type="checkbox" data-drawer-link data-drawer-index="${drawer.index}" ${facade.linked ? "checked" : ""}> \u041E\u0441\u044C \u0438 \u044F\u0449\u0438\u043A \u0441\u043B\u0435\u0434\u0443\u044E\u0442 \u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u043C</label>` : ""}
+      <div class="drawer-workspace-fields">
+        ${facade?.linked ? `<label class="field"><span>\u0412\u044B\u0441\u043E\u0442\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input data-drawer-facade data-drawer-index="${drawer.index}" type="number" min="0.1" step="0.1" value="${facade.height}" /></label>` : ""}
+        <label class="field"><span>\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C</span><select data-drawer-field="depth_mm" data-drawer-index="${drawer.index}">${drawer.slideLengths.map((depth) => `<option value="${depth}" ${drawer.depth_mm === depth ? "selected" : ""}>${depth}</option>`).join("")}</select></label>
+        <label class="field"><span>\u0412\u044B\u0441\u043E\u0442\u0430 \u0431\u043E\u0440\u0442\u0430</span><select data-drawer-field="type" data-drawer-index="${drawer.index}">${options}</select></label>
+        ${drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `<label class="field"><span>\u0412\u044B\u0441\u043E\u0442\u0430 \u044F\u0449\u0438\u043A\u0430, \u043C\u043C</span><input data-drawer-field="height_mm" data-drawer-index="${drawer.index}" type="number" min="30" step="0.1" value="${drawer.height_mm}" /></label>` : `<label class="field"><span>\u0421\u043F\u0438\u043D\u043A\u0430, \u043C\u043C</span><input data-drawer-field="rearHeight_mm" data-drawer-index="${drawer.index}" type="number" min="0.1" step="0.1" placeholder="${drawer.calculated.rearHeight ?? ""}" value="${drawer.rearHeight_mm ?? ""}" title="\u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0443\u0441\u0442\u044B\u043C \u0434\u043B\u044F \u0441\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B" /></label>`}
+        <label class="field"><span>\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E</span><div class="stepper drawer-qty-stepper"><button class="stepper-button" data-drawer-step="-1" data-drawer-index="${drawer.index}" type="button">\u2212</button><input data-drawer-field="qty" data-drawer-index="${drawer.index}" type="number" min="1" step="1" value="${drawer.qty}" /><button class="stepper-button" data-drawer-step="1" data-drawer-index="${drawer.index}" type="button">+</button></div></label>
+      </div>
+      <div class="drawer-workspace-calculation">${renderCalculation(drawer)}</div>
+    </article>`;
+  }
+  function renderDrawerWorkspaceFeature({ moduleListHost, editorHost, model, callbacks = {} }) {
+    if (!moduleListHost || !editorHost) return;
+    moduleListHost.innerHTML = model.empty ? `<div class="empty">\u0412 \u043F\u0440\u043E\u0435\u043A\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u043C\u043E\u0434\u0443\u043B\u0435\u0439 \u0434\u043B\u044F \u044F\u0449\u0438\u043A\u043E\u0432.</div>` : model.modules.map((module2) => `
+      <button class="drawer-module-item${module2.active ? " is-active" : ""}" data-drawer-module-id="${escapeHtml(module2.id)}" type="button">
+        <span><strong>${escapeHtml(module2.id)}</strong><small>${escapeHtml(module2.typeLabel)}</small></span>
+        <span><b>${module2.drawersCount}</b><small>${drawerNoun(module2.drawersCount)}</small></span>
+        ${module2.preview ? `<span class="workspace-module-preview">${module2.preview}</span>` : ""}
+        <small class="workspace-module-dimensions">${escapeHtml(module2.dimensions)}${module2.copies > 1 ? ` \xB7 \xD7${module2.copies}` : ""}</small>
+      </button>`).join("");
+    const module = model.activeModule;
+    if (!module) {
+      editorHost.innerHTML = `<div class="empty drawer-workspace-empty">\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0448\u043A\u0430\u0444, \u043C\u043E\u0439\u043A\u0443 \u0438\u043B\u0438 \u0438\u043D\u0434\u0443\u043A\u0446\u0438\u044E, \u0447\u0442\u043E\u0431\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u044F\u0449\u0438\u043A\u0438.</div>`;
+    } else if (module.unsupported) {
+      editorHost.innerHTML = `<div class="drawer-workspace-module-head"><div><h2>${escapeHtml(module.id)} \xB7 ${escapeHtml(module.typeLabel)}</h2><p>${escapeHtml(module.dimensions)}</p></div></div><div class="empty drawer-workspace-empty">\u0423 \u044D\u0442\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u043C\u043E\u0434\u0443\u043B\u044F \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u044B. \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0440\u0443\u0433\u043E\u0439 \u043C\u043E\u0434\u0443\u043B\u044C \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u0438 \u043D\u0435\u043E\u0431\u0445\u043E\u0434\u0438\u043C\u043E\u0441\u0442\u0438.</div>`;
+    } else {
+      editorHost.innerHTML = `
+      <div class="drawer-workspace-module-head">
+        <div><h2>${escapeHtml(module.id)} \xB7 ${escapeHtml(module.typeLabel)}</h2><p>${escapeHtml(module.dimensions)}${module.copies > 1 ? ` \xB7 ${module.copies} \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0430` : ""}</p></div>
+        <div class="drawer-import-actions"><button class="button button-light" type="button" data-import-guides ${module.guidePlan?.slots ? "" : "disabled"}>\u0412\u0437\u044F\u0442\u044C \u0438\u0437 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438${module.guidePlan?.slots ? " \xB7 " + module.guidePlan.slots.length : ""}</button>
+        <button class="button button-light" data-drawer-add type="button">\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u044F\u0449\u0438\u043A</button>
+        <button class="button button-primary" data-drawer-set type="button">\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</button></div>
+      </div>
+      ${module.setError ? `<p class="facade-error" role="status">\u042F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${escapeHtml(module.setError)}</p>` : ""}
+      <div class="drawer-workspace-readonly" aria-label="\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u043E\u0434\u0443\u043B\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F">${module.guidePlan?.error || (module.drawers.some((drawer) => drawer.set.facade?.linked) ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0444\u0430\u0441\u0430\u0434\u0430, \u0438 \u043E\u0441\u044C, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0438 \u0431\u043E\u0440\u0442 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F. \u0411\u043E\u0440\u0442 \u0438\u043B\u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0430, \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E, \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." : "") || "\u041E\u0434\u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043E\u0441\u044C, \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437. \u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u0412\u044B\u0441\u043E\u0442\u044B \u043E\u0440\u0438\u0435\u043D\u0442\u0438\u0440\u043E\u0432\u043E\u0447\u043D\u044B\u0435, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B."}</div>
+      <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">\u0412 \u044D\u0442\u043E\u043C \u043C\u043E\u0434\u0443\u043B\u0435 \u044F\u0449\u0438\u043A\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438\xBB, \u0447\u0442\u043E\u0431\u044B \u0441\u0440\u0430\u0437\u0443 \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u044B, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438 \u044F\u0449\u0438\u043A\u0438.</div>`}</div>`;
+    }
+    moduleListHost.querySelectorAll("[data-drawer-module-id]").forEach((button2) => button2.addEventListener("click", () => callbacks.onSelectModule?.(button2.dataset.drawerModuleId)));
+    editorHost.querySelector("[data-import-guides]")?.addEventListener("click", () => callbacks.onImportGuides?.());
+    editorHost.querySelector("[data-drawer-add]")?.addEventListener("click", () => callbacks.onAdd?.());
+    editorHost.querySelector("[data-drawer-set]")?.addEventListener("click", () => callbacks.onDrawerSet?.());
+    editorHost.querySelectorAll("[data-drawer-fit]").forEach((button2) => button2.addEventListener("click", () => callbacks.onFit?.(Number(button2.dataset.drawerIndex))));
+    editorHost.querySelectorAll("[data-drawer-link]").forEach((input) => input.addEventListener("change", () => callbacks.onLink?.(Number(input.dataset.drawerIndex), input.checked)));
+    editorHost.querySelectorAll("[data-drawer-facade]").forEach((input) => input.addEventListener("change", () => callbacks.onFacadeHeight?.(Number(input.dataset.drawerIndex), input.valueAsNumber)));
+    editorHost.querySelectorAll("[data-drawer-delete]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDelete?.(Number(button2.dataset.drawerIndex))));
+    editorHost.querySelectorAll("[data-drawer-duplicate]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDuplicate?.(Number(button2.dataset.drawerIndex))));
+    editorHost.querySelectorAll("[data-drawer-move]").forEach((button2) => button2.addEventListener("click", () => callbacks.onMove?.(Number(button2.dataset.drawerIndex), Number(button2.dataset.drawerMove))));
+    editorHost.querySelectorAll("[data-drawer-step]").forEach((button2) => button2.addEventListener("click", () => callbacks.onStep?.(Number(button2.dataset.drawerIndex), Number(button2.dataset.drawerStep))));
+    editorHost.querySelectorAll("[data-drawer-field]").forEach((input) => {
+      const commit = () => callbacks.onCommit?.(Number(input.dataset.drawerIndex), input.dataset.drawerField, input.value);
+      input.addEventListener("change", commit);
+      if (input.tagName === "INPUT") input.addEventListener("blur", commit);
+    });
+  }
+
+  // src/ui/features/drawer-set-wizard.js
+  var PICTURES = [["equal", "\u0420\u0430\u0432\u043D\u044B\u0435", [1, 1, 1]], ["low-top", "\u0412\u0435\u0440\u0445\u043D\u0438\u0439 \u043D\u0438\u0437\u043A\u0438\u0439", [1, 2, 2]], ["own", "\u0421\u0432\u043E\u0438 \u0432\u044B\u0441\u043E\u0442\u044B", [3, 1, 2]]];
+  var number = (value) => String(round1(value)).replace(".", ",");
+  var axisWord = (count2) => ({ one: "\u043E\u0441\u044C", few: "\u043E\u0441\u0438" })[new Intl.PluralRules("ru").select(count2)] || "\u043E\u0441\u0435\u0439";
+  function pictureIcon(weights) {
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let y = 3;
+    return `<svg viewBox="0 0 48 52" aria-hidden="true" focusable="false">${weights.map((weight) => {
+      const h = 46 * weight / total, top = y;
+      y += h;
+      return `<rect x="4" y="${top + 1}" width="40" height="${h - 2}" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M19 ${top + h / 2}h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`;
+    }).join("")}</svg>`;
+  }
+  function previewSvg(module, project, plan, drawers, openings) {
+    const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = project.materialThickness_mm * scale;
+    const w = module.width_mm * scale, h = module.height_mm * scale;
+    const shelves = openings.slice(0, -1).map((opening) => `<rect x="${t}" y="${opening.end * scale}" width="${w - 2 * t}" height="${t}" class="ds-board"/>`).join("");
+    const fronts = plan.fronts.map((front, index) => {
+      const y = front.top * scale, fh = front.height * scale, side = drawers?.[index];
+      const big = fh > 34;
+      return `<rect x="${plan.left * scale}" y="${y}" width="${plan.width * scale}" height="${fh}" rx="1.5" class="ds-front"/>
+      ${fh > 11 ? `<text x="${w / 2}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
+      ${big && side ? `<text x="${w / 2}" y="${y + fh / 2 + 9}" class="ds-side">\u0431\u043E\u0440\u0442 ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
+    }).join("");
+    return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}</svg>`;
+  }
+  function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
+    documentRef.querySelector(".drawer-set-dialog")?.remove();
+    const openings = drawerSetOpenings(module, project);
+    const savedScheme = (scope) => copyFacades(scope === null ? module.facadeScheme : module.openingFacadeSchemes?.[scope]);
+    const largest = openings.reduce((best, opening) => opening.clearance > best.clearance ? opening : best, openings[0]);
+    const askOffset = needsAxisOffset(project, settings);
+    const state2 = { scope: null, count: 3, picture: "equal", inset: false, scheme: null, next: null, last: null };
+    const previousFocus = documentRef.activeElement;
+    let result = null;
+    const readOffsets = () => askOffset ? { next: state2.next, last: state2.last ?? state2.next } : null;
+    function rebuild() {
+      state2.scheme = drawerSetScheme(module, project, {
+        openingIndex: state2.scope,
+        count: state2.count,
+        picture: state2.picture === "own" ? "equal" : state2.picture,
+        inset: state2.inset,
+        offsets: readOffsets()
+      });
+    }
+    function countLimit() {
+      if (askOffset && !(state2.next > 0)) return DRAWER_SET_MAX;
+      for (let count2 = DRAWER_SET_MAX; count2 > 0; count2 -= 1) {
+        const scheme = drawerSetScheme(module, project, { openingIndex: state2.scope, count: count2, inset: state2.inset, offsets: readOffsets() });
+        if (buildDrawerSet(module, project, settings, { openingIndex: state2.scope, scheme }).module) return count2;
+      }
+      return 0;
+    }
+    function chooseScope(scope) {
+      state2.scope = scope;
+      const saved = savedScheme(scope);
+      if (saved && saved.rows.length <= DRAWER_SET_MAX) {
+        Object.assign(state2, { scheme: saved, count: saved.rows.length, picture: "own", inset: saved.inset === true });
+        saved.rows.forEach((row) => {
+          row.guide = true;
+        });
+        if (askOffset) Object.assign(state2, { last: saved.rows.at(-1).offset, next: saved.rows[0].offset });
+      } else {
+        state2.inset = scope !== null;
+        if (state2.picture === "own") state2.picture = "equal";
+        state2.count = Math.max(1, Math.min(3, countLimit()));
+        rebuild();
+      }
+    }
+    const dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog drawer-set-dialog";
+    dialog.setAttribute("aria-labelledby", "drawer-set-title");
+    dialog.innerHTML = `<form class="visual-create-form" novalidate>
+    <header class="visual-create-head"><div><h2 id="drawer-set-title">\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</h2><p>${escapeHtml(module.id)} \xB7 ${number(module.width_mm)} \xD7 ${number(module.height_mm)} \xD7 ${number(module.depth_mm)} \u043C\u043C</p></div>
+      <button class="vc-close" type="button" data-ds-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="drawer-set-body">
+      <div class="drawer-set-controls">
+        ${openings.length > 1 ? `<label class="vc-field"><span>\u0413\u0434\u0435 \u0441\u0434\u0435\u043B\u0430\u0442\u044C \u044F\u0449\u0438\u043A\u0438</span><select data-ds-scope><option value="all">\u0412\u0435\u0441\u044C \u043A\u043E\u0440\u043F\u0443\u0441</option>${openings.map((opening) => `<option value="${opening.index}">\u041F\u0440\u043E\u0451\u043C ${opening.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${number(opening.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
+        <div class="vc-field"><span id="ds-count-label">\u0421\u043A\u043E\u043B\u044C\u043A\u043E \u044F\u0449\u0438\u043A\u043E\u0432</span><div class="ds-counts" role="group" aria-labelledby="ds-count-label">${Array.from({ length: DRAWER_SET_MAX }, (_, i) => `<button type="button" data-ds-count="${i + 1}">${i + 1}</button>`).join("")}</div></div>
+        <div class="vc-field"><span id="ds-picture-label">\u041A\u0430\u043A \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u044B</span><div class="ds-pictures" role="group" aria-labelledby="ds-picture-label">${PICTURES.map(([key, label, weights]) => `<button type="button" data-ds-picture="${key}">${pictureIcon(weights)}<span>${label}</span></button>`).join("")}</div></div>
+        <div class="ds-heights" data-ds-heights></div>
+        ${askOffset ? `<div class="ds-offsets"><label class="vc-field"><span>\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" data-ds-offset="next"></label><label class="vc-field"><span>\u0423 \u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" data-ds-offset="last"></label><p class="vc-hint">\u0414\u043B\u044F \u044D\u0442\u043E\u0439 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F\u044B \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.</p></div>` : ""}
+        <label class="vc-check"><input type="checkbox" data-ds-inset> \u0412\u043A\u043B\u0430\u0434\u043D\u044B\u0435 \u0444\u0430\u0441\u0430\u0434\u044B, \u0432\u043D\u0443\u0442\u0440\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</label>
+      </div>
+      <div class="drawer-set-preview" data-ds-preview></div>
+      <div class="drawer-set-result" role="status"><p class="vc-errors" data-ds-error hidden></p><p class="vc-hint" data-ds-note></p></div>
+    </div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-ds-close>\u041E\u0442\u043C\u0435\u043D\u0430</button><button type="submit" class="button button-primary" data-vc-submit>\u0413\u043E\u0442\u043E\u0432\u043E</button></footer>
+  </form>`;
+    const q = (selector) => dialog.querySelector(selector);
+    function renderHeights() {
+      q("[data-ds-heights]").hidden = state2.picture !== "own";
+      if (state2.picture !== "own") return;
+      q("[data-ds-heights]").innerHTML = state2.scheme.rows.map((row, index) => `<label class="vc-field"><span>\u0424\u0430\u0441\u0430\u0434 ${index + 1}${index === 0 ? " \xB7 \u0432\u0435\u0440\u0445\u043D\u0438\u0439" : ""}<small data-ds-auto="${index}"></small></span><input type="number" min="0.1" step="0.1" data-ds-height="${index}"></label>`).join("");
+      dialog.querySelectorAll("[data-ds-height]").forEach((input) => {
+        input.addEventListener("input", () => {
+          if (!(input.valueAsNumber > 0)) return;
+          setFrontHeight(state2.scheme, Number(input.dataset.dsHeight), input.valueAsNumber);
+          update();
+        });
+        input.addEventListener("blur", update);
+      });
+    }
+    function update() {
+      fitDrawerSetScheme(module, project, state2.scope, state2.scheme);
+      const most = countLimit();
+      dialog.querySelectorAll("[data-ds-count]").forEach((button2) => {
+        button2.setAttribute("aria-pressed", String(Number(button2.dataset.dsCount) === state2.count));
+        button2.classList.toggle("is-too-many", Number(button2.dataset.dsCount) > most);
+      });
+      dialog.querySelectorAll("[data-ds-picture]").forEach((button2) => {
+        button2.setAttribute("aria-pressed", String(button2.dataset.dsPicture === state2.picture));
+        button2.disabled = state2.count === 1 && button2.dataset.dsPicture === "low-top";
+      });
+      dialog.querySelectorAll("[data-ds-height]").forEach((input) => {
+        const row = state2.scheme.rows[Number(input.dataset.dsHeight)];
+        if (input !== documentRef.activeElement) input.value = row.height;
+        dialog.querySelector(`[data-ds-auto="${input.dataset.dsHeight}"]`).textContent = row.locked ? "" : " \xB7 \u0430\u0432\u0442\u043E";
+      });
+      q("[data-ds-inset]").checked = state2.inset;
+      if (askOffset && !(state2.next > 0)) result = { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0441\u0438 \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.", plan: null };
+      else result = buildDrawerSet(module, project, settings, { openingIndex: state2.scope, scheme: state2.scheme, idPrefix: Date.now().toString(36) });
+      if (result.plan) q("[data-ds-preview]").innerHTML = previewSvg(module, project, result.plan, result.drawers, openings);
+      else if (result.error && !askOffset) q("[data-ds-preview]").innerHTML = "";
+      q("[data-ds-error]").hidden = !result.error;
+      q("[data-ds-error]").textContent = [result.error, most && state2.count > most ? `\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u043D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435: ${most}.` : ""].filter(Boolean).join(" ");
+      q("[data-vc-submit]").disabled = !!result.error;
+      const old = drawerSetReplaces(module, project, state2.scope), notes = [];
+      if (result.module) notes.push(`\u0421\u043E\u0437\u0434\u0430\u0434\u0438\u043C ${state2.count} ${drawerNoun(state2.count)}: \u0444\u0430\u0441\u0430\u0434\u044B, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438 \u043A\u043E\u0440\u043E\u0431\u0430 \u0433\u043B\u0443\u0431\u0438\u043D\u043E\u0439 ${result.drawers[0].depth_mm} \u043C\u043C.`);
+      if (old.drawers || old.guides) notes.push(`\u0417\u0430\u043C\u0435\u043D\u0438\u043C \u0442\u043E, \u0447\u0442\u043E \u0435\u0441\u0442\u044C \u0441\u0435\u0439\u0447\u0430\u0441: ${old.drawers} ${drawerNoun(old.drawers)}, ${old.guides} ${axisWord(old.guides)}.`);
+      if (old.otherSchemes) notes.push(state2.scope === null ? "\u0421\u0445\u0435\u043C\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u043E\u0451\u043C\u043E\u0432 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B." : "\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0432\u0441\u0435\u0433\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0431\u0443\u0434\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u0430.");
+      q("[data-ds-note]").textContent = notes.join(" ");
+    }
+    const refresh = () => {
+      renderHeights();
+      update();
+    };
+    const close = () => {
+      if (dialog.open) dialog.close();
+      else dialog.remove();
+    };
+    if (q("[data-ds-scope]")) q("[data-ds-scope]").addEventListener("change", (event) => {
+      chooseScope(event.target.value === "all" ? null : Number(event.target.value));
+      refresh();
+    });
+    dialog.querySelectorAll("[data-ds-count]").forEach((button2) => button2.addEventListener("click", () => {
+      state2.count = Number(button2.dataset.dsCount);
+      if (state2.count === 1 && state2.picture === "low-top") state2.picture = "equal";
+      rebuild();
+      refresh();
+    }));
+    dialog.querySelectorAll("[data-ds-picture]").forEach((button2) => button2.addEventListener("click", () => {
+      const own = button2.dataset.dsPicture === "own";
+      state2.picture = button2.dataset.dsPicture;
+      if (!own) rebuild();
+      refresh();
+    }));
+    q("[data-ds-inset]").addEventListener("change", (event) => {
+      state2.inset = event.target.checked;
+      rebuild();
+      refresh();
+    });
+    dialog.querySelectorAll("[data-ds-offset]").forEach((input) => {
+      input.addEventListener("input", () => {
+        state2[input.dataset.dsOffset] = input.valueAsNumber > 0 ? input.valueAsNumber : null;
+        const offsets = readOffsets();
+        state2.scheme.rows.forEach((row, index, rows) => {
+          row.offset = index === rows.length - 1 ? offsets.last : offsets.next;
+        });
+        update();
+      });
+    });
+    dialog.querySelectorAll("[data-ds-close]").forEach((button2) => button2.addEventListener("click", close));
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      previousFocus?.focus?.();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) close();
+    });
+    q("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!result?.module) return;
+      onApply?.(result.module, state2.count);
+      close();
+    });
+    const preferred = Number.isInteger(openingIndex) && openings[openingIndex] ? openingIndex : module.facadeScheme || openings.length < 2 ? null : largest.index;
+    chooseScope(preferred);
+    if (q("[data-ds-scope]")) q("[data-ds-scope]").value = preferred === null ? "all" : String(preferred);
+    if (askOffset) for (const key of ["next", "last"]) q(`[data-ds-offset="${key}"]`).value = state2[key] ?? "";
+    documentRef.body.append(dialog);
+    refresh();
+    dialog.showModal();
+    q(`[data-ds-count="${state2.count}"]`)?.focus({ preventScroll: true });
+    return dialog;
+  }
+
   // src/ui/features/facade-editor.js
   var presets = [
     ["\u041E\u0434\u0438\u043D \u0444\u0430\u0441\u0430\u0434", [1]],
@@ -3703,9 +4546,10 @@
     };
     el("save").onclick = () => {
       if (!saveDraft()) return;
+      const linked = m.drawers?.some((drawer) => drawer.facadeLink);
       summary();
       sources();
-      message(save() ? "\u0421\u0445\u0435\u043C\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430. \u0414\u043B\u044F \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0439 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u043A \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0435\xBB." : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0441\u0445\u0435\u043C\u0443.");
+      message(save() ? linked && !relinkDrawerSet(m, state2, settings).error ? "\u0421\u0445\u0435\u043C\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430. \u0421\u0432\u044F\u0437\u0430\u043D\u043D\u044B\u0435 \u043E\u0441\u0438 \u0438 \u044F\u0449\u0438\u043A\u0438 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B." : "\u0421\u0445\u0435\u043C\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430. \u0414\u043B\u044F \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0439 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u043A \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0435\xBB." : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0441\u0445\u0435\u043C\u0443.");
     };
     el("apply").onclick = () => {
       const plan = planDraft();
@@ -3858,7 +4702,7 @@
   var color = (n) => palette[(n - 1) % palette.length];
   var position = (r) => [r.x, r.y, r.w, r.h].join("/");
   var partLabel = (p) => `${escapeHtml(p.moduleId)} \xB7 ${dim(p)} \u043C\u043C`;
-  function diagram(sheet, stock, number) {
+  function diagram(sheet, stock, number2) {
     const parts = sheet.pieces.map((p) => {
       const short = Math.min(p.w, p.h);
       const font = Math.min(stock.w / 31, short / 3.7, p.w / Math.max(4, (String(p.id).length + 4 + String(p.moduleId).length) * 0.78));
@@ -3872,9 +4716,9 @@
       ${small ? "" : `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 + 0.88 * size}" font-size="${Math.min(size * 0.83, p.w / 8)}">${dim(p)}</text>`}
     </g>`;
     }).join("");
-    return `<svg class="bc-diagram" viewBox="0 0 ${stock.w} ${stock.h}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u043B\u0438\u0441\u0442\u0430 ${number}, \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u0441\u043B\u0435 \u0442\u043E\u0440\u0446\u043E\u0432\u043A\u0438" text-anchor="middle" fill="#1b392e">
-    <defs><pattern id="bc-rest-${number}" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32L32 0" stroke="#d5d2c9" stroke-width="3"/></pattern></defs>
-    <rect width="100%" height="100%" fill="url(#bc-rest-${number})"/>${parts}
+    return `<svg class="bc-diagram" viewBox="0 0 ${stock.w} ${stock.h}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u043B\u0438\u0441\u0442\u0430 ${number2}, \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u0441\u043B\u0435 \u0442\u043E\u0440\u0446\u043E\u0432\u043A\u0438" text-anchor="middle" fill="#1b392e">
+    <defs><pattern id="bc-rest-${number2}" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32L32 0" stroke="#d5d2c9" stroke-width="3"/></pattern></defs>
+    <rect width="100%" height="100%" fill="url(#bc-rest-${number2})"/>${parts}
   </svg>`;
   }
   function stepsHtml(sheet) {
@@ -4033,7 +4877,7 @@
   function pieceId(piece, index = 0) {
     return String(piece?.pieceInstanceId || `${String(piece?.detailId || "piece")}:${index + 1}`);
   }
-  function clone(value) {
+  function clone2(value) {
     return typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
   }
   function sectionSort(left, right) {
@@ -4057,7 +4901,7 @@
     };
   }
   function recalculateDraft(draft) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const kerf_mm = next.settings.kerf_mm;
     next.sections = next.sections.map((section) => ({
       ...section,
@@ -4147,10 +4991,10 @@
     return recalculateDraft(draft);
   }
   function cloneStripMixerDraft(draft) {
-    return clone(draft);
+    return clone2(draft);
   }
   function movePieceToBuffer(draft, sectionKey, pieceInstanceId) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const location = findPieceLocation(next, sectionKey, pieceInstanceId);
     if (!location) return next;
     const [piece] = location.strip.cuts.splice(location.index, 1);
@@ -4160,17 +5004,17 @@
     return recalculateDraft(next);
   }
   function insertPieceFromBuffer(draft, sectionKey, pieceInstanceId, stripId, position2 = Infinity) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const section = findSection(next, sectionKey);
     const strip = findStrip(section, stripId);
     const catalogPiece = next.pieceCatalog.find((piece) => piece.pieceInstanceId === pieceInstanceId);
     if (!section || !strip || !catalogPiece || !removeFromBuffer(next.buffers, sectionKey, pieceInstanceId)) return next;
     const index = Math.max(0, Math.min(Number.isFinite(Number(position2)) ? Number(position2) : strip.cuts.length, strip.cuts.length));
-    strip.cuts.splice(index, 0, clone(catalogPiece));
+    strip.cuts.splice(index, 0, clone2(catalogPiece));
     return recalculateDraft(next);
   }
   function movePiece(draft, sectionKey, pieceInstanceId, targetStripId, position2 = Infinity) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const location = findPieceLocation(next, sectionKey, pieceInstanceId);
     const target = findStrip(findSection(next, sectionKey), targetStripId);
     if (!location || !target) return next;
@@ -4182,8 +5026,8 @@
     return recalculateDraft(next);
   }
   function swapPieces(draft, sectionKey, firstPieceInstanceId, secondPieceInstanceId) {
-    if (!firstPieceInstanceId || firstPieceInstanceId === secondPieceInstanceId) return clone(draft);
-    const next = clone(draft);
+    if (!firstPieceInstanceId || firstPieceInstanceId === secondPieceInstanceId) return clone2(draft);
+    const next = clone2(draft);
     const first = findPieceLocation(next, sectionKey, firstPieceInstanceId);
     const second = findPieceLocation(next, sectionKey, secondPieceInstanceId);
     if (!first || !second) return next;
@@ -4193,7 +5037,7 @@
     return recalculateDraft(next);
   }
   function createMixerStrip(draft, sectionKey) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const section = findSection(next, sectionKey);
     if (!section) return next;
     section.strips.push(recalculateStrip({
@@ -4206,7 +5050,7 @@
     return next;
   }
   function deleteMixerStrip(draft, sectionKey, stripId) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const section = findSection(next, sectionKey);
     const strip = findStrip(section, stripId);
     if (!section || !strip || strip.cuts.length) return next;
@@ -6177,148 +7021,6 @@
     };
   }
 
-  // src/ui/features/drawer-workspace.js
-  var DRAWER_MODULE_TYPES = /* @__PURE__ */ new Set([MODULE_TYPE_CABINET, MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION]);
-  function supportsDrawerWorkspace(module) {
-    return DRAWER_MODULE_TYPES.has(module?.type);
-  }
-  var drawerPlural = new Intl.PluralRules("ru");
-  function drawerNoun(count2) {
-    return { one: "\u044F\u0449\u0438\u043A", few: "\u044F\u0449\u0438\u043A\u0430", many: "\u044F\u0449\u0438\u043A\u043E\u0432" }[drawerPlural.select(count2)] || "\u044F\u0449\u0438\u043A\u043E\u0432";
-  }
-  function typeOptions(slideSystem, customSystem) {
-    const grass = customSystem ?? slideSystem === "grass";
-    const common = [["low", "\u041D\u0438\u0437\u043A\u0438\u0439"], ["high", "\u0412\u044B\u0441\u043E\u043A\u0438\u0439"], [DRAWER_TYPE_REAR_300, "300 \u043C\u043C"], [DRAWER_TYPE_BLUM_TANDEM, "Blum Tandem"]];
-    return grass ? [["low", "\u041D\u0438\u0437\u043A\u0438\u0439"], ["medium", "\u0421\u0440\u0435\u0434\u043D\u0438\u0439"], ...common.slice(1)] : common;
-  }
-  function buildDrawerWorkspaceViewModel({
-    modules = [],
-    guidePlan,
-    thickness = 17,
-    activeModuleId = "",
-    slideSystem = "dtc",
-    slideLabel = "DTC",
-    customSystem = null,
-    thumbnail,
-    getTypeLabel = (type) => String(type || ""),
-    calculateParts
-  } = {}) {
-    const supported = modules.filter(supportsDrawerWorkspace);
-    const active = modules.find((module) => String(module.id) === String(activeModuleId)) || supported[0] || null;
-    const visibleModules = modules.filter((module) => supportsDrawerWorkspace(module) || module === active);
-    const options = typeOptions(slideSystem, customSystem);
-    const activeSupported = supportsDrawerWorkspace(active);
-    const activeCount = activeSupported ? countDrawers(active) : 0;
-    const cards = visibleModules.map((module) => ({
-      ...thumbnail ? { preview: thumbnail(module) } : {},
-      id: String(module.id),
-      typeLabel: getTypeLabel(module.type),
-      dimensions: `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C`,
-      drawersCount: supportsDrawerWorkspace(module) ? countDrawers(module) : 0,
-      copies: positiveInteger(module.qty),
-      active: module === active
-    }));
-    return {
-      empty: visibleModules.length === 0,
-      activeModuleId: active?.id || "",
-      slideLabel,
-      totalDrawers: cards.reduce((sum, card) => sum + card.drawersCount * card.copies, 0),
-      modules: cards,
-      activeModule: active ? {
-        id: String(active.id),
-        typeLabel: getTypeLabel(active.type),
-        dimensions: `${active.width_mm} \xD7 ${active.height_mm} \xD7 ${active.depth_mm} \u043C\u043C`,
-        copies: positiveInteger(active.qty),
-        guidePlan,
-        unsupported: !activeSupported,
-        drawers: (activeSupported ? active.drawers || [] : []).map((drawer, index) => ({
-          ...drawer,
-          index,
-          number: index + 1,
-          thickness,
-          slot: guidePlan?.slots?.length === active.drawers.length && activeCount === active.drawers.length ? guidePlan.slots[index] : null,
-          typeOptions: options,
-          slideLengths: drawerSlideLengths(drawer.type === DRAWER_TYPE_BLUM_TANDEM ? "dtc" : slideSystem),
-          calculated: calculateParts?.(active.width_mm, drawer, slideSystem) || {}
-        }))
-      } : null
-    };
-  }
-  function renderCalculation(drawer) {
-    const value = drawer.calculated || {};
-    const qty = drawerQuantity(drawer);
-    if (value.isBlumTandem) {
-      return `<span>\u0414\u043D\u043E ${value.bottomWidth}\xD7${value.bottomDepth} \xB7 ${qty} \u0448\u0442.</span><span>\u041F\u0435\u0440\u0435\u0434/\u0437\u0430\u0434 ${value.frontBackWidth}\xD7${value.frontBackHeight} \xB7 ${qty * 2} \u0448\u0442.</span><span>\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u044B ${value.sideWidth}\xD7${value.sideHeight} \xB7 ${qty * 2} \u0448\u0442.</span>`;
-    }
-    return `<span>\u0414\u043D\u043E ${value.bottomWidth}\xD7${value.bottomDepth} \xB7 ${qty} \u0448\u0442.</span><span>\u0421\u043F\u0438\u043D\u043A\u0430 ${value.rearWidth}\xD7${value.rearHeight} \xB7 ${qty} \u0448\u0442.</span>`;
-  }
-  function renderDrawerRow(drawer, total) {
-    const options = drawer.typeOptions.map(([value, label]) => `<option value="${value}" ${drawer.type === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
-    const slot = drawer.slot;
-    const parts = drawer.calculated;
-    const boxHeight = parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + drawer.thickness;
-    return `
-    <article class="drawer-workspace-row" data-drawer-index="${drawer.index}">
-      <div class="drawer-workspace-row-head">
-        <strong>\u042F\u0449\u0438\u043A ${drawer.number}</strong>
-        <div class="drawer-workspace-row-actions">
-          <button class="button button-light" data-drawer-move="-1" data-drawer-index="${drawer.index}" type="button" aria-label="\u041F\u0435\u0440\u0435\u043C\u0435\u0441\u0442\u0438\u0442\u044C \u044F\u0449\u0438\u043A \u0432\u044B\u0448\u0435" ${drawer.index === 0 ? "disabled" : ""}>\u2191</button>
-          <button class="button button-light" data-drawer-move="1" data-drawer-index="${drawer.index}" type="button" aria-label="\u041F\u0435\u0440\u0435\u043C\u0435\u0441\u0442\u0438\u0442\u044C \u044F\u0449\u0438\u043A \u043D\u0438\u0436\u0435" ${drawer.index === total - 1 ? "disabled" : ""}>\u2193</button>
-          <button class="button button-light" data-drawer-duplicate data-drawer-index="${drawer.index}" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button>
-          <button class="button button-light drawer-delete" data-drawer-delete data-drawer-index="${drawer.index}" type="button">\u0423\u0434\u0430\u043B\u0438\u0442\u044C</button>
-        </div>
-      </div>
-      ${slot ? `<div class="guide-position">\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 ${slot.axis} \u043C\u043C \xB7 ${slot.estimated ? "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u043F\u0440\u0438\u043C\u0435\u0440\u043D\u043E" : "\u0414\u043E \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u0433\u0440\u0430\u043D\u0438\u0446\u044B \u043F\u043E \u043E\u0441\u0438"} ${slot.available} \u043C\u043C
-      ${slot.floorGap != null && !parts.isBlumTandem ? `<div>\u0417\u0430\u0437\u043E\u0440 \u043C\u0435\u0436\u0434\u0443 \u0434\u043D\u0438\u0449\u0430\u043C\u0438 \u2014 ${String(slot.floorGap).replace(".", ",")} \u043C\u043C</div>` : ""}
-      ${slot.pushClearanceLow && !parts.isBlumTandem ? '<strong class="facade-error">\u0414\u043B\u044F Push-to-open \u043D\u0443\u0436\u043D\u043E 58 \u043C\u043C \u043E\u0442 \u0434\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0434\u043E \u043E\u0441\u0438.</strong>' : ""}
-      ${boxHeight > slot.available ? '<strong class="facade-error">\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u044F\u0449\u0438\u043A\u0430</strong>' : ""}</div>` : ""}
-      <div class="drawer-workspace-fields">
-        <label class="field"><span>\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C</span><select data-drawer-field="depth_mm" data-drawer-index="${drawer.index}">${drawer.slideLengths.map((depth) => `<option value="${depth}" ${drawer.depth_mm === depth ? "selected" : ""}>${depth}</option>`).join("")}</select></label>
-        <label class="field"><span>\u0412\u044B\u0441\u043E\u0442\u0430 \u0431\u043E\u0440\u0442\u0430</span><select data-drawer-field="type" data-drawer-index="${drawer.index}">${options}</select></label>
-        ${drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `<label class="field"><span>\u0412\u044B\u0441\u043E\u0442\u0430 \u044F\u0449\u0438\u043A\u0430, \u043C\u043C</span><input data-drawer-field="height_mm" data-drawer-index="${drawer.index}" type="number" min="30" step="0.1" value="${drawer.height_mm}" /></label>` : `<label class="field"><span>\u0421\u043F\u0438\u043D\u043A\u0430, \u043C\u043C</span><input data-drawer-field="rearHeight_mm" data-drawer-index="${drawer.index}" type="number" min="0.1" step="0.1" placeholder="${drawer.calculated.rearHeight ?? ""}" value="${drawer.rearHeight_mm ?? ""}" title="\u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0443\u0441\u0442\u044B\u043C \u0434\u043B\u044F \u0441\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u044B" /></label>`}
-        <label class="field"><span>\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E</span><div class="stepper drawer-qty-stepper"><button class="stepper-button" data-drawer-step="-1" data-drawer-index="${drawer.index}" type="button">\u2212</button><input data-drawer-field="qty" data-drawer-index="${drawer.index}" type="number" min="1" step="1" value="${drawer.qty}" /><button class="stepper-button" data-drawer-step="1" data-drawer-index="${drawer.index}" type="button">+</button></div></label>
-      </div>
-      <div class="drawer-workspace-calculation">${renderCalculation(drawer)}</div>
-    </article>`;
-  }
-  function renderDrawerWorkspaceFeature({ moduleListHost, editorHost, model, callbacks = {} }) {
-    if (!moduleListHost || !editorHost) return;
-    moduleListHost.innerHTML = model.empty ? `<div class="empty">\u0412 \u043F\u0440\u043E\u0435\u043A\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u043C\u043E\u0434\u0443\u043B\u0435\u0439 \u0434\u043B\u044F \u044F\u0449\u0438\u043A\u043E\u0432.</div>` : model.modules.map((module2) => `
-      <button class="drawer-module-item${module2.active ? " is-active" : ""}" data-drawer-module-id="${escapeHtml(module2.id)}" type="button">
-        <span><strong>${escapeHtml(module2.id)}</strong><small>${escapeHtml(module2.typeLabel)}</small></span>
-        <span><b>${module2.drawersCount}</b><small>${drawerNoun(module2.drawersCount)}</small></span>
-        ${module2.preview ? `<span class="workspace-module-preview">${module2.preview}</span>` : ""}
-        <small class="workspace-module-dimensions">${escapeHtml(module2.dimensions)}${module2.copies > 1 ? ` \xB7 \xD7${module2.copies}` : ""}</small>
-      </button>`).join("");
-    const module = model.activeModule;
-    if (!module) {
-      editorHost.innerHTML = `<div class="empty drawer-workspace-empty">\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0448\u043A\u0430\u0444, \u043C\u043E\u0439\u043A\u0443 \u0438\u043B\u0438 \u0438\u043D\u0434\u0443\u043A\u0446\u0438\u044E, \u0447\u0442\u043E\u0431\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u044F\u0449\u0438\u043A\u0438.</div>`;
-    } else if (module.unsupported) {
-      editorHost.innerHTML = `<div class="drawer-workspace-module-head"><div><h2>${escapeHtml(module.id)} \xB7 ${escapeHtml(module.typeLabel)}</h2><p>${escapeHtml(module.dimensions)}</p></div></div><div class="empty drawer-workspace-empty">\u0423 \u044D\u0442\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u043C\u043E\u0434\u0443\u043B\u044F \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u044B. \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0440\u0443\u0433\u043E\u0439 \u043C\u043E\u0434\u0443\u043B\u044C \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u0438 \u043D\u0435\u043E\u0431\u0445\u043E\u0434\u0438\u043C\u043E\u0441\u0442\u0438.</div>`;
-    } else {
-      editorHost.innerHTML = `
-      <div class="drawer-workspace-module-head">
-        <div><h2>${escapeHtml(module.id)} \xB7 ${escapeHtml(module.typeLabel)}</h2><p>${escapeHtml(module.dimensions)}${module.copies > 1 ? ` \xB7 ${module.copies} \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0430` : ""}</p></div>
-        <div class="drawer-import-actions"><button class="button button-light" type="button" data-import-guides ${module.guidePlan?.slots ? "" : "disabled"}>\u0412\u0437\u044F\u0442\u044C \u0438\u0437 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438${module.guidePlan?.slots ? " \xB7 " + module.guidePlan.slots.length : ""}</button>
-        <button class="button button-primary" data-drawer-add type="button">\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u044F\u0449\u0438\u043A</button></div>
-      </div>
-      <div class="drawer-workspace-readonly" aria-label="\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u043E\u0434\u0443\u043B\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F">${module.guidePlan?.error || "\u041E\u0434\u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043E\u0441\u044C, \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437. \u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u0412\u044B\u0441\u043E\u0442\u044B \u043E\u0440\u0438\u0435\u043D\u0442\u0438\u0440\u043E\u0432\u043E\u0447\u043D\u044B\u0435, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B."}</div>
-      <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">\u0412 \u044D\u0442\u043E\u043C \u043C\u043E\u0434\u0443\u043B\u0435 \u044F\u0449\u0438\u043A\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.</div>`}</div>`;
-    }
-    moduleListHost.querySelectorAll("[data-drawer-module-id]").forEach((button2) => button2.addEventListener("click", () => callbacks.onSelectModule?.(button2.dataset.drawerModuleId)));
-    editorHost.querySelector("[data-import-guides]")?.addEventListener("click", () => callbacks.onImportGuides?.());
-    editorHost.querySelector("[data-drawer-add]")?.addEventListener("click", () => callbacks.onAdd?.());
-    editorHost.querySelectorAll("[data-drawer-delete]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDelete?.(Number(button2.dataset.drawerIndex))));
-    editorHost.querySelectorAll("[data-drawer-duplicate]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDuplicate?.(Number(button2.dataset.drawerIndex))));
-    editorHost.querySelectorAll("[data-drawer-move]").forEach((button2) => button2.addEventListener("click", () => callbacks.onMove?.(Number(button2.dataset.drawerIndex), Number(button2.dataset.drawerMove))));
-    editorHost.querySelectorAll("[data-drawer-step]").forEach((button2) => button2.addEventListener("click", () => callbacks.onStep?.(Number(button2.dataset.drawerIndex), Number(button2.dataset.drawerStep))));
-    editorHost.querySelectorAll("[data-drawer-field]").forEach((input) => {
-      const commit = () => callbacks.onCommit?.(Number(input.dataset.drawerIndex), input.dataset.drawerField, input.value);
-      input.addEventListener("change", commit);
-      if (input.tagName === "INPUT") input.addEventListener("blur", commit);
-    });
-  }
-
   // src/ui/features/shelf-workspace.js
   function buildShelfWorkspaceViewModel({ modules = [], activeModuleId = "", thumbnail, getTypeLabel = (type) => String(type || "") } = {}) {
     const active = modules.find((module) => String(module.id) === String(activeModuleId)) || modules[0] || null;
@@ -7232,7 +7934,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     const qty = Math.max(1, Math.trunc(Number(module.qty) || 1));
     return `${module.id}${qty > 1 ? ` \xD7${qty}` : ""} \xB7 ${typeLabel}`;
   }
-  function createModuleCardFeature({ template, module, selected, title, previewSvg, interiorEnabled, shelvesEnabled = interiorEnabled, cheburashka }) {
+  function createModuleCardFeature({ template, module, selected, title, previewSvg: previewSvg2, interiorEnabled, shelvesEnabled = interiorEnabled, cheburashka }) {
     const fragment = template.content.cloneNode(true);
     const card = fragment.querySelector(".module-card");
     const refs = {
@@ -7250,13 +7952,13 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       drawerEditorHost: fragment.querySelector(".drawer-editor-host")
     };
     refs.selectInput.checked = selected;
-    updateModuleCardFeature(refs, { module, title, previewSvg, interiorEnabled, shelvesEnabled, cheburashka });
+    updateModuleCardFeature(refs, { module, title, previewSvg: previewSvg2, interiorEnabled, shelvesEnabled, cheburashka });
     return refs;
   }
-  function updateModuleCardFeature(refs, { module, title, previewSvg, interiorEnabled, shelvesEnabled = interiorEnabled, cheburashka }) {
+  function updateModuleCardFeature(refs, { module, title, previewSvg: previewSvg2, interiorEnabled, shelvesEnabled = interiorEnabled, cheburashka }) {
     refs.card.dataset.moduleId = module.id;
     refs.title.textContent = title;
-    refs.previewBox.innerHTML = previewSvg;
+    refs.previewBox.innerHTML = previewSvg2;
     refs.card.querySelectorAll("[data-interior-field]").forEach((field2) => {
       field2.hidden = !interiorEnabled;
     });
@@ -8325,9 +9027,9 @@ ${sheets}
       chunks.push(bytes2);
       byteLength += bytes2.length;
     };
-    const writeObject = (number, writer) => {
-      offsets[number] = byteLength;
-      push(`${number} 0 obj
+    const writeObject = (number2, writer) => {
+      offsets[number2] = byteLength;
+      push(`${number2} 0 obj
 `);
       writer();
       push("\nendobj\n");
@@ -8365,7 +9067,7 @@ stream
 0 ${objectCount + 1}
 0000000000 65535 f 
 `);
-    for (let number = 1; number <= objectCount; number += 1) push(`${String(offsets[number]).padStart(10, "0")} 00000 n 
+    for (let number2 = 1; number2 <= objectCount; number2 += 1) push(`${String(offsets[number2]).padStart(10, "0")} 00000 n 
 `);
     push(`trailer
 << /Size ${objectCount + 1} /Root 1 0 R >>
@@ -8818,7 +9520,8 @@ ${xrefOffset}
       height_mm: round1(Math.max(1, clampNumber(value?.height_mm, 150))),
       type: sanitizeDrawerType(value?.type, slideSystem),
       qty: drawerQuantity(value),
-      order: positiveInteger(value?.order, index + 1)
+      order: positiveInteger(value?.order, index + 1),
+      ...copyFacadeLink(value?.facadeLink)
     };
   }
   function sanitizeModule(module, index) {
@@ -8880,6 +9583,7 @@ ${xrefOffset}
       ...shelvesEnabled && guidePatternMode(module?.shelfGuidePattern) !== "manual" ? { shelfGuidePattern: module.shelfGuidePattern } : {},
       shelfGuides: shelvesEnabled && Array.isArray(module?.shelfGuides) ? module.shelfGuides.map((guide, guideIndex) => sanitizeShelfGuide(guide, guideIndex)) : [],
       shelfGuideHoleOffsets_mm: shelvesEnabled ? guideHoleOffsets : sanitizeGuideHoleOffsets(),
+      ...typeof module?.drawerSetKey === "string" && drawers.some((drawer) => drawer.facadeLink) ? { drawerSetKey: module.drawerSetKey } : {},
       drawers
     };
   }
@@ -9206,7 +9910,33 @@ ${xrefOffset}
     rerender();
     browserIo.alert(`\u041F\u0440\u043E\u0435\u043A\u0442 "${state.projectName}" \u043E\u0442\u043A\u0440\u044B\u0442.`);
   }
+  function relinkDrawerSets() {
+    const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
+    for (const module of state.modules) relinkDrawerSet(module, state, settings);
+  }
+  function openDrawerSet(module, openingIndex = null) {
+    if (!moduleSupportsDrawers2(module)) {
+      browserIo.alert("\u0414\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u043C\u043E\u0434\u0443\u043B\u044F \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0435\u043D\u044B.");
+      return;
+    }
+    openDrawerSetWizard({
+      documentRef: document,
+      module,
+      project: state,
+      settings: drawerSlideCalculationSettings(state.drawerSlideSystem),
+      openingIndex,
+      onApply(next, count2) {
+        const target = state.modules.find((candidate) => candidate.id === module.id);
+        if (!target) return;
+        applyDrawerSet(target, next);
+        syncMainModuleCard(target);
+        saveState(`\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \xB7 ${target.id} \xB7 ${count2} \u0448\u0442.`);
+        refreshCalculatedViews();
+      }
+    });
+  }
   function saveState(label) {
+    relinkDrawerSets();
     if (!storageWritesEnabled) return false;
     try {
       const history = historyManager();
@@ -9365,6 +10095,8 @@ ${xrefOffset}
         const error = calculateShelfDrilling(module, state).hangerError;
         if (error) warnings.push(`${module.id}: ${error}`);
       }
+      const setError = relinkDrawerSet(module, state, drawerSlideCalculationSettings(state.drawerSlideSystem)).error;
+      if (setError) warnings.push(`${module.id}: \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${setError}`);
       if (module.drawers?.some((d) => d.depth_mm > getWorkingDepth(module))) warnings.push(`${module.id}: \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u0434\u043B\u0438\u043D\u043D\u0435\u0435 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u044B. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u044F\u0449\u0438\u043A\u0438.`);
     });
     const usableLength = state.strip.length_mm - state.strip.trimEdge_mm * 2;
@@ -9396,17 +10128,15 @@ ${xrefOffset}
     }
     return marks;
   }
-  function blockInvalidAutoGuideExport(modules = state.modules) {
-    const errors = modules.flatMap((module) => {
-      const result = calculateShelfDrilling(module, state);
-      return [result.guidePatternError, result.hangerError].filter(Boolean).map((msg) => `${module.id}: ${msg}`);
-    });
+  function blockInvalidDrillingExport(modules = state.modules) {
+    const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
+    const errors = modules.flatMap((module) => drillingExportProblems(module, state, settings).map((message) => `${module.id}: ${message}`));
     if (!errors.length) return false;
-    browserIo.alert("\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0443\u044E \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443:\n" + errors.join("\n"));
+    browserIo.alert("\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443:\n" + errors.join("\n"));
     return true;
   }
   function downloadShelfSideSvg(module) {
-    if (blockInvalidAutoGuideExport([module])) return;
+    if (blockInvalidDrillingExport([module])) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
     const blob = new Blob([buildShelfSideSvg(module, state)], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, `${project}_${module.id}_side.svg`);
@@ -9440,9 +10170,9 @@ ${xrefOffset}
         `<rect x="${x}" y="${shelfTop}" width="${scaledWidth}" height="${shelfPx}" fill="#c7ccd4" />`
       );
       const gapCenterMm = boardThickness + gaps.slice(0, index + 1).reduce((sum, gap) => sum + gap, 0) + shelfThickness * index - gaps[index] / 2;
-      const guideY = y + gapCenterMm * scale;
+      const guideY2 = y + gapCenterMm * scale;
       labels.push(
-        `<text x="${x + scaledWidth / 2}" y="${guideY}" fill="#344253" font-size="${labelSize}" text-anchor="middle" dominant-baseline="middle">${getGapLetter(index)} = ${round1(gaps[index])}</text>`
+        `<text x="${x + scaledWidth / 2}" y="${guideY2}" fill="#344253" font-size="${labelSize}" text-anchor="middle" dominant-baseline="middle">${getGapLetter(index)} = ${round1(gaps[index])}</text>`
       );
       cursorMm += shelfThickness + gaps[index + 1];
     }
@@ -9818,6 +10548,11 @@ ${xrefOffset}
     });
   }
   function renderWarnings2(warnings) {
+    const badge = document.querySelector("#warnings-count");
+    if (badge) {
+      badge.textContent = String(warnings.length);
+      badge.hidden = warnings.length === 0 || state.modules.length === 0;
+    }
     renderWarnings({
       host: elements?.warningsList,
       model: buildWarningsViewModel(warnings)
@@ -9890,7 +10625,7 @@ ${xrefOffset}
   }
   function downloadNestingDxf(sheet) {
     const ids = new Set(sheet.placements.map((part) => part.moduleId));
-    if (blockInvalidAutoGuideExport(state.modules.filter((module) => ids.has(module.id)))) return;
+    if (blockInvalidDrillingExport(state.modules.filter((module) => ids.has(module.id)))) return;
     try {
       const blob = new Blob([renderNestingDxf(sheet)], { type: "application/dxf" });
       browserIo.downloadBlob(blob, buildNestingFileName(sheet).replace(/\.svg$/, ".dxf"));
@@ -9899,7 +10634,7 @@ ${xrefOffset}
     }
   }
   function downloadNestingSheet(sheet) {
-    if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidAutoGuideExport()) return;
+    if (sanitizeNestingSettings(state.nesting).exportLayers.drilling && blockInvalidDrillingExport()) return;
     const blob = new Blob([renderNestingSvg(sheet, { modules: state.modules, layers: sanitizeNestingSettings(state.nesting).exportLayers })], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, buildNestingFileName(sheet));
   }
@@ -9908,12 +10643,12 @@ ${xrefOffset}
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 60) || "project";
     const configuredLayers = sanitizeNestingSettings(state.nesting).exportLayers;
     const layers = withoutCutLines ? withoutNestingCutLines(configuredLayers) : configuredLayers;
-    if (layers.drilling && blockInvalidAutoGuideExport()) return;
+    if (layers.drilling && blockInvalidDrillingExport()) return;
     const blob = new Blob([renderCombinedNestingSvg(plan, { modules: state.modules, layers })], { type: "image/svg+xml;charset=utf-8" });
     browserIo.downloadBlob(blob, `${project}_nesting-all.svg`);
   }
   function downloadSheetPartsSvg() {
-    if (!latestNestingPieces.length || blockInvalidAutoGuideExport()) return;
+    if (!latestNestingPieces.length || blockInvalidDrillingExport()) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 60) || "project";
     const plan = planSheetNesting(latestNestingPieces, { toolDiameter_mm: sanitizeNestingSettings(state.nesting).toolDiameter_mm });
     if (plan.sheets.length > 1) {
@@ -9968,7 +10703,10 @@ ${xrefOffset}
     const activeModule = state.modules.find((module) => module.id === selectedId) || null;
     const slideSystem = drawerSlideBaseSystem2(state.drawerSlideSystem);
     const guidePlan = activeModule && moduleSupportsDrawers2(activeModule) && drawerGuideSlots(activeModule, state, drawerSlideCalculationSettings(state.drawerSlideSystem));
+    const calculationSettings = drawerSlideCalculationSettings(state.drawerSlideSystem);
     const model = buildDrawerWorkspaceViewModel({
+      drawerSet: activeModule ? describeDrawerSet(activeModule, state, calculationSettings, guidePlan?.slots) : [],
+      setError: activeModule ? relinkDrawerSet(activeModule, state, calculationSettings).error : "",
       guidePlan,
       thickness: state.materialThickness_mm,
       thumbnail: embedded ? void 0 : moduleThumbnailWithLocation,
@@ -10018,6 +10756,34 @@ ${xrefOffset}
           }));
           refreshWorkspace();
         },
+        onDrawerSet() {
+          const module = currentModule();
+          if (module) openDrawerSet(module, embedded ? visualUi.openingIndex : null);
+        },
+        onFacadeHeight(index, height) {
+          const module = currentModule();
+          if (!module) return;
+          const changed = changeLinkedFacadeHeight(module, state, calculationSettings, index, height);
+          if (changed !== true) browserIo.alert(changed);
+          refreshWorkspace();
+        },
+        onLink(index, enabled) {
+          const module = currentModule();
+          if (!module) return;
+          const changed = setDrawerFacadeLink(module, state, calculationSettings, index, enabled);
+          if (changed !== true) browserIo.alert(changed);
+          refreshWorkspace();
+        },
+        onFit(index) {
+          const module = currentModule();
+          const drawer = module?.drawers?.[index];
+          const suggestion = module && describeDrawerSet(module, state, calculationSettings, guidePlan?.slots)[index]?.suggestion;
+          if (!drawer || !suggestion) return;
+          delete drawer.rearHeight_mm;
+          Object.assign(drawer, suggestion);
+          if (drawer.facadeLink) delete drawer.facadeLink.side;
+          refreshWorkspace();
+        },
         onAdd() {
           const module = currentModule();
           if (!module) return;
@@ -10030,6 +10796,11 @@ ${xrefOffset}
           const module = currentModule();
           const drawer = module?.drawers?.[index];
           if (!drawer) return;
+          if (value === String(drawer[field2] ?? "")) return;
+          if (drawer.facadeLink) {
+            if (field2 === "qty") delete drawer.facadeLink;
+            else drawer.facadeLink[field2 === "depth_mm" ? "depth" : "side"] = false;
+          }
           if (field2 === "depth_mm") drawer.depth_mm = round1(Math.max(1, clampNumber(value, 550)));
           else if (field2 === "height_mm") drawer.height_mm = round1(Math.max(30, clampNumber(value, 150)));
           else if (field2 === "rearHeight_mm") {
@@ -10046,12 +10817,13 @@ ${xrefOffset}
           const module = currentModule();
           if (!module?.drawers?.[index]) return;
           module.drawers[index].qty = positiveInteger(module.drawers[index].qty + step, 1);
+          if (module.drawers[index].qty > 1) delete module.drawers[index].facadeLink;
           refreshWorkspace();
         },
         onDelete(index) {
           const module = currentModule();
           if (!module?.drawers?.[index]) return;
-          module.drawers.splice(index, 1);
+          removeLinkedDrawer(module, state, calculationSettings, index);
           normalizeDrawerOrder(module);
           refreshWorkspace();
         },
@@ -10059,7 +10831,7 @@ ${xrefOffset}
           const module = currentModule();
           const source = module?.drawers?.[index];
           if (!source) return;
-          module.drawers.splice(index + 1, 0, sanitizeDrawer({ ...source, id: `drawer-${Date.now().toString(36)}`, order: index + 2 }, index + 1, state.drawerSlideSystem));
+          module.drawers.splice(index + 1, 0, sanitizeDrawer({ ...source, facadeLink: null, id: `drawer-${Date.now().toString(36)}`, order: index + 2 }, index + 1, state.drawerSlideSystem));
           normalizeDrawerOrder(module);
           refreshWorkspace();
         },
@@ -10068,6 +10840,11 @@ ${xrefOffset}
           const target = index + direction;
           if (!module?.drawers?.[index] || target < 0 || target >= module.drawers.length) return;
           [module.drawers[index], module.drawers[target]] = [module.drawers[target], module.drawers[index]];
+          const [first, second] = [module.drawers[index], module.drawers[target]], links = [second.facadeLink, first.facadeLink];
+          [first, second].forEach((drawer, i) => {
+            if (links[i]) drawer.facadeLink = { ...links[i], side: false };
+            else delete drawer.facadeLink;
+          });
           normalizeDrawerOrder(module);
           refreshWorkspace();
         }
@@ -10212,6 +10989,8 @@ ${xrefOffset}
   }
   function updateActivePage() {
     document.querySelector("#v2-demo").hidden = state.modules.length > 0;
+    const emptyState = document.querySelector("#modules-empty");
+    if (emptyState) emptyState.hidden = state.modules.length > 0;
     document.querySelectorAll("[data-workspace]").forEach((button2) => {
       const current = state.activePage === "mixer" ? "cut" : state.activePage;
       button2.setAttribute("aria-pressed", String(button2.dataset.workspace === current));
@@ -10668,6 +11447,10 @@ ${xrefOffset}
           openModuleDeletionPicker(m);
           return;
         }
+        if (action === "drawer-set") {
+          if (m) openDrawerSet(m, visualUi.openingIndex);
+          return;
+        }
         if (action === "opening-facades") {
           visualUi.tab = "facades";
           renderVisualPage();
@@ -10770,14 +11553,14 @@ ${xrefOffset}
     return module;
   }
   function cloneModuleWithNewId(module) {
-    const clone2 = withoutCombina(sanitizeModule(module, state.modules.length));
-    clone2.id = createNextModuleId(state.modules);
-    clone2.shelfGaps_mm = Array.isArray(module.shelfGaps_mm) ? [...module.shelfGaps_mm] : [];
-    clone2.shelfGapLocks = Array.isArray(module.shelfGapLocks) ? [...module.shelfGapLocks] : [];
-    clone2.shelfHoleModes = Array.isArray(module.shelfHoleModes) ? [...module.shelfHoleModes] : [];
-    setHangerOpenings(clone2, hangerOpeningIndices(module));
-    clone2.shelfGuides = Array.isArray(module.shelfGuides) ? module.shelfGuides.map((guide, index) => sanitizeShelfGuide(guide, index)) : [];
-    return clone2;
+    const clone3 = withoutCombina(sanitizeModule(module, state.modules.length));
+    clone3.id = createNextModuleId(state.modules);
+    clone3.shelfGaps_mm = Array.isArray(module.shelfGaps_mm) ? [...module.shelfGaps_mm] : [];
+    clone3.shelfGapLocks = Array.isArray(module.shelfGapLocks) ? [...module.shelfGapLocks] : [];
+    clone3.shelfHoleModes = Array.isArray(module.shelfHoleModes) ? [...module.shelfHoleModes] : [];
+    setHangerOpenings(clone3, hangerOpeningIndices(module));
+    clone3.shelfGuides = Array.isArray(module.shelfGuides) ? module.shelfGuides.map((guide, index) => sanitizeShelfGuide(guide, index)) : [];
+    return clone3;
   }
   function setInputError(input, message = "") {
     if (!input) return;
@@ -10812,6 +11595,11 @@ ${xrefOffset}
     state.selectedModuleIds = (state.selectedModuleIds || []).filter((id) => validIds.has(id));
     const count2 = state.selectedModuleIds.length;
     elements.bulkSelectedCount.textContent = `\u0412\u044B\u0431\u0440\u0430\u043D\u043E: ${count2}`;
+    const bulkToolbar = document.querySelector("#bulk-toolbar");
+    if (bulkToolbar) bulkToolbar.hidden = count2 === 0;
+    const moduleTools = document.querySelector(".module-tools");
+    if (moduleTools) moduleTools.hidden = state.moduleTemplates.length === 0;
+    document.querySelector("#main-app")?.classList.toggle("has-module-selection", count2 > 0);
     elements.bulkApply.disabled = count2 === 0;
     elements.bulkClear.disabled = count2 === 0;
     elements.bulkDelete.disabled = count2 === 0;
@@ -11010,11 +11798,11 @@ ${xrefOffset}
           renderModuleTools();
         },
         onCopy: () => {
-          const clone2 = cloneModuleWithNewId(module);
-          state.modules.splice(index + 1, 0, clone2);
+          const clone3 = cloneModuleWithNewId(module);
+          state.modules.splice(index + 1, 0, clone3);
           rerender();
           browserIo.nextFrame(() => {
-            const card = Array.from(elements.modulesList.querySelectorAll(".module-card")).find((candidate) => candidate.dataset.moduleId === clone2.id);
+            const card = Array.from(elements.modulesList.querySelectorAll(".module-card")).find((candidate) => candidate.dataset.moduleId === clone3.id);
             card?.scrollIntoView({ behavior: "smooth", block: "center" });
           });
         },
@@ -11208,6 +11996,7 @@ ${xrefOffset}
       invalidGuideHoleCount: drilling.points.filter((point) => point.kind === "guide" && point.invalid).length
     };
     const rerenderGuides = () => {
+      releaseMovedDrawers(module, state, drawerSlideCalculationSettings(state.drawerSlideSystem));
       syncMainModuleCard(module);
       saveState();
       refreshCalculatedViews();
@@ -11347,6 +12136,10 @@ ${xrefOffset}
       });
     });
     elements.bulkDelete.addEventListener("click", () => deleteProjectModules(state.selectedModuleIds));
+    document.querySelector("#bulk-all")?.addEventListener("click", () => {
+      state.selectedModuleIds = state.modules.map((module) => module.id);
+      rerender();
+    });
     elements.bulkClear.addEventListener("click", () => {
       state.selectedModuleIds = [];
       rerender();
@@ -11637,8 +12430,10 @@ ${issues}
     });
     bindProjectControllers();
     bindStandaloneSteppers();
-    bindMobileDimensionSelection();
+    bindNumericInputs();
     bindMobileInputVisibility();
+    bindFloatingAddButton();
+    bindKeyboardShortcuts();
     rerender();
     if (storageWritesEnabled) projectStore.finishLoading?.(buildPersistedState());
     globalThis.__CABINET_CUT_SHARE_SNAPSHOT__ = buildCutShareSnapshot;

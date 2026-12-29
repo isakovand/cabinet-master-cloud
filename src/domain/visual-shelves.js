@@ -1,4 +1,5 @@
 import { calculateShelfDrilling, shelfOpeningsFromMarks, hangerOpeningIndices, setHangerOpenings, canFitHanger } from "./drilling.js";
+import { renumberOpeningFacades } from "./facades.js";
 import { moduleLowerClearance } from "./cabinet-base.js";
 import { MODULE_TYPE_RAIL_HEIGHTS_MM } from "../config.js";
 import { round1 } from "../utils.js";
@@ -44,6 +45,6 @@ export function insertVisualShelf(module, project, openingIndex, mark) {
   modes.splice(openingIndex,0,3);
   if(!replaceMarks(module,project,marksTop,modes))return false;
   setHangerOpenings(module,rods.map(i=>i>openingIndex?i+1:i));
-  if(module.openingFacadeSchemes)module.openingFacadeSchemes=Object.fromEntries(Object.entries(module.openingFacadeSchemes).map(([i,s])=>[Number(i)>openingIndex?Number(i)+1:Number(i),s]));
+  renumberOpeningFacades(module,i=>i>openingIndex?i+1:i);
   return true;
 }
