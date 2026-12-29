@@ -3525,10 +3525,38 @@
     const opening = Number.isInteger(openingIndex) ? drawerSetOpenings(module, project)[openingIndex] : null;
     return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
   }
-  function drawerSetScheme(module, project, { openingIndex = null, count: count2 = 3, picture = "equal", inset = openingIndex !== null, offsets = null } = {}) {
+  function schemeGaps(scheme) {
+    const between = scheme.rows.slice(0, -1).map((row) => row.gap);
+    return { top: scheme.top, gap: between.every((gap) => gap === between[0]) ? between[0] ?? scheme.rows[0].gap ?? FACADE_GAP_MM : null, bottom: scheme.bottom };
+  }
+  function setSchemeGaps(scheme, { top, gap, bottom } = {}) {
+    const { top: currentTop } = scheme;
+    for (const key of ["referenceEdge", "autoGap", "equalFreeHeights"]) delete scheme[key];
+    scheme.top = scheme.autoGapTarget = Number.isFinite(top) ? round1(top) : currentTop;
+    if (Number.isFinite(bottom)) scheme.bottom = round1(bottom);
+    if (Number.isFinite(gap)) scheme.rows.forEach((row) => {
+      row.gap = round1(gap);
+    });
+    if (scheme.rows.every((row) => row.locked)) scheme.rows.reduce((best, row) => row.height > best.height ? row : best).locked = false;
+    return scheme;
+  }
+  function defaultDrawerSetGaps(project, inset) {
+    for (const module of [...project.modules || []].reverse()) {
+      if (!(module.drawers || []).some((drawer) => drawer.facadeLink)) continue;
+      const scheme = [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})].find((item2) => item2?.rows?.length > 1 && item2.inset === true === inset);
+      const gaps = scheme && schemeGaps(scheme);
+      if (gaps && Object.values(gaps).every(Number.isFinite)) return gaps;
+    }
+    return { top: 4, gap: FACADE_GAP_MM, bottom: inset ? 2 : 0 };
+  }
+  function drawerSetScheme(module, project, { openingIndex = null, count: count2 = 3, picture = "equal", inset = openingIndex !== null, offsets = null, gaps = null } = {}) {
     const { t, bottom, height } = frame(module, project, openingIndex, inset);
     const scheme = presetFacades(height, Array(count2).fill(1), { inset, thickness: t, bottomThickness: bottom });
-    scheme.autoGapTarget = 4;
+    setSchemeGaps(scheme, { top: 4, ...gaps });
+    scheme.rows.forEach((row) => {
+      row.locked = false;
+    });
+    distributeFacades(scheme, height, t, bottom);
     if (picture === "low-top" && count2 > 1) {
       const total = scheme.rows.reduce((sum, row) => sum + row.height, 0);
       const low = Math.round(Math.max(LOW_FRONT_MM, total / (2 * count2 - 1)));
@@ -3817,6 +3845,30 @@
     applyDrawerSet(module, draft);
     return true;
   }
+  function linkedGapScopes(module, project) {
+    const linked = new Set((module.drawers || []).filter((drawer) => drawer.facadeLink).map((drawer) => guideScope(drawer.facadeLink.guide)));
+    if (module.facadeScheme) return linked.has("facade") ? [{
+      openingIndex: null,
+      count: module.facadeScheme.rows.length,
+      gaps: schemeGaps(fitDrawerSetScheme(module, project, null, copyFacades(module.facadeScheme)))
+    }] : [];
+    return Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count)).filter(([index]) => linked.has(`facade-opening-${index}`)).map(([index, scheme]) => ({
+      openingIndex: Number(index),
+      count: scheme.rows.length,
+      gaps: schemeGaps(fitDrawerSetScheme(module, project, Number(index), scheme))
+    }));
+  }
+  function changeLinkedGaps(module, project, settings, openingIndex, gaps) {
+    if (Object.values(gaps).some((value) => !Number.isFinite(value) || value < 0)) return "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0437\u0430\u0437\u043E\u0440: \u043D\u043E\u043B\u044C \u0438\u043B\u0438 \u0431\u043E\u043B\u044C\u0448\u0435.";
+    const draft = clone(module);
+    const scheme = openingIndex === null ? draft.facadeScheme : draft.openingFacadeSchemes?.[openingIndex];
+    if (!scheme) return "\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430.";
+    setSchemeGaps(fitDrawerSetScheme(draft, project, openingIndex, scheme), gaps);
+    const result = relinkDrawerSet(draft, project, settings, { force: true });
+    if (result.error) return result.error;
+    applyDrawerSet(module, draft);
+    return true;
+  }
   function setDrawerFacadeLink(module, project, settings, drawerIndex, enabled) {
     const draft = clone(module), drawer = draft.drawers?.[drawerIndex];
     if (!drawer) return "\u042F\u0449\u0438\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D.";
@@ -3902,6 +3954,7 @@
     slideLabel = "DTC",
     customSystem = null,
     drawerSet = [],
+    gapScopes = [],
     setError = "",
     thumbnail,
     getTypeLabel = (type) => String(type || ""),
@@ -3935,6 +3988,7 @@
         copies: positiveInteger(active.qty),
         guidePlan,
         setError,
+        gapScopes,
         unsupported: !activeSupported,
         drawers: (activeSupported ? active.drawers || [] : []).map((drawer, index) => ({
           ...drawer,
@@ -4015,7 +4069,9 @@
         <button class="button button-primary" data-drawer-set type="button">\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</button></div>
       </div>
       ${module.setError ? `<p class="facade-error" role="status">\u042F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${escapeHtml(module.setError)}</p>` : ""}
-      <div class="drawer-workspace-readonly" aria-label="\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u043E\u0434\u0443\u043B\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F">${module.guidePlan?.error || (module.drawers.some((drawer) => drawer.set.facade?.linked) ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0444\u0430\u0441\u0430\u0434\u0430, \u0438 \u043E\u0441\u044C, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0438 \u0431\u043E\u0440\u0442 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F. \u0411\u043E\u0440\u0442 \u0438\u043B\u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0430, \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E, \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." : "") || "\u041E\u0434\u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043E\u0441\u044C, \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437. \u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u0412\u044B\u0441\u043E\u0442\u044B \u043E\u0440\u0438\u0435\u043D\u0442\u0438\u0440\u043E\u0432\u043E\u0447\u043D\u044B\u0435, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B."}</div>
+      ${module.gapScopes.map((scope) => `<fieldset class="drawer-gaps"><legend>\u0417\u0430\u0437\u043E\u0440\u044B${scope.openingIndex === null ? "" : ` \xB7 \u043F\u0440\u043E\u0451\u043C ${scope.openingIndex + 1}`}, \u043C\u043C</legend>
+        ${[["top", "\u041D\u0430\u0434 \u0432\u0435\u0440\u0445\u043D\u0438\u043C"], ["gap", "\u041C\u0435\u0436\u0434\u0443"], ["bottom", "\u041F\u043E\u0434 \u043D\u0438\u0436\u043D\u0438\u043C"]].filter(([key]) => key !== "gap" || scope.count > 1).map(([key, label]) => `<label class="field"><span>${label}</span><input type="number" min="0" step="0.1" data-drawer-gap="${key}" data-gap-scope="${scope.openingIndex ?? "all"}" value="${scope.gaps[key] ?? ""}" ${scope.gaps[key] === null ? 'placeholder="\u0440\u0430\u0437\u043D\u044B\u0435"' : ""}></label>`).join("")}</fieldset>`).join("")}
+      <div class="drawer-workspace-readonly" aria-label="\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u043E\u0434\u0443\u043B\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F">${module.guidePlan?.error || (module.drawers.some((drawer) => drawer.set.facade?.linked) ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0437\u0430\u0437\u043E\u0440 \u0438\u043B\u0438 \u0432\u044B\u0441\u043E\u0442\u0443 \u0444\u0430\u0441\u0430\u0434\u0430, \u0438 \u043E\u0441\u044C, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0438 \u0431\u043E\u0440\u0442 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F. \u0411\u043E\u0440\u0442 \u0438\u043B\u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0430, \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E, \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." : "") || "\u041E\u0434\u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043E\u0441\u044C, \u0441\u0432\u0435\u0440\u0445\u0443 \u0432\u043D\u0438\u0437. \u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F. \u0412\u044B\u0441\u043E\u0442\u044B \u043E\u0440\u0438\u0435\u043D\u0442\u0438\u0440\u043E\u0432\u043E\u0447\u043D\u044B\u0435, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043C\u043E\u043D\u0442\u0430\u0436\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B."}</div>
       <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">\u0412 \u044D\u0442\u043E\u043C \u043C\u043E\u0434\u0443\u043B\u0435 \u044F\u0449\u0438\u043A\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438\xBB, \u0447\u0442\u043E\u0431\u044B \u0441\u0440\u0430\u0437\u0443 \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u044B, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438 \u044F\u0449\u0438\u043A\u0438.</div>`}</div>`;
     }
     moduleListHost.querySelectorAll("[data-drawer-module-id]").forEach((button2) => button2.addEventListener("click", () => callbacks.onSelectModule?.(button2.dataset.drawerModuleId)));
@@ -4025,6 +4081,7 @@
     editorHost.querySelectorAll("[data-drawer-fit]").forEach((button2) => button2.addEventListener("click", () => callbacks.onFit?.(Number(button2.dataset.drawerIndex))));
     editorHost.querySelectorAll("[data-drawer-link]").forEach((input) => input.addEventListener("change", () => callbacks.onLink?.(Number(input.dataset.drawerIndex), input.checked)));
     editorHost.querySelectorAll("[data-drawer-facade]").forEach((input) => input.addEventListener("change", () => callbacks.onFacadeHeight?.(Number(input.dataset.drawerIndex), input.valueAsNumber)));
+    editorHost.querySelectorAll("[data-drawer-gap]").forEach((input) => input.addEventListener("change", () => callbacks.onGap?.(input.dataset.gapScope === "all" ? null : Number(input.dataset.gapScope), input.dataset.drawerGap, input.valueAsNumber)));
     editorHost.querySelectorAll("[data-drawer-delete]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDelete?.(Number(button2.dataset.drawerIndex))));
     editorHost.querySelectorAll("[data-drawer-duplicate]").forEach((button2) => button2.addEventListener("click", () => callbacks.onDuplicate?.(Number(button2.dataset.drawerIndex))));
     editorHost.querySelectorAll("[data-drawer-move]").forEach((button2) => button2.addEventListener("click", () => callbacks.onMove?.(Number(button2.dataset.drawerIndex), Number(button2.dataset.drawerMove))));
@@ -4038,6 +4095,7 @@
 
   // src/ui/features/drawer-set-wizard.js
   var PICTURES = [["equal", "\u0420\u0430\u0432\u043D\u044B\u0435", [1, 1, 1]], ["low-top", "\u0412\u0435\u0440\u0445\u043D\u0438\u0439 \u043D\u0438\u0437\u043A\u0438\u0439", [1, 2, 2]], ["own", "\u0421\u0432\u043E\u0438 \u0432\u044B\u0441\u043E\u0442\u044B", [3, 1, 2]]];
+  var GAP_FIELDS = [["top", "\u041D\u0430\u0434 \u0432\u0435\u0440\u0445\u043D\u0438\u043C"], ["gap", "\u041C\u0435\u0436\u0434\u0443"], ["bottom", "\u041F\u043E\u0434 \u043D\u0438\u0436\u043D\u0438\u043C"]];
   var number = (value) => String(round1(value)).replace(".", ",");
   var axisWord = (count2) => ({ one: "\u043E\u0441\u044C", few: "\u043E\u0441\u0438" })[new Intl.PluralRules("ru").select(count2)] || "\u043E\u0441\u0435\u0439";
   function pictureIcon(weights) {
@@ -4060,7 +4118,9 @@
       ${fh > 11 ? `<text x="${w / 2}" y="${y + fh / 2 - (big && side ? 7 : 0)}" class="ds-size">${number(front.height)}</text>` : ""}
       ${big && side ? `<text x="${w / 2}" y="${y + fh / 2 + 9}" class="ds-side">\u0431\u043E\u0440\u0442 ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
     }).join("");
-    return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}</svg>`;
+    const edges = plan.fronts.map((front) => [front.top, round1(front.top + front.height)]);
+    const reveals = edges.slice(1).map(([top], index) => [edges[index][1], top]).filter(([from, to]) => (to - from) * scale > 10).map(([from, to]) => `<text x="${w / 2}" y="${(from + to) / 2 * scale}" class="ds-gap">${number(to - from)}</text>`).join("");
+    return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${shelves}${fronts}${reveals}</svg>`;
   }
   function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
     documentRef.querySelector(".drawer-set-dialog")?.remove();
@@ -4068,7 +4128,7 @@
     const savedScheme = (scope) => copyFacades(scope === null ? module.facadeScheme : module.openingFacadeSchemes?.[scope]);
     const largest = openings.reduce((best, opening) => opening.clearance > best.clearance ? opening : best, openings[0]);
     const askOffset = needsAxisOffset(project, settings);
-    const state2 = { scope: null, count: 3, picture: "equal", inset: false, scheme: null, next: null, last: null };
+    const state2 = { scope: null, count: 3, picture: "equal", inset: false, scheme: null, gaps: null, next: null, last: null };
     const previousFocus = documentRef.activeElement;
     let result = null;
     const readOffsets = () => askOffset ? { next: state2.next, last: state2.last ?? state2.next } : null;
@@ -4078,13 +4138,14 @@
         count: state2.count,
         picture: state2.picture === "own" ? "equal" : state2.picture,
         inset: state2.inset,
-        offsets: readOffsets()
+        offsets: readOffsets(),
+        gaps: state2.gaps
       });
     }
     function countLimit() {
       if (askOffset && !(state2.next > 0)) return DRAWER_SET_MAX;
       for (let count2 = DRAWER_SET_MAX; count2 > 0; count2 -= 1) {
-        const scheme = drawerSetScheme(module, project, { openingIndex: state2.scope, count: count2, inset: state2.inset, offsets: readOffsets() });
+        const scheme = drawerSetScheme(module, project, { openingIndex: state2.scope, count: count2, inset: state2.inset, offsets: readOffsets(), gaps: state2.gaps });
         if (buildDrawerSet(module, project, settings, { openingIndex: state2.scope, scheme }).module) return count2;
       }
       return 0;
@@ -4094,12 +4155,14 @@
       const saved = savedScheme(scope);
       if (saved && saved.rows.length <= DRAWER_SET_MAX) {
         Object.assign(state2, { scheme: saved, count: saved.rows.length, picture: "own", inset: saved.inset === true });
+        state2.gaps = schemeGaps(fitDrawerSetScheme(module, project, scope, saved));
         saved.rows.forEach((row) => {
           row.guide = true;
         });
         if (askOffset) Object.assign(state2, { last: saved.rows.at(-1).offset, next: saved.rows[0].offset });
       } else {
         state2.inset = scope !== null;
+        state2.gaps = defaultDrawerSetGaps(project, state2.inset);
         if (state2.picture === "own") state2.picture = "equal";
         state2.count = Math.max(1, Math.min(3, countLimit()));
         rebuild();
@@ -4118,6 +4181,7 @@
         <div class="vc-field"><span id="ds-picture-label">\u041A\u0430\u043A \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u044B</span><div class="ds-pictures" role="group" aria-labelledby="ds-picture-label">${PICTURES.map(([key, label, weights]) => `<button type="button" data-ds-picture="${key}">${pictureIcon(weights)}<span>${label}</span></button>`).join("")}</div></div>
         <div class="ds-heights" data-ds-heights></div>
         ${askOffset ? `<div class="ds-offsets"><label class="vc-field"><span>\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" data-ds-offset="next"></label><label class="vc-field"><span>\u0423 \u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" data-ds-offset="last"></label><p class="vc-hint">\u0414\u043B\u044F \u044D\u0442\u043E\u0439 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F\u044B \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.</p></div>` : ""}
+        <div class="vc-field"><span id="ds-gap-label">\u0417\u0430\u0437\u043E\u0440\u044B, \u043C\u043C</span><div class="ds-gaps" role="group" aria-labelledby="ds-gap-label">${GAP_FIELDS.map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" step="0.1" data-ds-gap="${key}"></label>`).join("")}</div></div>
         <label class="vc-check"><input type="checkbox" data-ds-inset> \u0412\u043A\u043B\u0430\u0434\u043D\u044B\u0435 \u0444\u0430\u0441\u0430\u0434\u044B, \u0432\u043D\u0443\u0442\u0440\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</label>
       </div>
       <div class="drawer-set-preview" data-ds-preview></div>
@@ -4156,6 +4220,12 @@
         dialog.querySelector(`[data-ds-auto="${input.dataset.dsHeight}"]`).textContent = row.locked ? "" : " \xB7 \u0430\u0432\u0442\u043E";
       });
       q("[data-ds-inset]").checked = state2.inset;
+      dialog.querySelectorAll("[data-ds-gap]").forEach((input) => {
+        const value = state2.gaps[input.dataset.dsGap];
+        if (input !== documentRef.activeElement) input.value = value ?? "";
+        input.placeholder = value === null ? "\u0440\u0430\u0437\u043D\u044B\u0435" : "";
+        if (input.dataset.dsGap === "gap") input.closest("label").hidden = state2.count === 1;
+      });
       if (askOffset && !(state2.next > 0)) result = { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0441\u0438 \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.", plan: null };
       else result = buildDrawerSet(module, project, settings, { openingIndex: state2.scope, scheme: state2.scheme, idPrefix: Date.now().toString(36) });
       if (result.plan) q("[data-ds-preview]").innerHTML = previewSvg(module, project, result.plan, result.drawers, openings);
@@ -4195,8 +4265,20 @@
     }));
     q("[data-ds-inset]").addEventListener("change", (event) => {
       state2.inset = event.target.checked;
+      state2.gaps = defaultDrawerSetGaps(project, state2.inset);
       rebuild();
       refresh();
+    });
+    dialog.querySelectorAll("[data-ds-gap]").forEach((input) => {
+      input.addEventListener("input", () => {
+        if (!(input.valueAsNumber >= 0)) return;
+        const change = { [input.dataset.dsGap]: input.valueAsNumber };
+        Object.assign(state2.gaps, change);
+        if (state2.picture === "own") setSchemeGaps(state2.scheme, change);
+        else rebuild();
+        update();
+      });
+      input.addEventListener("blur", update);
     });
     dialog.querySelectorAll("[data-ds-offset]").forEach((input) => {
       input.addEventListener("input", () => {
@@ -10706,6 +10788,7 @@ ${xrefOffset}
     const calculationSettings = drawerSlideCalculationSettings(state.drawerSlideSystem);
     const model = buildDrawerWorkspaceViewModel({
       drawerSet: activeModule ? describeDrawerSet(activeModule, state, calculationSettings, guidePlan?.slots) : [],
+      gapScopes: activeModule ? linkedGapScopes(activeModule, state) : [],
       setError: activeModule ? relinkDrawerSet(activeModule, state, calculationSettings).error : "",
       guidePlan,
       thickness: state.materialThickness_mm,
@@ -10764,6 +10847,13 @@ ${xrefOffset}
           const module = currentModule();
           if (!module) return;
           const changed = changeLinkedFacadeHeight(module, state, calculationSettings, index, height);
+          if (changed !== true) browserIo.alert(changed);
+          refreshWorkspace();
+        },
+        onGap(openingIndex, key, value) {
+          const module = currentModule();
+          if (!module) return;
+          const changed = changeLinkedGaps(module, state, calculationSettings, openingIndex, { [key]: value });
           if (changed !== true) browserIo.alert(changed);
           refreshWorkspace();
         },

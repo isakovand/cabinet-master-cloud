@@ -33,7 +33,7 @@ export function buildDrawerWorkspaceViewModel({
   slideSystem = "dtc",
   slideLabel = "DTC",
   customSystem = null,
-  drawerSet = [], setError = "",
+  drawerSet = [], gapScopes = [], setError = "",
   thumbnail, getTypeLabel = (type) => String(type || ""),
   calculateParts
 } = {}) {
@@ -63,7 +63,7 @@ export function buildDrawerWorkspaceViewModel({
       typeLabel: getTypeLabel(active.type),
       dimensions: `${active.width_mm} × ${active.height_mm} × ${active.depth_mm} мм`,
       copies: positiveInteger(active.qty),
-      guidePlan, setError,
+      guidePlan, setError, gapScopes,
       unsupported:!activeSupported,
       drawers: (activeSupported ? active.drawers || [] : []).map((drawer, index) => ({
         ...drawer,
@@ -152,7 +152,9 @@ export function renderDrawerWorkspaceFeature({ moduleListHost, editorHost, model
         <button class="button button-primary" data-drawer-set type="button">Ящики с фасадами</button></div>
       </div>
       ${module.setError ? `<p class="facade-error" role="status">Ящики не пересчитаны вместе с фасадами. ${escapeHtml(module.setError)}</p>` : ""}
-      <div class="drawer-workspace-readonly" aria-label="Параметры модуля только для чтения">${module.guidePlan?.error || (module.drawers.some(drawer=>drawer.set.facade?.linked) ? "Измените высоту фасада, и ось, присадка и борт пересчитаются. Борт или глубина, выбранные вручную, сохранятся. Проверьте монтажные зазоры." : "") || "Одна карточка на каждую ось, сверху вниз. Присадка не изменится. Высоты ориентировочные, проверьте монтажные зазоры."}</div>
+      ${module.gapScopes.map((scope) => `<fieldset class="drawer-gaps"><legend>Зазоры${scope.openingIndex === null ? "" : ` · проём ${scope.openingIndex + 1}`}, мм</legend>
+        ${[["top", "Над верхним"], ["gap", "Между"], ["bottom", "Под нижним"]].filter(([key]) => key !== "gap" || scope.count > 1).map(([key, label]) => `<label class="field"><span>${label}</span><input type="number" min="0" step="0.1" data-drawer-gap="${key}" data-gap-scope="${scope.openingIndex ?? "all"}" value="${scope.gaps[key] ?? ""}" ${scope.gaps[key] === null ? 'placeholder="разные"' : ""}></label>`).join("")}</fieldset>`).join("")}
+      <div class="drawer-workspace-readonly" aria-label="Параметры модуля только для чтения">${module.guidePlan?.error || (module.drawers.some(drawer=>drawer.set.facade?.linked) ? "Измените зазор или высоту фасада, и ось, присадка и борт пересчитаются. Борт или глубина, выбранные вручную, сохранятся. Проверьте монтажные зазоры." : "") || "Одна карточка на каждую ось, сверху вниз. Присадка не изменится. Высоты ориентировочные, проверьте монтажные зазоры."}</div>
       <div class="drawer-workspace-list">${module.drawers.length ? module.drawers.map((drawer) => renderDrawerRow(drawer, module.drawers.length)).join("") : `<div class="empty">В этом модуле ящиков пока нет. Нажмите «Ящики с фасадами», чтобы сразу получить фасады, присадку и ящики.</div>`}</div>`;
   }
 
@@ -163,6 +165,7 @@ export function renderDrawerWorkspaceFeature({ moduleListHost, editorHost, model
   editorHost.querySelectorAll("[data-drawer-fit]").forEach((button) => button.addEventListener("click", () => callbacks.onFit?.(Number(button.dataset.drawerIndex))));
   editorHost.querySelectorAll("[data-drawer-link]").forEach((input) => input.addEventListener("change", () => callbacks.onLink?.(Number(input.dataset.drawerIndex), input.checked)));
   editorHost.querySelectorAll("[data-drawer-facade]").forEach((input) => input.addEventListener("change", () => callbacks.onFacadeHeight?.(Number(input.dataset.drawerIndex), input.valueAsNumber)));
+  editorHost.querySelectorAll("[data-drawer-gap]").forEach((input) => input.addEventListener("change", () => callbacks.onGap?.(input.dataset.gapScope === "all" ? null : Number(input.dataset.gapScope), input.dataset.drawerGap, input.valueAsNumber)));
   editorHost.querySelectorAll("[data-drawer-delete]").forEach((button) => button.addEventListener("click", () => callbacks.onDelete?.(Number(button.dataset.drawerIndex))));
   editorHost.querySelectorAll("[data-drawer-duplicate]").forEach((button) => button.addEventListener("click", () => callbacks.onDuplicate?.(Number(button.dataset.drawerIndex))));
   editorHost.querySelectorAll("[data-drawer-move]").forEach((button) => button.addEventListener("click", () => callbacks.onMove?.(Number(button.dataset.drawerIndex), Number(button.dataset.drawerMove))));
