@@ -326,3 +326,8 @@ textarea::placeholder {
 .drawer-profile .cloud-button { padding:8px 11px; font-size:14px; }
 .mounting-diagram { width:100%; max-width:400px; display:block; margin:8px auto; background:#f7f9fb; border-radius:10px; }
 .drawer-library input[readonly] { background:#edf2f6; }
+
+/* Text import is also usable when the mobile keyboard is open. */
+.cloud-import-text { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; }
+.cloud-import-text p { margin: 0; }
+.cloud-import-text textarea { display: block; width: 100%; min-height: 100px; max-height: 42dvh; box-sizing: border-box; margin-top: .5rem; padding: .75rem; background: white; color: inherit; font: 16px/1.4 monospace; resize: vertical; border: 1px solid #bac6d6; border-radius: .75rem; }

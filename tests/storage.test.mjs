@@ -7,6 +7,8 @@ import {
   createProjectDocument,
   deserializeProjectDocument,
   readProjectDocument,
+  parseProjectImportText,
+  readProjectImportFile,
   serializeProjectDocument
 } from "../src/data/project-document.js";
 
@@ -62,4 +64,33 @@ test("invalid JSON and future versions fail without mutation", () => {
   assert.throws(() => loadStoredProject({ storage }), (error) => error.code === "FUTURE_VERSION");
   assert.equal(storage.getItem(STORAGE_KEY), future);
   assert.equal(storage.getItem(STORAGE_BACKUP_KEY), null);
+});
+
+test("import accepts project data by content, regardless of filename or MIME type", async () => {
+  const text = serializeProjectDocument({projectName: "Шкаф", modules: [{id:"m1", width_mm:400}]});
+  for (const [name, type] of [["wardrobe.cabphp.json", "application/json"], ["wardrobe.txt", "text/plain"], ["wardrobe.php", "application/x-httpd-php"], ["wardrobe", "application/octet-stream"]]) {
+    const doc = await readProjectImportFile(new File([text], name, { type }));
+    assert.equal(doc.data.projectName, "Шкаф");
+    assert.equal(doc.data.modules[0].width_mm, 400);
+  }
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
+  assert.equal((await readProjectImportFile(new File([utf16], "wardrobe.txt"))).data.projectName, "Шкаф");
+});
+
+test("paste accepts BOM, fenced JSON and legacy projects", () => {
+  const text = serializeProjectDocument(sample);
+  for (const source of ["\uFEFF" + text, "\n" + text + "\n", "```json\n" + text + "\n```"]) {
+    assert.deepEqual(parseProjectImportText(source).data, sample);
+  }
+  assert.deepEqual(parseProjectImportText(JSON.stringify(sample)), sample);
+  const legacy = {type: PROJECT_FILE_TYPE, version: 1, state: sample};
+  assert.deepEqual(readProjectDocument(parseProjectImportText(JSON.stringify(legacy))).data, sample);
+});
+
+test("unrelated text, PHP source, zip and malformed project never become a new project", async () => {
+  for (const invalid of ["", "<?php echo 'hello'; ?>", "{", "{}", "[]", '{"modules": [null]}', '"text"']) {
+    assert.throws(() => parseProjectImportText(invalid), ProjectDocumentError);
+  }
+  assert.throws(() => parseProjectImportText(JSON.stringify({...createProjectDocument(sample),version: 999})), error => error.code === "FUTURE_VERSION");
+  await assert.rejects(readProjectImportFile(new File([Uint8Array.of(80,75,3,4,255)], "file.zip")), ProjectDocumentError);
 });

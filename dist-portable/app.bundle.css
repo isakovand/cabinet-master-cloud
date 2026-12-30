@@ -6953,6 +6953,30 @@ body:has(#batch-dialog[open]) {
     font-size: 12px;
   }
 }
+.project-import-dialog {
+  width: min(560px, calc(100vw - 24px));
+}
+.project-import-body {
+  padding: 14px 18px;
+  overflow: auto;
+  min-height: 0;
+}
+.project-import-body p {
+  margin: 0 0 12px;
+}
+.project-import-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 100px;
+  max-height: 40dvh;
+  padding: 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 9px;
+  font: 16px/1.4 monospace;
+  resize: vertical;
+}
 
 /* assets/css/mobile-input.css */
 @media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {

@@ -7421,6 +7421,35 @@
     }
     return readProjectDocument(parsed);
   }
+  function parseProjectImportText(text2) {
+    const source = String(text2 ?? "").trim();
+    const fenced = source.match(/^```(?:json|text|txt|php)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/i);
+    let value;
+    try {
+      value = JSON.parse(fenced ? fenced[1].trim() : source);
+    } catch {
+      throw new ProjectDocumentError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442. \u041D\u0443\u0436\u0435\u043D \u043F\u043E\u043B\u043D\u044B\u0439 \u0442\u0435\u043A\u0441\u0442 JSON, \u0430 \u043D\u0435 \u043A\u043E\u0434 PHP \u0438\u043B\u0438 \u0430\u0440\u0445\u0438\u0432 ZIP.", "INVALID_JSON");
+    }
+    const { data } = readProjectDocument(value);
+    if (!Array.isArray(data.modules) || data.modules.some((module) => !module || typeof module !== "object" || Array.isArray(module))) {
+      throw new ProjectDocumentError("\u0412 \u0444\u0430\u0439\u043B\u0435 \u043D\u0435\u0442 \u0441\u043F\u0438\u0441\u043A\u0430 \u043C\u043E\u0434\u0443\u043B\u0435\u0439 Cabinet Master. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u0430.", "INVALID_DOCUMENT");
+    }
+    return value;
+  }
+  async function readProjectImportFile(file) {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new ProjectDocumentError("\u0424\u0430\u0439\u043B \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0431\u043E\u043B\u044C\u0448\u043E\u0439 \u0434\u043B\u044F \u0438\u043C\u043F\u043E\u0440\u0442\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430.", "PAYLOAD_TOO_LARGE");
+    }
+    const bytes2 = new Uint8Array(await file.arrayBuffer());
+    const encoding = bytes2[0] === 255 && bytes2[1] === 254 ? "utf-16le" : bytes2[0] === 254 && bytes2[1] === 255 ? "utf-16be" : "utf-8";
+    let text2;
+    try {
+      text2 = new TextDecoder(encoding, { fatal: true }).decode(bytes2);
+    } catch {
+      throw new ProjectDocumentError("\u0424\u0430\u0439\u043B \u043D\u0435 \u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0441\u0442\u043E\u0432\u044B\u043C \u043F\u0440\u043E\u0435\u043A\u0442\u043E\u043C JSON. \u0415\u0441\u043B\u0438 \u044D\u0442\u043E ZIP, \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u0440\u0430\u0441\u043F\u0430\u043A\u0443\u0439\u0442\u0435 \u0435\u0433\u043E.", "INVALID_JSON");
+    }
+    return parseProjectImportText(text2);
+  }
   function structuredCloneSafe(value) {
     return JSON.parse(JSON.stringify(value));
   }
@@ -11230,8 +11259,9 @@ ${xrefOffset}
     browserIo.downloadBlob(blob, buildProjectFileName(state.projectName));
   }
   async function importProjectFile(file) {
-    const text2 = await browserIo.readFileAsText(file);
-    const parsed = JSON.parse(text2);
+    openImportedProject(await readProjectImportFile(file));
+  }
+  function openImportedProject(parsed) {
     const nextState = normalizeImportedProjectState(parsed);
     replaceState(nextState);
     resetVisualHistory();
@@ -13710,16 +13740,40 @@ ${broken.join("\n")}`);
       elements.projectFileInput?.click();
     });
     elements.projectFileInput?.addEventListener("change", async (event) => {
-      const file = event.currentTarget.files?.[0];
+      const input2 = event.currentTarget;
+      const file = input2.files?.[0];
       if (!file) {
         return;
       }
       try {
         await importProjectFile(file);
       } catch (error) {
-        browserIo.alert("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0439\u043B \u043F\u0440\u043E\u0435\u043A\u0442\u0430. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E \u0432\u044B\u0431\u0440\u0430\u043D \u0444\u0430\u0439\u043B .cabphp.json.");
+        browserIo.alert(error instanceof Error ? error.message : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0439\u043B \u043F\u0440\u043E\u0435\u043A\u0442\u0430.");
       } finally {
-        event.currentTarget.value = "";
+        input2.value = "";
+      }
+    });
+    const importDialog = document.querySelector("#project-import-text-dialog");
+    const importText = document.querySelector("#project-import-text-input");
+    const importError = document.querySelector("#project-import-text-error");
+    document.querySelector("#open-project-text")?.addEventListener("click", () => {
+      importError.hidden = true;
+      importDialog.showModal();
+    });
+    document.querySelector("#project-import-text-cancel")?.addEventListener("click", () => importDialog.close());
+    document.querySelector("#project-import-text-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      try {
+        const parsed = parseProjectImportText(importText.value);
+        if (!browserIo.confirm("\u0417\u0430\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u043C?")) return;
+        importDialog.close();
+        openImportedProject(parsed);
+        importText.value = "";
+        importError.hidden = true;
+      } catch (error) {
+        importError.textContent = error instanceof Error ? error.message : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442.";
+        importError.hidden = false;
+        if (!importDialog.open) importDialog.showModal();
       }
     });
     elements.labelModalClose?.addEventListener("click", closeLabelModal);

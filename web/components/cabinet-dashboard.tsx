@@ -6,6 +6,7 @@ import { DrawerTypeManager } from './drawer-type-manager';
 import { TemplateManager } from './template-manager';
 import { AccountControl } from './account-control';
 import { bindNumericInputs } from '../../src/ui/numeric-input.js';
+import { parseProjectImportText, readProjectImportFile } from '../../src/data/project-document.js';
 
 type ProjectSummary = { id: string; name: string; revision: number; moduleCount: number; source: string; updatedAt: string };
 type Account = { email: string; companyName: string; mustChangePassword: boolean };
@@ -39,6 +40,9 @@ export function CabinetDashboard() {
   const [newName, setNewName] = useState('');
   const [message, setMessage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const textDialog = useRef<HTMLDialogElement>(null);
+  const [projectText, setProjectText] = useState('');
+  const [importError, setImportError] = useState('');
   const migratedRef = useRef(false);
 
   const loadProjects = useCallback(async (cursor?: string | null, append = false, search = query) => {
@@ -146,13 +150,21 @@ export function CabinetDashboard() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось удалить проект.'); }
   }
 
-  async function importFile(file: File) {
+  async function importProject(read: () => unknown | Promise<unknown>, fromText = false) {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    setImportError('');
     try {
-      const result = await importDocument(JSON.parse(await file.text()), 'file_import');
+      const result = await importDocument(await read(), 'file_import');
       if (!result) return;
+      if (fromText) { textDialog.current?.close(); setProjectText(''); }
       setMessage(result.deduplicated ? 'Этот проект уже был импортирован.' : `Проект «${result.name}» импортирован.`);
       await loadProjects(null, false);
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось импортировать файл.'); }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Не удалось импортировать проект.';
+      if (fromText) setImportError(detail); else setMessage(detail);
+    } finally { setBusy(false); }
   }
 
   return (
@@ -166,7 +178,22 @@ export function CabinetDashboard() {
         <div className="cloud-primary-actions">
           <TemplateManager />
           <DrawerTypeManager />
-          <button className="cloud-button" type="button" onClick={() => fileRef.current?.click()}>Импортировать файл</button>
+          <button className="cloud-button" type="button" onClick={() => fileRef.current?.click()} disabled={busy}>Импортировать файл</button>
+          <button className="cloud-button" type="button" disabled={busy} onClick={() => { setImportError(''); textDialog.current?.showModal(); }}>Вставить текст проекта</button>
+          <dialog className="cloud-create cloud-import-text" ref={textDialog} aria-labelledby="import-text-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+            <form onSubmit={(event) => { event.preventDefault(); void importProject(() => parseProjectImportText(projectText), true); }}>
+              <h2 id="import-text-title">Импорт из текста</h2>
+              <p>Скопируйте весь текст проекта и вставьте сюда. Будет создан отдельный проект.</p>
+              <label>Текст проекта
+                <textarea rows={8} spellCheck={false} required value={projectText} onChange={(event) => setProjectText(event.target.value)} placeholder="Вставьте JSON проекта…" />
+              </label>
+              {importError ? <p className="cloud-notice" role="alert">{importError}</p> : null}
+              <div>
+                <button className="cloud-button" type="button" disabled={busy} onClick={() => textDialog.current?.close()}>Отмена</button>
+                <button className="cloud-button cloud-button-primary" type="submit" disabled={busy || !projectText.trim()}>{busy ? 'Импортируем…' : 'Импортировать'}</button>
+              </div>
+            </form>
+          </dialog>
           <button className="cloud-button cloud-button-primary" type="button" onClick={() => {
             setNewName('');
             createDialog.current?.showModal();
@@ -183,8 +210,8 @@ export function CabinetDashboard() {
               </div>
             </form>
           </dialog>
-          <input ref={fileRef} hidden type="file" accept=".json,.cabphp.json,application/json" onChange={(event) => {
-            const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = '';
+          <input ref={fileRef} hidden type="file" onChange={(event) => {
+            const file = event.target.files?.[0]; if (file) void importProject(() => readProjectImportFile(file)); event.currentTarget.value = '';
           }} />
         </div>
       </section>

@@ -64,11 +64,24 @@
             <button id="label-pdf" type="button">Этикетки модулей</button>
             <button id="save-project-file" type="button">Экспорт в файл</button>
             <button id="open-project-file" type="button">Импорт из файла</button>
+            <button id="open-project-text" type="button">Вставить текст проекта</button>
             <button id="reset-project" type="button">Сбросить проект</button>
           </div>
         </details>
-        <input id="project-file-input" type="file" accept=".json,.cabphp.json,application/json" hidden />
+        <input id="project-file-input" type="file" hidden />
       </header>
+
+      <dialog id="project-import-text-dialog" class="visual-create-dialog project-import-dialog" aria-labelledby="project-import-text-title">
+        <form id="project-import-text-form" class="visual-create-form">
+          <header class="visual-create-head"><h2 id="project-import-text-title">Импорт из текста</h2></header>
+          <div class="project-import-body">
+            <p>Вставьте весь текст JSON проекта. Это заменит открытый проект. Для отдельного облачного проекта используйте импорт на странице проектов.</p>
+            <label class="field"><span>Текст проекта</span><textarea id="project-import-text-input" rows="8" spellcheck="false" required placeholder="Вставьте JSON проекта…"></textarea></label>
+            <p id="project-import-text-error" role="alert" class="batch-error" hidden></p>
+          </div>
+          <footer class="visual-create-footer"><button id="project-import-text-cancel" type="button" class="button button-light">Отмена</button><button type="submit" class="button button-primary">Открыть проект</button></footer>
+        </form>
+      </dialog>
 
       <main class="layout">
         <section class="panel project-panel">

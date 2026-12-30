@@ -56,7 +56,7 @@ import { sanitizeStripManualLayout } from "./domain/strip-mixer.js";
 import { planNesting } from "./domain/nesting.js";
 import { planSheetNesting } from "./domain/sheet-nesting.js";
 import { sanitizeNestingSettings } from "./domain/nesting-settings.js";
-import { createProjectDocument, readProjectDocument } from "./data/project-document.js";
+import { createProjectDocument, readProjectDocument, parseProjectImportText, readProjectImportFile } from "./data/project-document.js";
 import { createProjectStore } from "./data/project-store.js";
 import { collectElements as collectUiElements, missingRequiredElements } from "./ui/elements.js";
 import { onDocumentReady } from "./ui/bootstrap.js";
@@ -787,8 +787,10 @@ function exportProjectFile() {
 }
 
 async function importProjectFile(file) {
-  const text = await browserIo.readFileAsText(file);
-  const parsed = JSON.parse(text);
+  openImportedProject(await readProjectImportFile(file));
+}
+
+function openImportedProject(parsed) {
   const nextState = normalizeImportedProjectState(parsed);
   replaceState(nextState);
   resetVisualHistory();
@@ -3123,7 +3125,8 @@ function bindProjectActions() {
     elements.projectFileInput?.click();
   });
   elements.projectFileInput?.addEventListener("change", async (event) => {
-    const file = event.currentTarget.files?.[0];
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) {
       return;
     }
@@ -3131,9 +3134,32 @@ function bindProjectActions() {
     try {
       await importProjectFile(file);
     } catch (error) {
-      browserIo.alert("Не удалось открыть файл проекта. Проверьте, что выбран файл .cabphp.json.");
+      browserIo.alert(error instanceof Error ? error.message : "Не удалось открыть файл проекта.");
     } finally {
-      event.currentTarget.value = "";
+      input.value = "";
+    }
+  });
+  const importDialog = document.querySelector("#project-import-text-dialog");
+  const importText = document.querySelector("#project-import-text-input");
+  const importError = document.querySelector("#project-import-text-error");
+  document.querySelector("#open-project-text")?.addEventListener("click", () => {
+    importError.hidden = true;
+    importDialog.showModal();
+  });
+  document.querySelector("#project-import-text-cancel")?.addEventListener("click", () => importDialog.close());
+  document.querySelector("#project-import-text-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    try {
+      const parsed = parseProjectImportText(importText.value);
+      if (!browserIo.confirm("Заменить открытый проект импортированным?")) return;
+      importDialog.close();
+      openImportedProject(parsed);
+      importText.value = "";
+      importError.hidden = true;
+    } catch (error) {
+      importError.textContent = error instanceof Error ? error.message : "Не удалось открыть проект.";
+      importError.hidden = false;
+      if (!importDialog.open) importDialog.showModal();
     }
   });
   elements.labelModalClose?.addEventListener("click", closeLabelModal);
