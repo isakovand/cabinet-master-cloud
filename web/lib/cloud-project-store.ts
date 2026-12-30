@@ -1,4 +1,5 @@
 import { createProjectDocument } from '../../src/data/project-document.js';
+import { importSeparateCloudProject, type ImportResult } from './project-import';
 
 export type CloudProjectStatus = {
   state: 'saved' | 'saving' | 'offline' | 'conflict';
@@ -73,7 +74,8 @@ export class CloudProjectStore {
 
   constructor(
     private project: CloudProject,
-    private onStatus: (status: CloudProjectStatus) => void
+    private onStatus: (status: CloudProjectStatus) => void,
+    private onImported: (project: ImportResult) => void = () => {}
   ) {
     this.revision = project.revision;
     this.projectId = project.id;
@@ -143,6 +145,13 @@ export class CloudProjectStore {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(false), 1000);
     return true;
+  }
+
+  /** Import is a separate project; never alter this store's ID, draft or history. */
+  async importProject(document: unknown, confirm: (name: string) => boolean) {
+    const result = await importSeparateCloudProject(document, confirm);
+    if (result) this.onImported(result);
+    return result;
   }
 
   clear() {

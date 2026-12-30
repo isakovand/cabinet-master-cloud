@@ -58,6 +58,7 @@ import { planSheetNesting } from "./domain/sheet-nesting.js";
 import { sanitizeNestingSettings } from "./domain/nesting-settings.js";
 import { createProjectDocument, readProjectDocument, parseProjectImportText, readProjectImportFile } from "./data/project-document.js";
 import { createProjectStore } from "./data/project-store.js";
+import { importIntoEditor } from "./data/editor-import.js";
 import { collectElements as collectUiElements, missingRequiredElements } from "./ui/elements.js";
 import { onDocumentReady } from "./ui/bootstrap.js";
 import { escapeHtml } from "./ui/html.js";
@@ -787,10 +788,17 @@ function exportProjectFile() {
 }
 
 async function importProjectFile(file) {
-  openImportedProject(await readProjectImportFile(file));
+  return openImportedProject(await readProjectImportFile(file));
 }
 
 function openImportedProject(parsed) {
+  return importIntoEditor(parsed, {
+    store: projectStore, confirm: browserIo.confirm, alert: browserIo.alert,
+    replace: replaceImportedProject
+  });
+}
+
+function replaceImportedProject(parsed) {
   const nextState = normalizeImportedProjectState(parsed);
   replaceState(nextState);
   resetVisualHistory();
@@ -3121,45 +3129,68 @@ function bindProjectActions() {
   });
   elements.labelPdf?.addEventListener("click", openLabelModal);
   elements.saveProjectFile?.addEventListener("click", exportProjectFile);
+  const importDialog = document.querySelector("#project-import-text-dialog");
+  const importText = document.querySelector("#project-import-text-input");
+  const importError = document.querySelector("#project-import-text-error");
+  const importTextButton = document.querySelector("#open-project-text");
+  const importSubmit = importDialog?.querySelector('button[type="submit"]');
+  const importCancel = document.querySelector("#project-import-text-cancel");
+  let importBusy = false;
+  if (typeof projectStore.importProject === "function") {
+    const hint = importDialog?.querySelector(".project-import-body > p");
+    if (hint) hint.textContent = "Вставьте весь текст JSON проекта. Будет создан отдельный облачный проект; открытый проект не изменится.";
+    if (importSubmit) importSubmit.textContent = "Импортировать";
+  }
+  function setImportBusy(busy) {
+    importBusy = busy;
+    for (const element of [elements.openProjectFile, importTextButton, importText, importSubmit, importCancel]) {
+      if (element) element.disabled = busy;
+    }
+  }
   elements.openProjectFile?.addEventListener("click", () => {
-    elements.projectFileInput?.click();
+    if (!importBusy) elements.projectFileInput?.click();
   });
   elements.projectFileInput?.addEventListener("change", async (event) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
-    if (!file) {
-      return;
-    }
-
+    if (!file || importBusy) { input.value = ""; return; }
+    setImportBusy(true);
     try {
       await importProjectFile(file);
     } catch (error) {
       browserIo.alert(error instanceof Error ? error.message : "Не удалось открыть файл проекта.");
     } finally {
       input.value = "";
+      setImportBusy(false);
     }
   });
-  const importDialog = document.querySelector("#project-import-text-dialog");
-  const importText = document.querySelector("#project-import-text-input");
-  const importError = document.querySelector("#project-import-text-error");
-  document.querySelector("#open-project-text")?.addEventListener("click", () => {
+  importTextButton?.addEventListener("click", () => {
+    if (importBusy) return;
     importError.hidden = true;
     importDialog.showModal();
   });
-  document.querySelector("#project-import-text-cancel")?.addEventListener("click", () => importDialog.close());
-  document.querySelector("#project-import-text-form")?.addEventListener("submit", (event) => {
+  importCancel?.addEventListener("click", () => { if (!importBusy) importDialog.close(); });
+  importDialog?.addEventListener("cancel", event => { if (importBusy) event.preventDefault(); });
+  document.querySelector("#project-import-text-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (importBusy) return;
+    setImportBusy(true);
     try {
       const parsed = parseProjectImportText(importText.value);
-      if (!browserIo.confirm("Заменить открытый проект импортированным?")) return;
+      if (!(await openImportedProject(parsed))) {
+        importError.textContent = "Импорт отменён.";
+        importError.hidden = false;
+        return;
+      }
       importDialog.close();
-      openImportedProject(parsed);
       importText.value = "";
       importError.hidden = true;
     } catch (error) {
       importError.textContent = error instanceof Error ? error.message : "Не удалось открыть проект.";
       importError.hidden = false;
       if (!importDialog.open) importDialog.showModal();
+    } finally {
+      setImportBusy(false);
     }
   });
   elements.labelModalClose?.addEventListener("click", closeLabelModal);

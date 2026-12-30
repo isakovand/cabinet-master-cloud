@@ -7502,6 +7502,19 @@
     };
   }
 
+  // src/data/editor-import.js
+  async function importIntoEditor(document2, { store: store2, confirm, replace, alert }) {
+    if (typeof store2.importProject === "function") {
+      const result = await store2.importProject(document2, (name2) => confirm(`\u041F\u0440\u043E\u0435\u043A\u0442 \xAB${name2}\xBB \u0443\u0436\u0435 \u0431\u044B\u043B \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D. \u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0435\u0449\u0451 \u0440\u0430\u0437 \u043A\u0430\u043A \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442?`));
+      if (!result) return false;
+      alert(`\u041F\u0440\u043E\u0435\u043A\u0442 \xAB${result.name}\xBB \u0441\u043E\u0437\u0434\u0430\u043D \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E. \u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0451\u043D. \u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043D\u043E\u0432\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u043C\u043E\u0436\u043D\u043E \u043F\u043E \u0441\u0441\u044B\u043B\u043A\u0435 \u0432 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0438\u043B\u0438 \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u043E\u0432.`);
+      return true;
+    }
+    if (!confirm("\u0417\u0430\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u043C?")) return false;
+    replace(document2);
+    return true;
+  }
+
   // src/ui/elements.js
   var SELECTORS = {
     moduleStyle: "#module-style",
@@ -11259,9 +11272,17 @@ ${xrefOffset}
     browserIo.downloadBlob(blob, buildProjectFileName(state.projectName));
   }
   async function importProjectFile(file) {
-    openImportedProject(await readProjectImportFile(file));
+    return openImportedProject(await readProjectImportFile(file));
   }
   function openImportedProject(parsed) {
+    return importIntoEditor(parsed, {
+      store: projectStore,
+      confirm: browserIo.confirm,
+      alert: browserIo.alert,
+      replace: replaceImportedProject
+    });
+  }
+  function replaceImportedProject(parsed) {
     const nextState = normalizeImportedProjectState(parsed);
     replaceState(nextState);
     resetVisualHistory();
@@ -13736,44 +13757,75 @@ ${broken.join("\n")}`);
     });
     elements.labelPdf?.addEventListener("click", openLabelModal);
     elements.saveProjectFile?.addEventListener("click", exportProjectFile);
+    const importDialog = document.querySelector("#project-import-text-dialog");
+    const importText = document.querySelector("#project-import-text-input");
+    const importError = document.querySelector("#project-import-text-error");
+    const importTextButton = document.querySelector("#open-project-text");
+    const importSubmit = importDialog?.querySelector('button[type="submit"]');
+    const importCancel = document.querySelector("#project-import-text-cancel");
+    let importBusy = false;
+    if (typeof projectStore.importProject === "function") {
+      const hint = importDialog?.querySelector(".project-import-body > p");
+      if (hint) hint.textContent = "\u0412\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0432\u0435\u0441\u044C \u0442\u0435\u043A\u0441\u0442 JSON \u043F\u0440\u043E\u0435\u043A\u0442\u0430. \u0411\u0443\u0434\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u043E\u0431\u043B\u0430\u0447\u043D\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442; \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F.";
+      if (importSubmit) importSubmit.textContent = "\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C";
+    }
+    function setImportBusy(busy) {
+      importBusy = busy;
+      for (const element of [elements.openProjectFile, importTextButton, importText, importSubmit, importCancel]) {
+        if (element) element.disabled = busy;
+      }
+    }
     elements.openProjectFile?.addEventListener("click", () => {
-      elements.projectFileInput?.click();
+      if (!importBusy) elements.projectFileInput?.click();
     });
     elements.projectFileInput?.addEventListener("change", async (event) => {
       const input2 = event.currentTarget;
       const file = input2.files?.[0];
-      if (!file) {
+      if (!file || importBusy) {
+        input2.value = "";
         return;
       }
+      setImportBusy(true);
       try {
         await importProjectFile(file);
       } catch (error) {
         browserIo.alert(error instanceof Error ? error.message : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0439\u043B \u043F\u0440\u043E\u0435\u043A\u0442\u0430.");
       } finally {
         input2.value = "";
+        setImportBusy(false);
       }
     });
-    const importDialog = document.querySelector("#project-import-text-dialog");
-    const importText = document.querySelector("#project-import-text-input");
-    const importError = document.querySelector("#project-import-text-error");
-    document.querySelector("#open-project-text")?.addEventListener("click", () => {
+    importTextButton?.addEventListener("click", () => {
+      if (importBusy) return;
       importError.hidden = true;
       importDialog.showModal();
     });
-    document.querySelector("#project-import-text-cancel")?.addEventListener("click", () => importDialog.close());
-    document.querySelector("#project-import-text-form")?.addEventListener("submit", (event) => {
+    importCancel?.addEventListener("click", () => {
+      if (!importBusy) importDialog.close();
+    });
+    importDialog?.addEventListener("cancel", (event) => {
+      if (importBusy) event.preventDefault();
+    });
+    document.querySelector("#project-import-text-form")?.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (importBusy) return;
+      setImportBusy(true);
       try {
         const parsed = parseProjectImportText(importText.value);
-        if (!browserIo.confirm("\u0417\u0430\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u043C?")) return;
+        if (!await openImportedProject(parsed)) {
+          importError.textContent = "\u0418\u043C\u043F\u043E\u0440\u0442 \u043E\u0442\u043C\u0435\u043D\u0451\u043D.";
+          importError.hidden = false;
+          return;
+        }
         importDialog.close();
-        openImportedProject(parsed);
         importText.value = "";
         importError.hidden = true;
       } catch (error) {
         importError.textContent = error instanceof Error ? error.message : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442.";
         importError.hidden = false;
         if (!importDialog.open) importDialog.showModal();
+      } finally {
+        setImportBusy(false);
       }
     });
     elements.labelModalClose?.addEventListener("click", closeLabelModal);

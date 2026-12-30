@@ -6,6 +6,7 @@ import { CloudProjectStore, type CloudProjectStatus } from '@/lib/cloud-project-
 import { CutShareManager } from '@/components/cut-share-manager';
 import { DrawerTypeManager, type DrawerSlideType, type ManagerHandle } from './drawer-type-manager';
 import { facadeLibrary } from '@/lib/facade-library';
+import type { ImportResult } from '@/lib/project-import';
 
 declare global {
   var __CABINET_FACADE_LIBRARY__: typeof facadeLibrary | undefined;
@@ -72,6 +73,7 @@ export function CloudEditorHost({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<CloudProjectStatus>({ state: 'saving', message: 'Загрузка…' });
   const manager=useRef<ManagerHandle>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [importedProject, setImportedProject] = useState<ImportResult | null>(null);
   const storeRef = useRef<CloudProjectStore | null>(null);
   const importedRef = useRef(false);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -168,7 +170,7 @@ export function CloudEditorHost({ projectId }: { projectId: string }) {
         },true);
       }
     }
-    const store = new CloudProjectStore(project, setStatus);
+    const store = new CloudProjectStore(project, setStatus, setImportedProject);
     storeRef.current = store;
 
     // Облачные действия скрыты в portable-разметке — включаем их и привязываем
@@ -226,6 +228,9 @@ export function CloudEditorHost({ projectId }: { projectId: string }) {
         <a href="/cabinet">← Проекты</a>
         <strong>{project.name}</strong>
         <span className={`cloud-save-state cloud-save-state-${status.state}`}>{status.message}</span>
+        {importedProject ? (
+          <a href={`/projects/${encodeURIComponent(importedProject.id)}`} target="_blank" rel="noopener" aria-label={`Открыть импортированный проект «${importedProject.name}» в новой вкладке`}>Открыть импортированный проект</a>
+        ) : null}
         {status.recoveryProjectId ? (
           <a href={`/projects/${status.recoveryProjectId}`}>Открыть защитную копию</a>
         ) : null}

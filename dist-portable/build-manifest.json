@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "9d27ceccea0a01eab5b1b808ef95416873a8fba6f4327f62394ce35d24436585",
-  "outputHash": "a841bddca59abe6e0bb2c193b8f9999342254daaaebfdf359e2195fd83e2877e",
+  "sourceHash": "c8b12f18064bbc7c274e31c2a2a37fd781667480c87562e7d30f3d642bf05967",
+  "outputHash": "bb24376ce20cf742597298d642360cbd1b3fd570b10515e8f279c69193d45243",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -11,6 +11,7 @@
     "src/app.js",
     "src/config.js",
     "src/data/browser-storage.js",
+    "src/data/editor-import.js",
     "src/data/project-document.js",
     "src/data/project-store.js",
     "src/domain/back-cut.js",
