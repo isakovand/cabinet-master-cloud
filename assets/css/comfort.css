@@ -318,3 +318,43 @@
 .section-shelves-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .section-shelves .section-shelves-note { margin: 0; color: var(--muted, #687169); font-size: 13px; }
 .section-shelves .section-shelves-error { margin: 0; color: #a41e20; font-size: 13px; }
+
+/* «Фасады изделия»: мастер фасадов составного шкафа. */
+.combina-fronts-dialog { width: min(980px, calc(100vw - 24px)); }
+.combina-fronts-dialog .drawer-set-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.combina-fronts-dialog .drawer-set-preview { position: sticky; top: 0; }
+.combina-fronts-dialog .drawer-set-preview svg { max-height: 460px; }
+.combina-fronts-dialog [data-front-cell] { cursor: pointer; }
+.cf-cell { display: grid; gap: 12px; }
+.cf-cell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: center; }
+.cf-cell-head small { display: block; color: var(--muted); font-size: 13px; }
+.cf-cell-head .button { min-width: 44px; min-height: 44px; font-size: 20px; }
+.ds-counts.cf-kinds { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.cf-kinds button { font-size: 14px; line-height: 1.2; }
+.ds-counts.cf-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ds-counts.cf-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.cf-six button { font-size: 15px; }
+.ds-counts button:disabled { opacity: .4; cursor: default; }
+.combina-fronts-dialog .vc-toggle button[aria-pressed="false"] { font-weight: 500; }
+.combina-fronts-dialog .field input, .combina-fronts-dialog .field select { width: 100%; min-width: 0; min-height: 42px; font-size: 16px; }
+.combina-fronts-dialog .button:disabled { opacity: .4; }
+.trim-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; margin-bottom: 9px; }
+.trim-side { display: grid; gap: 9px; align-content: start; min-width: 0; margin: 0 0 9px; padding: 8px 10px 10px; border: 1px solid var(--panel-border); border-radius: 10px; }
+.trim-side legend { padding: 0 4px; font-weight: 650; }
+.trim-side .field { margin: 0; min-width: 0; }
+.front-issues { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.front-issues.is-error { color: var(--danger, #af4234); }
+.front-parts { margin: 10px 0; padding: 9px 11px; border: 1px solid var(--panel-border); border-radius: 10px; text-align: left; }
+.front-parts summary { cursor: pointer; font-weight: 650; min-height: 28px; }
+.front-parts-scroll { overflow-x: auto; }
+.front-parts-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.front-parts-table th, .front-parts-table td { padding: 6px 8px; border-bottom: 1px solid var(--panel-border); text-align: left; }
+.front-parts-table td:nth-child(2) { white-space: nowrap; font-weight: 650; }
+@media (max-width: 700px) {
+  .combina-fronts-dialog { width: calc(100vw - 16px); }
+  .combina-fronts-dialog .drawer-set-body { grid-template-columns: minmax(0, 1fr); }
+  .combina-fronts-dialog .drawer-set-preview { position: static; grid-row: 1; }
+  .combina-fronts-dialog .drawer-set-preview svg { max-height: 34dvh; }
+  .combina-fronts-dialog .drawer-set-result { grid-row: auto; }
+  .front-parts-table th, .front-parts-table td { padding: 6px 4px; font-size: 12px; }
+}

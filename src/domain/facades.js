@@ -132,7 +132,7 @@ export function planFacades(m, scheme, system, settings, thickness=DEFAULTS.mate
     const end = round1(cursor+r.height);
     // For every upper front its lower edge already includes all lower heights and reveals.
     const base = round1(m.height_mm-end);
-    const offset = rule ? (index === rows.length-1 && scheme.inset!==true && !opening ? rule.first-base : rule.next) : r.offset;
+    const offset = rule ? (index === rows.length-1 && scheme.inset!==true && !opening && base < rule.first ? rule.first-base : rule.next) : r.offset;
     const axis = r.guide && valid(offset) && offset > 0 && offset < r.height
       ? round1(base+offset) : null;
     fronts.push({ top: cursor, height: r.height, axis, guide: r.guide });

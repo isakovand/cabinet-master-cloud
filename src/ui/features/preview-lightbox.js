@@ -11,7 +11,7 @@ export function renderPreviewLightboxHtml() {
     `;
 }
 
-export function createPreviewLightbox({ documentRef }) {
+export function createPreviewLightbox({ documentRef, beforePrint }) {
   let lightbox = documentRef.querySelector("#preview-lightbox");
   if (!lightbox) {
     lightbox = documentRef.createElement("div");
@@ -23,7 +23,9 @@ export function createPreviewLightbox({ documentRef }) {
     lightbox.addEventListener("click", (event) => {
       if (event.target === lightbox) close();
     });
-    lightbox.querySelector(".preview-lightbox-print")?.addEventListener("click", () => documentRef.defaultView.print());
+    lightbox.querySelector(".preview-lightbox-print")?.addEventListener("click", () => {
+      if (beforePrint?.() !== false) documentRef.defaultView.print();
+    });
     lightbox.querySelector(".preview-lightbox-close")?.addEventListener("click", close);
     documentRef.addEventListener("keydown", (event) => {
       if (event.key === "Escape") close();

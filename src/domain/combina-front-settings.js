@@ -1,0 +1,37 @@
+import { round1 } from "../utils.js";
+
+// Правила фасадов составного шкафа. Хранятся в combina.fronts каждого корпуса
+// группы, как и закрывные планки, поэтому переживают разбивку и копирование проекта.
+export const FRONT_GAP_MM = 3;
+export const FRONT_THICKNESSES_MM = Object.freeze([16, 17, 18, 19, 22]);
+export const FRONT_LEAF_MAX_MM = 600;
+export const FRONT_KINDS = Object.freeze(["doors", "drawers", "mixed", "joined"]);
+export const FRONT_LEAVES_MAX = 4;
+
+const gap = (value, fallback = FRONT_GAP_MM) => Number.isFinite(value) && value >= 0 && value <= 50 ? round1(value) : fallback;
+const thickness = (value, fallback) => Number.isFinite(value) && value > 0 && value <= 60 ? round1(value) : fallback;
+const name = (value, fallback) => String(value ?? "").trim().slice(0, 60) || fallback;
+
+/** null — мастер фасадов для этого изделия ещё не запускали. */
+export function sanitizeFrontSettings(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { outer, inner } = value;
+  return {
+    gap_mm: gap(value.gap_mm), side_mm: gap(value.side_mm), top_mm: gap(value.top_mm), bottom_mm: gap(value.bottom_mm),
+    outer: { name: name(outer?.name, "Фасад"), thickness_mm: thickness(outer?.thickness_mm, 18), cut: outer?.cut === true },
+    // body — тот же лист, что и корпус; outer — как внешние фасады; own — свой материал.
+    inner: { mode: ["outer", "own"].includes(inner?.mode) ? inner.mode : "body", name: name(inner?.name, "Фасад внутренний"),
+      thickness_mm: thickness(inner?.thickness_mm, 16), cut: inner?.cut === true }
+  };
+}
+
+/** Чем закрыт корпус. Высоты ящичных фасадов живут в facadeScheme, здесь только створки. */
+export function sanitizeModuleFront(value) {
+  if (!FRONT_KINDS.includes(value?.kind)) return null;
+  return {
+    kind: value.kind,
+    // Без doors число створок выбирается по ширине.
+    ...(Number.isInteger(value.doors) && value.doors >= 1 && value.doors <= FRONT_LEAVES_MAX ? { doors: value.doors } : {}),
+    ...(value.hinge === "right" ? { hinge: "right" } : {})
+  };
+}
