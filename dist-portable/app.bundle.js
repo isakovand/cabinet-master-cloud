@@ -3859,6 +3859,7 @@
   // src/domain/combina-fronts.js
   var INNER_GAPS = Object.freeze({ top: 30, gap: 30, bottom: 4 });
   var MIXED_DRAWER_MM = 200;
+  var DOOR_MIN_MM = 50;
   var EPS = 1e-6;
   var clone2 = (value) => JSON.parse(JSON.stringify(value));
   var floor01 = (value) => Math.floor(value * 10 + EPS) / 10;
@@ -3920,8 +3921,10 @@
             const from = leaf ? across.start(cell.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(cell.x + step * (leaf + 1));
             const hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
             add("door", y2, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules });
-            if (!(floor01(to - from) > 0 && h > 0)) problems.push({ moduleId: module.id, text: "\u0434\u0432\u0435\u0440\u044C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438\u043B\u0438 \u0447\u0438\u0441\u043B\u043E \u0441\u0442\u0432\u043E\u0440\u043E\u043A." });
           }
+          const leafWidth = Math.min(...fronts.slice(-leaves).map((leaf) => leaf.w));
+          if (!(leafWidth > 0 && h > 0)) problems.push({ moduleId: module.id, text: "\u0434\u0432\u0435\u0440\u044C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438\u043B\u0438 \u0447\u0438\u0441\u043B\u043E \u0441\u0442\u0432\u043E\u0440\u043E\u043A." });
+          else if (Math.min(leafWidth, h) < DOOR_MIN_MM) problems.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442\u0441\u044F ${leafWidth} \xD7 ${h} \u043C\u043C, \u043F\u0435\u0442\u043B\u044E \u043D\u0430 \u043D\u0435\u0451 \u043D\u0435 \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C. \u041D\u0443\u0436\u043D\u043E \u0445\u043E\u0442\u044F \u0431\u044B ${DOOR_MIN_MM} \u043C\u043C.` });
           if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435 ${FRONT_LEAF_MAX_MM} \u043C\u043C, \u043F\u0435\u0442\u043B\u044F\u043C \u0431\u0443\u0434\u0435\u0442 \u0442\u044F\u0436\u0435\u043B\u043E. \u041B\u0443\u0447\u0448\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u0441\u0442\u0432\u043E\u0440\u043E\u043A.` });
           if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "\u0441\u0440\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0435\u0440\u044F\u043C \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F, \u043D\u0443\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430." });
         };
@@ -3970,6 +3973,22 @@
         if (module && JSON.stringify(copyFacades(module.facadeScheme)) !== JSON.stringify(next)) module.facadeScheme = next;
       });
     }
+  }
+  function combinaFrontProblems(project, slideSettings) {
+    if (!(project.modules || []).some((module) => module.combina?.fronts)) return [];
+    const found = /* @__PURE__ */ new Map();
+    const add = (moduleId, text2) => found.set(`${moduleId}: ${text2}`, { moduleId, text: text2 });
+    for (const group of collectCombinas(project.modules, project.combinaVoids)) {
+      const plan = planCombinaFronts(group);
+      if (!plan) continue;
+      plan.problems.forEach((problem) => add(problem.moduleId, problem.text));
+      for (const { id } of group.modules) {
+        const module = project.modules.find((item2) => item2.id === id);
+        const { error } = relinkDrawerSet(clone2(module), project, slideSettings);
+        if (error) add(id, `\u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${error}`);
+      }
+    }
+    return [...found.values()];
   }
   var isManagedFront = (module) => !!sanitizeFrontSettings(module.combina?.fronts) && isDrawerScheme(copyFacades(module.facadeScheme));
   function draftCombinaFronts(group) {
@@ -8237,7 +8256,7 @@
       </div>
     `;
   }
-  function createPreviewLightbox({ documentRef }) {
+  function createPreviewLightbox({ documentRef, beforePrint }) {
     let lightbox = documentRef.querySelector("#preview-lightbox");
     if (!lightbox) {
       lightbox = documentRef.createElement("div");
@@ -8251,7 +8270,9 @@
       lightbox.addEventListener("click", (event) => {
         if (event.target === lightbox) close();
       });
-      lightbox.querySelector(".preview-lightbox-print")?.addEventListener("click", () => documentRef.defaultView.print());
+      lightbox.querySelector(".preview-lightbox-print")?.addEventListener("click", () => {
+        if (beforePrint?.() !== false) documentRef.defaultView.print();
+      });
       lightbox.querySelector(".preview-lightbox-close")?.addEventListener("click", close);
       documentRef.addEventListener("keydown", (event) => {
         if (event.key === "Escape") close();
@@ -8576,7 +8597,7 @@
   }
 
   // src/ui/controllers/workspace-navigation-controller.js
-  function bindWorkspaceNavigationController({ elements: elements2, state: state2, save, refresh, updateVisibility, scrollToTop, scrollToStripMaps, beforeOpenCut }) {
+  function bindWorkspaceNavigationController({ elements: elements2, state: state2, save, refresh, updateVisibility, scrollToTop, scrollToStripMaps, beforeOpenCut, beforePrintBacks }) {
     const open = (page) => {
       state2.activePage = page;
       save();
@@ -8606,7 +8627,9 @@
     elements2.cutPageBack?.addEventListener("click", close);
     elements2.backCutToggle?.addEventListener("click", () => open("backs"));
     elements2.backCutBack?.addEventListener("click", close);
-    elements2.backCutPrint?.addEventListener("click", () => window.print());
+    elements2.backCutPrint?.addEventListener("click", () => {
+      if (beforePrintBacks?.() !== false) window.print();
+    });
     elements2.nestingToggle?.addEventListener("click", () => open("nesting"));
     elements2.nestingPageBack?.addEventListener("click", close);
     return { open, close, closeDrawers };
@@ -11409,6 +11432,7 @@ ${xrefOffset}
       if (setError) warnings.push(`${module.id}: \u044F\u0449\u0438\u043A\u0438 \u043D\u0435 \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438. ${setError}`);
       if (module.drawers?.some((d) => d.depth_mm > getWorkingDepth(module))) warnings.push(`${module.id}: \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u0434\u043B\u0438\u043D\u043D\u0435\u0435 \u0440\u0430\u0431\u043E\u0447\u0435\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u044B. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u044F\u0449\u0438\u043A\u0438.`);
     });
+    warnings.push(...facadeProblemLines());
     const usableLength = state.strip.length_mm - state.strip.trimEdge_mm * 2;
     if (state.materialThickness_mm <= 0) warnings.push("\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0.");
     if ((state.backPanelEnabled || state.modules.some((m) => moduleHasBack(state, m))) && state.backPanelThickness_mm <= 0) warnings.push("\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0437\u0430\u0434\u043D\u0435\u0439 \u0441\u0442\u0435\u043D\u043A\u0438 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0.");
@@ -11438,7 +11462,23 @@ ${xrefOffset}
     }
     return marks;
   }
+  function facadeProblemLines(project = state) {
+    return combinaFrontProblems(project, drawerSlideCalculationSettings(state.drawerSlideSystem)).map(({ moduleId, text: text2 }) => `${moduleId}: ${text2}`);
+  }
+  function facadeExportStop() {
+    const problems = facadeProblemLines();
+    return problems.length ? `\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D, \u0432 \u0444\u0430\u0441\u0430\u0434\u0430\u0445 \u0435\u0441\u0442\u044C \u043E\u0448\u0438\u0431\u043A\u0438:
+${problems.join("\n")}
+
+\u0418\u0441\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0445 \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0424\u0430\u0441\u0430\u0434\u044B\xBB \u0443 \u0441\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0433\u043E \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0438\u043B\u0438 \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435, \u043F\u043E\u0441\u043B\u0435 \u043A\u043E\u0442\u043E\u0440\u043E\u0433\u043E \u043E\u043D\u0438 \u043F\u043E\u044F\u0432\u0438\u043B\u0438\u0441\u044C.` : "";
+  }
+  function blockInvalidFacadeExport() {
+    const message = facadeExportStop();
+    if (message) browserIo.alert(message);
+    return Boolean(message);
+  }
   function blockInvalidDrillingExport(modules = state.modules, { drilling = true } = {}) {
+    if (blockInvalidFacadeExport()) return true;
     const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
     const errors = modules.flatMap((module) => (drilling ? drillingExportProblems : drawerSectionProblems)(module, state, settings).map((message) => `${module.id}: ${message}`));
     if (!errors.length) return false;
@@ -11595,6 +11635,9 @@ ${xrefOffset}
     if (plan.openings.length) lines.push("\u041D\u0430 \u043C\u0435\u0441\u0442\u0435 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0448\u043A\u0430\u0444\u043E\u0432 \u0432 \u043E\u0441\u0442\u0430\u0432\u0448\u0438\u0445\u0441\u044F \u043A\u043E\u043C\u0431\u0438\u043D\u0430\u0445 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u0440\u043E\u0451\u043C\u044B. \u0414\u0440\u0443\u0433\u0438\u0435 \u0448\u043A\u0430\u0444\u044B \u043D\u0435 \u0441\u0434\u0432\u0438\u043D\u0443\u0442\u0441\u044F.");
     if (plan.removedCustomCount) lines.push(`\u0423\u0434\u0430\u043B\u044F\u0442\u0441\u044F \u0442\u0430\u043A\u0436\u0435 \u0441\u0432\u044F\u0437\u0430\u043D\u043D\u044B\u0435 \u0440\u0443\u0447\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438: ${plan.removedCustomCount}.`);
     if (state.stripManualLayout) lines.push("\u0420\u0443\u0447\u043D\u0430\u044F \u043A\u043E\u043C\u043F\u043E\u043D\u043E\u0432\u043A\u0430 \u0440\u0430\u0441\u043F\u0438\u043B\u0430 \u0431\u0443\u0434\u0435\u0442 \u0441\u0431\u0440\u043E\u0448\u0435\u043D\u0430 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0441\u0447\u0451\u0442\u0430 \u0434\u0435\u0442\u0430\u043B\u0435\u0439.");
+    const known = new Set(facadeProblemLines()), broken = facadeProblemLines({ ...state, modules: plan.modules, combinaVoids: plan.voids }).filter((line) => !known.has(line));
+    if (broken.length) lines.push(`\u0424\u0430\u0441\u0430\u0434\u044B \u043F\u0440\u0438\u0434\u0451\u0442\u0441\u044F \u043F\u043E\u043F\u0440\u0430\u0432\u0438\u0442\u044C, \u0434\u043E \u044D\u0442\u043E\u0433\u043E \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u0431\u0443\u0434\u0435\u0442 \u0437\u0430\u043A\u0440\u044B\u0442:
+${broken.join("\n")}`);
     lines.push("\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043C\u043E\u0436\u043D\u043E \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0432 \u0432\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u043E\u043C \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435.");
     if (!browserIo.confirm(lines.join("\n\n"))) return false;
     historyManager();
@@ -11750,7 +11793,7 @@ ${xrefOffset}
     return encodeJpegPagesPdf(pages);
   }
   function downloadNestingSheetPartLabels(sheet) {
-    if (!sheet?.placements?.length) return;
+    if (!sheet?.placements?.length || blockInvalidFacadeExport()) return;
     const safeProject = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 80) || "project";
     const plan = { sheets: [sheet] };
     browserIo.downloadBlob(
@@ -13497,6 +13540,8 @@ ${xrefOffset}
   }
   var renderProject = null;
   function buildCutShareSnapshot() {
+    const stop = facadeExportStop();
+    if (stop) throw new Error(stop);
     const details = calculateDetails();
     return {
       version: 1,
@@ -13773,7 +13818,9 @@ ${xrefOffset}
       updateVisibility: updateActivePage,
       scrollToTop: () => browserIo.scrollToTop(),
       scrollToStripMaps: () => browserIo.scrollToElement("#strip-maps-panel"),
+      beforePrintBacks: () => !blockInvalidFacadeExport(),
       beforeOpenCut: () => {
+        if (blockInvalidFacadeExport()) return false;
         const status = calculateDetails().stripManualLayoutStatus;
         if (status.valid) return true;
         const issues2 = status.errors.slice(0, 5).join("\n");
@@ -13821,6 +13868,7 @@ ${issues2}
       rerender();
     });
     document.querySelector("#cut-notes")?.addEventListener("click", () => {
+      if (blockInvalidFacadeExport()) return;
       const notes = buildCutNotes(state.projectName, calculateDetails());
       browserIo.downloadBlob(new Blob([notes], { type: "text/plain;charset=utf-8" }), "\u043F\u0440\u0438\u043C\u0435\u0447\u0430\u043D\u0438\u044F-\u043A-\u0440\u0430\u0441\u043F\u0438\u043B\u0443.txt");
     });
@@ -13852,7 +13900,7 @@ ${issues2}
       return;
     }
     browserIo = createBrowserIo({ windowRef: window, documentRef: document });
-    previewLightbox = createPreviewLightbox({ documentRef: document });
+    previewLightbox = createPreviewLightbox({ documentRef: document, beforePrint: () => !blockInvalidFacadeExport() });
     renderProject = createRenderController({
       save: saveState,
       syncProjectFields: () => syncProjectFieldElements(elements, state, {

@@ -15,7 +15,7 @@ import { selectWorkspaceModule } from "./domain/workspace-selection.js";
 import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
 import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
-import { combinaFrontNotes, combinaFrontParts, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
+import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
@@ -1004,6 +1004,8 @@ function validateProject() {
     if(module.drawers?.some(d=>d.depth_mm>getWorkingDepth(module)))warnings.push(`${module.id}: направляющая длиннее рабочей глубины. Проверьте ящики.`);
   });
 
+  warnings.push(...facadeProblemLines());
+
   const usableLength = state.strip.length_mm - state.strip.trimEdge_mm * 2;
   if (state.materialThickness_mm <= 0) warnings.push("Толщина материала должна быть больше 0.");
   if ((state.backPanelEnabled || state.modules.some(m=>moduleHasBack(state,m))) && state.backPanelThickness_mm <= 0) warnings.push("Толщина задней стенки должна быть больше 0.");
@@ -1041,7 +1043,24 @@ function buildMarksFromGaps(topBottomThicknessMm, shelfThicknessMm, gaps, shelfC
   return marks;
 }
 
+function facadeProblemLines(project = state) {
+  return combinaFrontProblems(project, drawerSlideCalculationSettings(state.drawerSlideSystem)).map(({ moduleId, text }) => `${moduleId}: ${text}`);
+}
+
+function facadeExportStop() {
+  const problems = facadeProblemLines();
+  return problems.length ? `Экспорт остановлен, в фасадах есть ошибки:\n${problems.join("\n")}\n\nИсправьте их кнопкой «Фасады» у составного изделия или отмените изменение, после которого они появились.` : "";
+}
+
+// Одна сетка на всё изделие, поэтому ошибка фасадов останавливает выпуск целиком.
+function blockInvalidFacadeExport() {
+  const message = facadeExportStop();
+  if (message) browserIo.alert(message);
+  return Boolean(message);
+}
+
 function blockInvalidDrillingExport(modules = state.modules, { drilling = true } = {}) {
+  if (blockInvalidFacadeExport()) return true;
   const settings = drawerSlideCalculationSettings(state.drawerSlideSystem);
   const errors = modules.flatMap((module) =>
     (drilling ? drillingExportProblems : drawerSectionProblems)(module, state, settings).map((message) => `${module.id}: ${message}`));
@@ -1219,6 +1238,8 @@ function deleteProjectModules(ids=[], groupIds=[]) {
   if(plan.openings.length)lines.push("На месте удалённых шкафов в оставшихся комбинах появятся проёмы. Другие шкафы не сдвинутся.");
   if(plan.removedCustomCount)lines.push(`Удалятся также связанные ручные детали: ${plan.removedCustomCount}.`);
   if(state.stripManualLayout)lines.push("Ручная компоновка распила будет сброшена для пересчёта деталей.");
+  const known=new Set(facadeProblemLines()),broken=facadeProblemLines({...state,modules:plan.modules,combinaVoids:plan.voids}).filter(line=>!known.has(line));
+  if(broken.length)lines.push(`Фасады придётся поправить, до этого экспорт будет закрыт:\n${broken.join("\n")}`);
   lines.push("Действие можно отменить в визуальном редакторе.");
   if(!browserIo.confirm(lines.join("\n\n")))return false;
   historyManager(); // Capture the pre-deletion state, even for the first edit.
@@ -1356,7 +1377,7 @@ function buildNestingPartLabelsPdfBlob(plan) {
 }
 
 function downloadNestingSheetPartLabels(sheet) {
-  if (!sheet?.placements?.length) return;
+  if (!sheet?.placements?.length || blockInvalidFacadeExport()) return;
   const safeProject = String(state.projectName || "project")
     .trim()
     .replace(/[\\/:*?"<>|]+/g, "-")
@@ -2926,6 +2947,8 @@ function renderGuideEditor(module, host, options = {}) {
 let renderProject = null;
 
 function buildCutShareSnapshot() {
+  const stop = facadeExportStop();
+  if (stop) throw new Error(stop);
   const details = calculateDetails();
   return {
     version: 1,
@@ -3209,7 +3232,9 @@ function bindProjectControllers() {
     updateVisibility: updateActivePage,
     scrollToTop: () => browserIo.scrollToTop(),
     scrollToStripMaps: () => browserIo.scrollToElement("#strip-maps-panel"),
+    beforePrintBacks: () => !blockInvalidFacadeExport(),
     beforeOpenCut: () => {
+      if (blockInvalidFacadeExport()) return false;
       const status = calculateDetails().stripManualLayoutStatus;
       if (status.valid) return true;
       const issues = status.errors.slice(0, 5).join("\n");
@@ -3253,6 +3278,7 @@ function bindProjectControllers() {
     rerender();
   });
   document.querySelector("#cut-notes")?.addEventListener("click", () => {
+    if (blockInvalidFacadeExport()) return;
     const notes = buildCutNotes(state.projectName, calculateDetails());
     browserIo.downloadBlob(new Blob([notes], { type: "text/plain;charset=utf-8" }), "примечания-к-распилу.txt");
   });
@@ -3290,7 +3316,7 @@ function init() {
   }
 
   browserIo = createBrowserIo({ windowRef: window, documentRef: document });
-  previewLightbox = createPreviewLightbox({ documentRef: document });
+  previewLightbox = createPreviewLightbox({ documentRef: document, beforePrint: () => !blockInvalidFacadeExport() });
   renderProject = createRenderController({
     save: saveState,
     syncProjectFields: () => syncProjectFieldElements(elements, state, {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { collectCombinas, combinaOuterDimensions, combinaTrimEdges, draftFromCombina, modulesFromCombina, planModuleDeletion, sanitizeCombinaTrim, setCombinaInputWidth, validateCombina } from "../src/domain/combina.js";
-import { buildCombinaFronts, combinaFrontNotes, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, isManagedFront, moduleFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "../src/domain/combina-fronts.js";
+import { buildCombinaFronts, combinaFrontNotes, combinaFrontParts, combinaFrontProblems, draftCombinaFronts, drawerRows, innerSets, isManagedFront, moduleFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "../src/domain/combina-fronts.js";
 import { calculateExtendedDetails } from "../src/domain/extended-details.js";
 import { changeLinkedFacadeHeight, drillingExportProblems, relinkDrawerSet } from "../src/domain/drawer-sets.js";
 import { planFacades } from "../src/domain/facades.js";
@@ -252,4 +252,52 @@ test("overlay drawers made by the older wizard join the grid instead of being lo
   const { plan } = apply(p);
   assert.equal(plan.fronts[0].w, 594);
   assert.equal(p.modules[0].drawers[0].id, "mine");
+});
+
+function resize(project, width, rows) {
+  const group = groupOf(project), draft = draftFromCombina(group, { bottomUp: true });
+  Object.assign(draft, { width, height: rows.reduce((a, b) => a + b, 0) });
+  draft.columns = [{ ...draft.columns[0], width, rows }];
+  const next = modulesFromCombina(draft, { id: "g", previous: group.modules, thickness: 17, makeModule });
+  Object.assign(project, { modules: next.modules, combinaVoids: next.voids });
+  syncCombinaFronts(project);
+}
+
+test("deleting the cabinet that carries a joined door is an export error", () => {
+  const p = product([{ width: 600, rows: [800, 1200] }]), [high, low] = groupOf(p).columns[0].cells.map(cell => cell.module.id);
+  apply(p, draft => { draft.cells[low].kind = "joined"; });
+  assert.deepEqual(combinaFrontProblems(p, null), []);
+  const gone = planModuleDeletion(p, [high]), after = { ...p, modules: gone.modules, combinaVoids: gone.voids };
+  assert.deepEqual(combinaFrontProblems(after, null).map(item => item.moduleId), [low]);
+  assert.match(combinaFrontProblems(after, null)[0].text, /сверху нет двери/);
+  // Своя дверь снимает ошибку.
+  apply(after, draft => { draft.cells[low].kind = "doors"; });
+  assert.deepEqual(combinaFrontProblems(after, null), []);
+});
+
+test("shrinking the product until fronts do not fit is an export error, and growing back clears it", () => {
+  const cases = [
+    [cell => Object.assign(cell, { kind: "drawers", rows: drawerRows("drawers", 3) }), 600, [200]],
+    [cell => Object.assign(cell, { kind: "mixed", rows: drawerRows("mixed", 2) }), 600, [405]],
+    [cell => Object.assign(cell, { kind: "mixed", rows: drawerRows("mixed", 2) }), 600, [420]], // дверь 11 мм
+    [cell => { cell.inner = { count: 3, openingIndex: null }; }, 600, [300]],
+    [cell => Object.assign(cell, { kind: "doors", doors: 4 }), 180, [800]]
+  ];
+  for (const [edit, width, rows] of cases) {
+    const p = product([{ width: 600, rows: [800] }]);
+    apply(p, draft => edit(draft.cells.m1));
+    assert.deepEqual(combinaFrontProblems(p, null), []);
+    resize(p, width, rows);
+    const saved = JSON.stringify(p);
+    assert.ok(combinaFrontProblems(p, null).length, `${width} × ${rows}`);
+    assert.equal(JSON.stringify(p), saved);
+    resize(p, 600, [800]);
+    assert.deepEqual(combinaFrontProblems(p, null), []);
+  }
+});
+
+test("products without the facade wizard are never stopped", () => {
+  const p = product([{ width: 600, rows: [800, 1200] }]);
+  assert.deepEqual(combinaFrontProblems(p, null), []);
+  assert.deepEqual(combinaFrontProblems({ modules: [] }, null), []);
 });

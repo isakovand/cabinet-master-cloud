@@ -1,4 +1,4 @@
-export function bindWorkspaceNavigationController({ elements, state, save, refresh, updateVisibility, scrollToTop, scrollToStripMaps, beforeOpenCut }) {
+export function bindWorkspaceNavigationController({ elements, state, save, refresh, updateVisibility, scrollToTop, scrollToStripMaps, beforeOpenCut, beforePrintBacks }) {
   const open = (page) => {
     state.activePage = page;
     save();
@@ -30,7 +30,9 @@ export function bindWorkspaceNavigationController({ elements, state, save, refre
   elements.cutPageBack?.addEventListener("click", close);
   elements.backCutToggle?.addEventListener("click", () => open("backs"));
   elements.backCutBack?.addEventListener("click", close);
-  elements.backCutPrint?.addEventListener("click", () => window.print());
+  elements.backCutPrint?.addEventListener("click", () => {
+    if (beforePrintBacks?.() !== false) window.print();
+  });
   elements.nestingToggle?.addEventListener("click", () => open("nesting"));
   elements.nestingPageBack?.addEventListener("click", close);
 

@@ -11,6 +11,8 @@ import { defaultDrawerSection, sectionCount } from "./sections.js";
 
 export const INNER_GAPS = Object.freeze({ top: 30, gap: 30, bottom: 4 });
 export const MIXED_DRAWER_MM = 200;
+// Уже этого в дверь не встаёт чашка петли 35 мм с отступами от края.
+export const DOOR_MIN_MM = 50;
 const EPS = 1e-6;
 const clone = value => JSON.parse(JSON.stringify(value));
 // Размер детали округляется вниз: лишние сотые уходят в зазор, а не в деталь.
@@ -93,8 +95,10 @@ export function planCombinaFronts(group) {
           const from = leaf ? across.start(cell.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(cell.x + step * (leaf + 1));
           const hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
           add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules });
-          if (!(floor01(to - from) > 0 && h > 0)) problems.push({ moduleId: module.id, text: "дверь не помещается. Уменьшите зазоры или число створок." });
         }
+        const leafWidth = Math.min(...fronts.slice(-leaves).map(leaf => leaf.w));
+        if (!(leafWidth > 0 && h > 0)) problems.push({ moduleId: module.id, text: "дверь не помещается. Уменьшите зазоры или число створок." });
+        else if (Math.min(leafWidth, h) < DOOR_MIN_MM) problems.push({ moduleId: module.id, text: `дверь получается ${leafWidth} × ${h} мм, петлю на неё не поставить. Нужно хотя бы ${DOOR_MIN_MM} мм.` });
         if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `дверь шире ${FRONT_LEAF_MAX_MM} мм, петлям будет тяжело. Лучше больше створок.` });
         if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "средним дверям не к чему крепиться, нужна перегородка." });
       };
@@ -145,6 +149,28 @@ export function syncCombinaFronts(project) {
       if (module && JSON.stringify(copyFacades(module.facadeScheme)) !== JSON.stringify(next)) module.facadeScheme = next;
     });
   }
+}
+
+/**
+ * Ошибки фасадов всех изделий, где работал мастер. Пока они есть, выпускать
+ * раскрой нельзя: корпус остался без двери, фасад или ящик за ним не помещается.
+ * Проект не меняется.
+ */
+export function combinaFrontProblems(project, slideSettings) {
+  if (!(project.modules || []).some(module => module.combina?.fronts)) return [];
+  const found = new Map();
+  const add = (moduleId, text) => found.set(`${moduleId}: ${text}`, { moduleId, text });
+  for (const group of collectCombinas(project.modules, project.combinaVoids)) {
+    const plan = planCombinaFronts(group);
+    if (!plan) continue;
+    plan.problems.forEach(problem => add(problem.moduleId, problem.text));
+    for (const { id } of group.modules) {
+      const module = project.modules.find(item => item.id === id);
+      const { error } = relinkDrawerSet(clone(module), project, slideSettings);
+      if (error) add(id, `ящики не пересчитаны вместе с фасадами. ${error}`);
+    }
+  }
+  return [...found.values()];
 }
 
 export const isManagedFront = module => !!sanitizeFrontSettings(module.combina?.fronts) && isDrawerScheme(copyFacades(module.facadeScheme));
