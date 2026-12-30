@@ -46,7 +46,7 @@ export const projects = sqliteTable('projects', {
 }, (table) => [
   index('idx_projects_account_updated').on(table.accountId, table.updatedAt),
   index('idx_projects_account_name').on(table.accountId, table.name),
-  uniqueIndex('idx_projects_account_import_hash').on(table.accountId, table.importHash),
+  index('idx_projects_account_import_hash').on(table.accountId, table.importHash),
   uniqueIndex('idx_projects_account_conflict_attempt').on(table.accountId, table.conflictAttemptId)
 ]);
 

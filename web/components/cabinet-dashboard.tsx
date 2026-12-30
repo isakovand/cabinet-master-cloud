@@ -7,6 +7,7 @@ import { TemplateManager } from './template-manager';
 import { AccountControl } from './account-control';
 import { bindNumericInputs } from '../../src/ui/numeric-input.js';
 import { parseProjectImportText, readProjectImportFile } from '../../src/data/project-document.js';
+import { importWithDuplicateConfirmation } from '@/lib/project-import';
 
 type ProjectSummary = { id: string; name: string; revision: number; moduleCount: number; source: string; updatedAt: string };
 type Account = { email: string; companyName: string; mustChangePassword: boolean };
@@ -54,13 +55,13 @@ export function CabinetDashboard() {
     setNextCursor(data.nextCursor);
   }, [query]);
 
-  const importDocument = useCallback(async (document: unknown, source: 'local_import' | 'file_import') => {
+  const importDocument = useCallback(async (document: unknown, source: 'local_import' | 'file_import', allowDuplicate = false) => {
     const importHash = await sha256(JSON.stringify(document));
     const marker = `cabinet-cloud-imported:${importHash}`;
     if (source === 'local_import' && localStorage.getItem(marker)) return null;
     const data = await responseJson<{ id: string; name: string; deduplicated: boolean }>(await fetch('/api/projects/import', {
       method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ document, importHash, source })
+      body: JSON.stringify({ document, importHash, source, ...(allowDuplicate ? { allowDuplicate: true } : {}) })
     }));
     if (source === 'local_import') localStorage.setItem(marker, data.id);
     return data;
@@ -156,10 +157,16 @@ export function CabinetDashboard() {
     setMessage('');
     setImportError('');
     try {
-      const result = await importDocument(await read(), 'file_import');
+      const { result, cancelled } = await importWithDuplicateConfirmation(await read(),
+        (document, allowDuplicate) => importDocument(document, 'file_import', allowDuplicate),
+        (name) => window.confirm(`Проект «${name}» уже был импортирован. Импортировать ещё раз как отдельный проект?`));
+      if (cancelled) {
+        if (fromText) setImportError('Импорт отменён.'); else setMessage('Импорт отменён.');
+        return;
+      }
       if (!result) return;
       if (fromText) { textDialog.current?.close(); setProjectText(''); }
-      setMessage(result.deduplicated ? 'Этот проект уже был импортирован.' : `Проект «${result.name}» импортирован.`);
+      setMessage(`Проект «${result.name}» импортирован.`);
       await loadProjects(null, false);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Не удалось импортировать проект.';

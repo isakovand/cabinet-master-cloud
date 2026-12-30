@@ -310,3 +310,72 @@ test('повтор уже сохранённых данных не считае�
   assert.equal(repeated.body.revision, 2);
   assert.equal((await api.list('alice')).body.projects.length, 1);
 });
+
+test('удалённый импорт можно повторить; подтверждённые копии остаются отдельными', async () => {
+  const document = documentFor('Шкаф 1600 × 2000', [{ id: 'm1' }, { id: 'm2' }]);
+  const payload = { document, importHash: hashOf('same-imported-wardrobe'), source: 'file_import' };
+  const first = await api.import('alice', payload);
+  assert.equal(first.status, 201);
+  assert.equal((await api.remove('alice', first.body.id)).status, 204);
+  const restored = await api.import('alice', payload);
+  assert.equal(restored.status, 201);
+  assert.notEqual(restored.body.id, first.body.id);
+  assert.equal(restored.body.document.data.modules.length, 2);
+  assert.equal((await api.get('alice', first.body.id)).status, 404);
+
+  const duplicate = await api.import('alice', payload);
+  assert.equal(duplicate.status, 200);
+  assert.equal(duplicate.body.deduplicated, true);
+  assert.equal(duplicate.body.id, restored.body.id);
+  assert.equal((await api.list('alice')).body.projects.length, 1);
+
+  const copied = await api.import('alice', { ...payload, allowDuplicate: true });
+  assert.equal(copied.status, 201);
+  assert.equal(copied.body.deduplicated, false);
+  assert.notEqual(copied.body.id, restored.body.id);
+  assert.deepEqual(copied.body.document.data, restored.body.document.data);
+  assert.equal((await api.list('alice')).body.projects.length, 2);
+  // Deleting either copy does not hide the remaining duplicate.
+  assert.equal((await api.remove('alice', restored.body.id)).status, 204);
+  assert.equal((await api.import('alice', payload)).body.id, copied.body.id);
+  assert.equal((await api.remove('alice', copied.body.id)).status, 204);
+  const fresh = await api.import('alice', payload);
+  assert.equal(fresh.status, 201);
+  assert.equal(fresh.body.deduplicated, false);
+  assert.equal((await api.list('alice')).body.projects.length, 1);
+  // A different account never sees the active copies.
+  const bob = await api.import('bob', payload);
+  assert.equal(bob.status, 201);
+  assert.notEqual(bob.body.id, fresh.body.id);
+});
+
+test('одновременные неподтверждённые импорты не плодят копии', async () => {
+  const payload = { document: documentFor('Шкаф'), importHash: hashOf('parallel'), source: 'file_import' };
+  const results = await Promise.all(Array.from({length: 3}, () => api.import('alice', payload)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 200, 201]);
+  assert.equal(new Set(results.map(r => r.body.id)).size, 1);
+  const background = await api.import('alice', { ...payload, source: 'local_import', allowDuplicate: true });
+  assert.equal(background.body.deduplicated, true);
+  assert.equal((await api.list('alice')).body.projects.length, 1);
+});
+
+test('смена индекса не изменяет уже импортированные и удалённые проекты', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  try {
+    const dir = new URL('../drizzle/', import.meta.url);
+    const files = readdirSync(dir).filter(name => /^\d+.*\.sql$/.test(name)).sort();
+    const applyMigration = (name: string) => {
+      for (const statement of readFileSync(new URL(name, dir), 'utf8').split('--> statement-breakpoint').map(s => s.trim()).filter(Boolean)) db.exec(statement);
+    };
+    files.filter(name => name !== '0010_project_import_copies.sql').forEach(applyMigration);
+    db.exec("INSERT INTO accounts (id, login, company_name, created_at, last_seen_at) VALUES ('a','a','A','now','now')");
+    db.exec("INSERT INTO projects (id, account_id, name, document_json, schema_version, source, import_hash, created_at, updated_at, deleted_at) VALUES ('old', 'a', 'Old', '{}', 2, 'file_import', 'hash', 'now', 'now', 'deleted')");
+    const before = db.prepare("SELECT * FROM projects WHERE id='old'").get();
+    applyMigration('0010_project_import_copies.sql');
+    assert.deepEqual(db.prepare("SELECT * FROM projects WHERE id='old'").get(), before);
+    db.exec("INSERT INTO projects (id, account_id, name, document_json, schema_version, source, import_hash, created_at, updated_at) VALUES ('copy', 'a', 'Copy', '{}', 2, 'file_import', 'hash', 'now', 'now')");
+    assert.equal(db.prepare('SELECT count(*) AS count FROM projects').get()?.count, 2);
+  } finally { db.close(); }
+});
