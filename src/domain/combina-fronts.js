@@ -7,6 +7,7 @@ import { collectCombinas, combinaTrimEdges, sanitizeCombinaTrim } from "./combin
 import { buildDrawerSet, drawerSetOpenings, drawerSetScheme, relinkDrawerSet } from "./drawer-sets.js";
 import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickness, planFacades, planOpeningFacades } from "./facades.js";
 import { backDepthAllowance, moduleSupportsDrawers } from "./project.js";
+import { planHinges, summarizeHinges } from "./hinges.js";
 import { defaultDrawerSection, sectionCount } from "./sections.js";
 
 export const INNER_GAPS = Object.freeze({ top: 30, gap: 30, bottom: 4 });
@@ -94,7 +95,7 @@ export function planCombinaFronts(group) {
         for (let leaf = 0; leaf < leaves; leaf += 1) {
           const from = leaf ? across.start(cell.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(cell.x + step * (leaf + 1));
           const hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
-          add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules });
+          add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules, ...(front.hinges ? { hinges: front.hinges } : {}) });
         }
         const leafWidth = Math.min(...fronts.slice(-leaves).map(leaf => leaf.w));
         if (!(leafWidth > 0 && h > 0)) problems.push({ moduleId: module.id, text: "дверь не помещается. Уменьшите зазоры или число створок." });
@@ -184,7 +185,7 @@ export function draftCombinaFronts(group) {
     const front = moduleFront(module), legacy = overlayOpenings(module).length > 0;
     const scheme = isDrawerScheme(copyFacades(module.facadeScheme)) ? copyFacades(module.facadeScheme) : null;
     cells[module.id] = {
-      kind: front?.kind ?? (saved || legacy ? null : "doors"), ...(front?.doors ? { doors: front.doors } : {}), hinge: front?.hinge || "left",
+      kind: front?.kind ?? (saved || legacy ? null : "doors"), ...(front?.doors ? { doors: front.doors } : {}), hinge: front?.hinge || "left", ...(front?.hinges ? { hinges: front.hinges } : {}),
       rows: scheme ? scheme.rows.map(({ height, locked, guide, offset }) => ({ height, locked, guide, offset })) : null,
       inner: null, legacy
     };
@@ -298,6 +299,13 @@ export function largestOpening(module, project) {
   return drawerSetOpenings(module, project).reduce((best, opening) => !best || opening.clearance > best.clearance ? opening : best, null)?.index ?? null;
 }
 
+/** Петли дверей изделия: считаются на лету, поэтому идут за полками и размерами. */
+export function combinaHinges(group, project, plan = planCombinaFronts(group)) {
+  if (!plan) return { hinges: new Map(), notes: [], rows: [] };
+  const result = planHinges(plan, group, project, new Set(group.modules.filter(module => innerSets(module).length).map(module => module.id)));
+  return { ...result, rows: summarizeHinges(result.hinges) };
+}
+
 // ---------------------------------------------------------------- спецификация
 
 export function frontMaterials(settings, project) {
@@ -326,16 +334,16 @@ const PLANK_NAMES = { ear: "Ушко", return: "Планка в глубину",
 export function combinaFrontParts(group, project, slideSettings) {
   const plan = planCombinaFronts(group);
   if (!plan) return [];
-  const { outer, inner } = frontMaterials(plan.settings, project), parts = [];
-  const push = (id, moduleId, name, width_mm, height_mm, material, scope) =>
-    parts.push({ id, moduleId, name, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope });
+  const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
+  const push = (id, moduleId, name, width_mm, height_mm, material, scope, extra = {}) =>
+    parts.push({ id, moduleId, name, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope, ...extra });
   const order = new Map();
   for (const front of plan.fronts) {
     const number = (order.get(front.moduleId) || 0) + 1;
     order.set(front.moduleId, number);
     const name = front.kind === "door" ? front.leaves > 2 ? `Дверь ${front.leaf + 1}` : `Дверь, петли ${front.hinge === "right" ? "справа" : "слева"}`
       : front.kind === "drawer" ? `Фасад ящика ${front.number}` : "Фасад глухой";
-    push(`auto:${front.moduleId}:front:${number}`, front.moduleId, name, front.w, front.h, outer, "outer");
+    push(`auto:${front.moduleId}:front:${number}`, front.moduleId, name, front.w, front.h, outer, "outer", { front, ...(hinges.has(front) ? { hinge: hinges.get(front) } : {}) });
   }
   for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) =>
     push(`auto:${module.id}:front-inner:${front.key}`, module.id, `Внутренний фасад ящика ${index + 1}`, front.width, front.height, inner, "inner"));
@@ -379,7 +387,7 @@ export function frontCutParts(project, slideSettings) {
 export function combinaFrontNotes(group, project) {
   const plan = planCombinaFronts(group);
   if (!plan) return [];
-  const { inner } = frontMaterials(plan.settings, project), notes = [...plan.notes];
+  const { inner } = frontMaterials(plan.settings, project), notes = [...plan.notes, ...combinaHinges(group, project, plan).notes];
   for (const module of group.modules) {
     if (!innerSets(module).length) continue;
     const front = moduleFront(module), depth = module.depth_mm - backDepthAllowance(project, module);

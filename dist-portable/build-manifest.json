@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "c8b12f18064bbc7c274e31c2a2a37fd781667480c87562e7d30f3d642bf05967",
-  "outputHash": "bb24376ce20cf742597298d642360cbd1b3fd570b10515e8f279c69193d45243",
+  "sourceHash": "eb68ffac58d3c3d882cd921ce6ff8dea4f073130141905bd3825450738b0224f",
+  "outputHash": "ed80b096e831e38ec63e05a065a5869176a800c88a3054db68c717deed4e4697",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -25,6 +25,7 @@
     "src/domain/drilling.js",
     "src/domain/extended-details.js",
     "src/domain/facades.js",
+    "src/domain/hinges.js",
     "src/domain/module-batch.js",
     "src/domain/nesting-settings.js",
     "src/domain/nesting.js",
@@ -40,6 +41,7 @@
     "src/domain/visual-shelves.js",
     "src/domain/workspace-selection.js",
     "src/exports/cut-notes.js",
+    "src/exports/fronts-sheet.js",
     "src/exports/nesting-dxf.js",
     "src/exports/nesting-svg.js",
     "src/exports/pdf-encoder.js",
@@ -75,6 +77,7 @@
     "src/ui/features/drawer-set-wizard.js",
     "src/ui/features/drawer-workspace.js",
     "src/ui/features/facade-editor.js",
+    "src/ui/features/fronts-sheet-dialog.js",
     "src/ui/features/module-editors.js",
     "src/ui/features/nesting.js",
     "src/ui/features/preview-lightbox.js",

@@ -15,8 +15,9 @@ import { selectWorkspaceModule } from "./domain/workspace-selection.js";
 import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
 import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
-import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
+import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, combinaHinges, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
+import { openFrontsSheet } from "./ui/features/fronts-sheet-dialog.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
 import { renderCombinaSvg } from "./renderers/combina-svg.js";
@@ -1284,8 +1285,8 @@ function openModuleDeletionPicker(active){
 const combinaViewModes=new Map();
 function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
-    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onFronts:openCombinaFronts,
-    renderFronts:group=>renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry}),
+    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onFronts:openCombinaFronts,onFrontsSheet:openCombinaFrontsSheet,
+    renderFronts:group=>renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry}),
     renderFrontTable:group=>group.fronts?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
     renderIsometric:group=>renderCombinaIsometric(group,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),interactive:true}),
@@ -1319,9 +1320,20 @@ function openCombinaFronts(groupId){
       rerender();
     }});
 }
+function openCombinaFrontsSheet(groupId){
+  if(blockInvalidFacadeExport())return;
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group?.fronts)return;
+  openFrontsSheet({documentRef:document,group,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),
+    onPrint:html=>browserIo.printHtmlDocument(html,"fronts-sheet-frame"),
+    onSave(sheet){
+      for(const item of [...state.modules,...(state.combinaVoids||[])])if(item.combina?.id===groupId&&item.combina.fronts)item.combina.fronts={...item.combina.fronts,sheet};
+      saveState(`Лист фасадов: ${group.name}`);
+    }});
+}
 function combinaFrontSummary(group){
   return {rows:summarizeFrontParts(combinaFrontParts(group,state,drawerSlideCalculationSettings(state.drawerSlideSystem))),
-    problems:planCombinaFronts(group)?.problems||[],notes:combinaFrontNotes(group,state)};
+    problems:planCombinaFronts(group)?.problems||[],notes:combinaFrontNotes(group,state),hinges:combinaHinges(group,state).rows};
 }
 
 function buildLabelPdfFilename(projectName, format) {
@@ -1419,7 +1431,7 @@ function buildModulePdfPage(module) {
 
 function combinaFrontsPdfPage(group){
   if(!group.fronts)return "";
-  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Фасады и планки</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
+  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Фасады и планки</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
 }
 
 function buildProjectPdfHtml(options = state.pdfSettings) {
