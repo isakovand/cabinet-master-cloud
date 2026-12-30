@@ -40,7 +40,7 @@ function bodyPanel(m,group,project){
    ${!hasBottom?`<label class="field"><span>Задние планки 100 мм</span><select data-visual-construction="rails">${[0,1,2].map(v=>option(v,String(v),rearRailCount(m)===v)).join("")}</select></label>`:""}
    </section>
    ${m.type==="cabinet"?numberField("Перегородки","partitions_count",m.partitions_count||0):""}</div>
-   <div class="visual-panel-actions">${combo?button("Разделить шкаф по высоте",'data-visual-action="split-row"')+button("Разделить колонку",'data-visual-action="split-column"')+button("Разбивка и проёмы",'data-visual-action="breakdown"'):""}${button("Все настройки корпуса",'data-visual-action="classic-body"')}</div>`;
+   <div class="visual-panel-actions">${combo?button("Разделить шкаф по высоте",'data-visual-action="split-row"')+button("Разделить колонку",'data-visual-action="split-column"')+button("Разбивка и проёмы",'data-visual-action="breakdown"')+button("Фасады изделия",'data-visual-action="combina-fronts"'):""}${button("Все настройки корпуса",'data-visual-action="classic-body"')}</div>`;
 }
 function shelfPanel(m,project,ui){
  const marks=calculateShelfDrilling(m,project).marksTop, openings=visualShelfOpenings(m,project);

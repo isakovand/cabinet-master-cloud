@@ -14,6 +14,10 @@ import { renderVisualWorkspace, standaloneVisualGroup, openVisualDimension } fro
 import { selectWorkspaceModule } from "./domain/workspace-selection.js";
 import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
 import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
+import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
+import { combinaFrontNotes, combinaFrontParts, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
+import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
+import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
 import { renderCombinaSvg } from "./renderers/combina-svg.js";
 import { openCombinaEditor, renderCombinaOverviews } from "./ui/features/combina-editor.js";
@@ -394,6 +398,7 @@ function sanitizeModule(module, index) {
     id: String(module?.id || `m${index + 1}`),
     type,
     ...(sanitizeCombinaMeta(module?.combina) ? { combina: sanitizeCombinaMeta(module.combina) } : {}),
+    ...(module?.combina && sanitizeModuleFront(module?.front) ? { front: sanitizeModuleFront(module.front) } : {}),
     width_mm: round1(Math.max(0, clampNumber(module?.width_mm, 600))),
     height_mm: round1(Math.max(0, clampNumber(module?.height_mm, 2400))),
     depth_mm: round1(Math.max(0, clampNumber(module?.depth_mm, 600))),
@@ -795,6 +800,8 @@ async function importProjectFile(file) {
 
 function relinkDrawerSets() {
   const settings=drawerSlideCalculationSettings(state.drawerSlideSystem);
+  // Схемы ящичных фасадов сначала встают на сетку изделия, затем за ними идут оси и ящики.
+  syncCombinaFronts(state);
   for(const module of state.modules)relinkDrawerSet(module,state,settings);
 }
 
@@ -1246,10 +1253,12 @@ function openModuleDeletionPicker(active){
 const combinaViewModes=new Map();
 function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
-    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onOpen:openModuleCard,
+    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onFronts:openCombinaFronts,
+    renderFronts:group=>renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry}),
+    renderFrontTable:group=>group.fronts?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
     renderIsometric:group=>renderCombinaIsometric(group,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),interactive:true}),
-    onViewChange(id,mode){combinaViewModes.set(id,mode==="3d"?"3d":"front");refreshCombinaOverviews();},
+    onViewChange(id,mode){combinaViewModes.set(id,["3d","fronts"].includes(mode)?mode:"front");refreshCombinaOverviews();},
     onRename(id,name){
       if(!renameCombina(state,id,name))return false;
       rerender();
@@ -1264,6 +1273,25 @@ function refreshCombinaOverviews() {
     }});
 }
 
+
+function openCombinaFronts(groupId){
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group)return;
+  openCombinaFrontsWizard({documentRef:document,group,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),
+    onEditBreakdown(){openCombina(groupId);},
+    onApply(result){
+      state.modules=result.modules;
+      state.combinaVoids=result.voids;
+      state.cutChecklist={strips:{},cuts:{}};
+      combinaViewModes.set(groupId,"fronts");
+      pendingHistoryLabel=`Фасады: ${group.name}`;
+      rerender();
+    }});
+}
+function combinaFrontSummary(group){
+  return {rows:summarizeFrontParts(combinaFrontParts(group,state,drawerSlideCalculationSettings(state.drawerSlideSystem))),
+    problems:planCombinaFronts(group)?.problems||[],notes:combinaFrontNotes(group,state)};
+}
 
 function buildLabelPdfFilename(projectName, format) {
   const safeName =
@@ -1358,10 +1386,15 @@ function buildModulePdfPage(module) {
   });
 }
 
+function combinaFrontsPdfPage(group){
+  if(!group.fronts)return "";
+  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Фасады и планки</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
+}
+
 function buildProjectPdfHtml(options = state.pdfSettings) {
   const settings = sanitizePdfSettings(options);
   const details = calculateDetails();
-  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${group.depth} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>`).join("");
+  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${group.depth} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>${combinaFrontsPdfPage(group)}`).join("");
   const modulePages = settings.modules ? groupPages + state.modules.map(module => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
   const drillingPages = renderProjectDrillingPages(state,{geometry:combinaGeometry,selected:settings.drilling});
   return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });
@@ -1673,7 +1706,8 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
   const calculationSettings=drawerSlideCalculationSettings(state.drawerSlideSystem);
   const model = buildDrawerWorkspaceViewModel({
     drawerSet: activeModule ? describeDrawerSet(activeModule,state,calculationSettings,guidePlan?.slots) : [],
-    gapScopes: activeModule ? linkedGapScopes(activeModule,state) : [],
+    // На общей сетке изделия зазоры задаёт мастер фасадов, а не отдельный корпус.
+    gapScopes: activeModule && !isManagedFront(activeModule) ? linkedGapScopes(activeModule,state) : [],
     setError: activeModule ? relinkDrawerSet(activeModule,state,calculationSettings).error : "",
     sections: activeModule ? moduleSections(activeModule,state.materialThickness_mm) : [],
     drawerSection: drawerSectionIndex(activeModule),
@@ -2323,6 +2357,7 @@ function renderVisualPage(){
       if(!m)return;
       if(action==="delete-group"&&actual){deleteProjectModules([],[actual.id]);return;}
       if(action==="delete-picker"){openModuleDeletionPicker(m);return;}
+      if(action==="combina-fronts"){if(actual)openCombinaFronts(actual.id);return;}
       if(action==="drawer-set"){if(m)openDrawerSet(m,visualUi.openingIndex);return;}
       if(action==="opening-facades"){visualUi.tab="facades";renderVisualPage();return;}
       if(action==="classic-body"){openModuleCard(m.id);return;}
@@ -2361,6 +2396,7 @@ function renderVisualPage(){
 
 function withoutCombina(module) {
   delete module.combina;
+  delete module.front;
   return module;
 }
 

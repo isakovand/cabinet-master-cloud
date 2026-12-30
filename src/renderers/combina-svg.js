@@ -6,6 +6,7 @@ import { renderDrillingAnnotations } from "./drilling-annotations.js";
 import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
+import { TRIM_SIDE_DEFAULTS, combinaTrimEdges } from "../domain/combina.js";
 
 // Shared visual trim geometry: these are display-only face rectangles,
 // not physical modules or parts. Coordinates are in millimeters from the
@@ -13,9 +14,8 @@ import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
 export function combinaTrimGeometry(group) {
   if (!group?.trim?.enabled) return null;
   const width=Number(group.width), height=Number(group.height);
-  const size=(v)=>Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.max(0,Number(v)) : 30;
-  const side=size(group.trim.side_mm), top=size(group.trim.top_mm);
-  const stepped=group.trim.mode==="stepped";
+  const {left:leftSide,right:rightSide,top,stepped}=combinaTrimEdges(group.trim);
+  const left=leftSide.width, right=rightSide.width, side=Math.max(left,right)||TRIM_SIDE_DEFAULTS.ear_mm;
   const columns=group.columns || [];
   const entries=[];
   const add=(kind,x,y,w,h,corners=[])=>{
@@ -23,18 +23,18 @@ export function combinaTrimGeometry(group) {
   };
   const level=col=>stepped?Math.max(0,height-(Number(col?.height)||height)):0;
   const first=level(columns[0]), last=level(columns.at(-1));
-  add("left",-side,first-top,side,height-first+top,["bl","tl"]);
-  add("right",width,last-top,side,height-last+top,["br","tr"]);
+  add("left",-left,first-top,left,height-first+top,["bl","tl"]);
+  add("right",width,last-top,right,height-last+top,["br","tr"]);
   if (!stepped || !columns.length) {
     add("top",0,-top,width,top,[]);
   } else {
     // Where an upper column ends, the short riser lies against the
     // taller edge on the empty side of the neighboring column.
     for(let i=1;i<columns.length;i++){
-      const left=columns[i-1], right=columns[i], a=level(left), b=level(right);
+      const before=columns[i-1], after=columns[i], a=level(before), b=level(after);
       if(a===b) continue;
-      const w=Math.min(side,a<b?right.width:left.width);
-      const x=a<b?right.x:right.x-w;
+      const w=Math.min(side,a<b?after.width:before.width);
+      const x=a<b?after.x:after.x-w;
       add("riser",x,Math.min(a,b)-top,w,Math.abs(a-b),a<b?["tr"]:["tl"]);
     }
     for(const [i,col] of columns.entries()){
@@ -44,7 +44,7 @@ export function combinaTrimGeometry(group) {
       add("top",col.x,level(col)-top,col.width,top,corners);
     }
   }
-  return {side,top,width:round1(width+2*side),height:round1(height+top),entries};
+  return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
 }
 
 // Round only the specified outward corners, not the cabinet/trim seams.
@@ -61,7 +61,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
   const trim=compact?null:combinaTrimGeometry(group);
   const scale=Math.min(700/(trim?.width||W),670/(trim?.height||H)), width=round1(W*scale), height=round1(H*scale);
   const pad=compact?4:26, bottom=compact?4:(trim?57:43);
-  const sidePad=(trim?.side||0)*scale, topPad=(trim?.top||0)*scale;
+  const sidePad=(trim?.left||0)*scale, rightPad=(trim?.right||0)*scale, topPad=(trim?.top||0)*scale;
   const varied = group.columns.some(col => Number.isFinite(col.height) && Math.abs(col.height-H)>.05);
   const rect=(x,y,w,h,extra="")=>`<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0,w))}" height="${round1(Math.max(0,h))}" ${extra}/>`;
   const lines=[], drillLabels=[];
@@ -170,5 +170,5 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
   }
   if(trim) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">С планками: ${trim.width} × ${trim.height} мм</text>`);
   lines.push(...drillLabels);
-  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+2*sidePad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${trim?` · с планками ${trim.width} × ${trim.height} мм`:""}">${lines.join("")}</svg>`;
+  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+sidePad+rightPad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${trim?` · с планками ${trim.width} × ${trim.height} мм`:""}">${lines.join("")}</svg>`;
 }

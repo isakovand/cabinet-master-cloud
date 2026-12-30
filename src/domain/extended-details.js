@@ -10,6 +10,7 @@ import { clampNumber, positiveInteger, round1 } from "../utils.js";
 import { calculateBaseDetails } from "./details.js";
 import { calculateBottomDrillShapes, calculateShelfDrilling, hangerOpeningIndices } from "./drilling.js";
 import { drillingFaces, hasSectionDrilling, partitionMachining } from "./section-shelves.js";
+import { frontCutParts } from "./combina-fronts.js";
 import { applyStripManualLayout } from "./strip-mixer.js";
 import { planStrips } from "./strips.js";
 
@@ -98,7 +99,14 @@ export function calculateExtendedDetails(project, options = {}) {
   customDetails.forEach((item) => {
     if (item.width_mm <= 0 || item.height_mm <= 0) base.warnings.push(`${item.moduleId}: ${item.partName} имеет нулевой размер.`);
   });
+  // Внутренние фасады идут по длине полосы, как детали ящиков, остальные — вертикально.
+  const frontItems = frontCutParts(project, options.drawerSlideSettings).map((part) => ({
+    id: part.id, source: "generated", moduleId: part.moduleId, partName: part.name,
+    partGroup: part.scope === "inner" ? DETAIL_GROUP_DRAWER : DETAIL_GROUP_VERTICAL,
+    width_mm: part.width_mm, height_mm: part.height_mm, qty: part.qty, material: part.material
+  }));
   const allItems = [
+    ...frontItems.map((item) => applyOverride(item, project.detailOverrides)),
     ...base.items.map((item) => applyOverride(item, project.detailOverrides)),
     ...customDetails
   ].sort((a, b) => Number(isBack(a)) - Number(isBack(b)));

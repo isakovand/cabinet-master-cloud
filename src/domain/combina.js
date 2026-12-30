@@ -1,5 +1,6 @@
 import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight } from "./cabinet-base.js";
 import { round1 } from "../utils.js";
+import { sanitizeFrontSettings } from "./combina-front-settings.js";
 
 export const COMBINA_TYPE = "combina";
 const LIMIT = 24;
@@ -76,16 +77,45 @@ export function combinaDraftHeight(draft) {
   return draft.differentHeights ? Math.max(0,...draft.columns.map(combinaColumnHeight)) : Number(draft.height);
 }
 
-// These are decorative, front-only closing strips. They are not cabinet
-// panels and must never be passed to detail, strip or nesting calculations.
+// Closing strips around the product. They are not cabinet panels: calculations
+// see them only through the facade specification (combina-fronts.js).
+// Each side has its own treatment, seen from the front:
+//   ear    — «ушко», a strip in the facade plane, size_mm wide;
+//   return — a plank standing on edge, size_mm deep, seen as thickness_mm;
+//   panel  — a full side panel from floor to top, seen as thickness_mm;
+//   none   — nothing on this side.
+export const TRIM_SIDE_TYPES = Object.freeze([
+  ["ear","Ушко"],["return","Планка в глубину"],["panel","Полная боковина"],["none","Ничего"]
+]);
+export const TRIM_SIDE_DEFAULTS = Object.freeze({ear_mm:30,return_mm:70,thickness_mm:18});
+const trimSize=(v,fallback)=>v!==null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0?round1(Math.min(300,Number(v))):fallback;
+
+function sanitizeTrimSide(value) {
+  if(!value||!TRIM_SIDE_TYPES.some(([type])=>type===value.type))return null;
+  return {type:value.type,
+    ...(value.type==="ear"||value.type==="return"?{size_mm:trimSize(value.size_mm,value.type==="ear"?TRIM_SIDE_DEFAULTS.ear_mm:TRIM_SIDE_DEFAULTS.return_mm)}:{}),
+    ...(value.type==="return"||value.type==="panel"?{thickness_mm:trimSize(value.thickness_mm,TRIM_SIDE_DEFAULTS.thickness_mm)}:{})};
+}
+/** Projects made before the sides were separate keep a single side_mm: two equal ears. */
 export function sanitizeCombinaTrim(value) {
   if(value?.enabled!==true)return null;
-  const size=(v,fallback)=>Number.isFinite(Number(v))&&Number(v)>0?round1(Math.min(300,Number(v))):fallback;
-  return {enabled:true,side_mm:size(value.side_mm,30),top_mm:size(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight"};
+  const left=sanitizeTrimSide(value.left), right=sanitizeTrimSide(value.right);
+  return {enabled:true,side_mm:trimSize(value.side_mm,30),top_mm:trimSize(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight",
+    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}:{})};
+}
+/** What is really mounted: visible widths of both sides and the height of the top strip. */
+export function combinaTrimEdges(value) {
+  const trim=sanitizeCombinaTrim(value);
+  if(!trim)return {left:{type:"none",width:0},right:{type:"none",width:0},top:0,stepped:false};
+  const side=saved=>{
+    const item=saved??{type:"ear",size_mm:trim.side_mm};
+    return {...item,width:item.type==="none"?0:item.type==="ear"?item.size_mm:item.thickness_mm};
+  };
+  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped"};
 }
 export function combinaOuterDimensions(group) {
-  const trim=sanitizeCombinaTrim(group?.trim);
-  return {width:round1(group.width+(trim?2*trim.side_mm:0)),height:round1(group.height+(trim?trim.top_mm:0)),depth:group.depth};
+  const {left,right,top}=combinaTrimEdges(group?.trim);
+  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:group.depth};
 }
 
 // The physical cabinet width is always the sum of independent carcasses.
@@ -113,8 +143,8 @@ export function distributeCombinaWidths(draft) {
 }
 
 export function setCombinaInputWidth(draft,value) {
-  const side=draft.dimensionMode==="opening"?(sanitizeCombinaTrim(draft.trim)?.side_mm??0):0;
-  draft.width=value===""?"":round1(Number(value)-2*side);
+  const {left,right}=combinaTrimEdges(draft.dimensionMode==="opening"?draft.trim:null);
+  draft.width=value===""?"":round1(Number(value)-left.width-right.width);
   distributeCombinaWidths(draft);
 }
 
@@ -149,7 +179,8 @@ export function sanitizeCombinaMeta(value) {
     ...(typeof value.widthShare==="string"&&value.widthShare.length<=24&&Number.isFinite(combinaWidthWeight(value.widthShare))?{widthShare:value.widthShare}:{}),
     ...(value.differentHeights===true?{differentHeights:true}:{}),
     ...(Number.isFinite(value.defaultDepth_mm)&&value.defaultDepth_mm>0&&value.defaultDepth_mm<=100000?{defaultDepth_mm:round1(value.defaultDepth_mm)}:{}),
-    ...(sanitizeCombinaTrim(value.trim)?{trim:sanitizeCombinaTrim(value.trim)}:{}) };
+    ...(sanitizeCombinaTrim(value.trim)?{trim:sanitizeCombinaTrim(value.trim)}:{}),
+    ...(sanitizeFrontSettings(value.fronts)?{fronts:sanitizeFrontSettings(value.fronts)}:{}) };
 }
 
 // A rename is deliberately independent from the dimensional editor. Keep
@@ -251,7 +282,9 @@ export function validateCombina(draft, thickness = 17) {
   }
   if (!draft.columns.some(col=>col.rows?.some((_,j)=>!col.emptyRows?.[j]))) errors.push("В комбине должен оставаться хотя бы один шкаф.");
   if (draft.columns.reduce((s,col)=>s+(col.rows?.length||0),0)>100) errors.push("В прототипе не более 100 корпусов в одном изделии.");
-  if(draft.trim?.enabled && (![draft.trim.side_mm,draft.trim.top_mm].every(v=>valid(v)&&Number(v)<=300))) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
+  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm]),
+    ...[draft.trim.left,draft.trim.right].flatMap(side=>[side?.size_mm,side?.thickness_mm].filter(v=>v!==undefined))]:[];
+  if(!trimSizes.every(v=>valid(v)&&Number(v)<=300)) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
   if (Number.isFinite(depth) && depth <= 0) errors.push("Глубина должна быть больше нуля.");
   return errors;
 }
@@ -303,7 +336,8 @@ export function collectCombinas(modules, voids=[]) {
     const depth=Math.max(...group.modules.map(m=>m.depth_mm));
     return { ...group, columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
       baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||columns.some(c=>c.height!==height),
-      ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}) };
+      ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}),
+      ...(sanitizeFrontSettings(meta.fronts)?{fronts:sanitizeFrontSettings(meta.fronts)}:{}) };
   });
 }
 
@@ -336,7 +370,9 @@ export function draftFromCombina(group,{bottomUp=false}={}) {
         }
       }
     });
-    draft.bottomUp=true;draft.heightModel="body";draft.baseMode=group.baseMode||"legacy";draft.height=Math.max(...draft.columns.map(combinaColumnHeight));draft.differentHeights=group.modules[0]?.combina?.differentHeights===true||draft.columns.some(c=>combinaColumnHeight(c)!==draft.height); if(group.trim) draft.trim={...group.trim};}
+    draft.bottomUp=true;draft.heightModel="body";draft.baseMode=group.baseMode||"legacy";draft.height=Math.max(...draft.columns.map(combinaColumnHeight));draft.differentHeights=group.modules[0]?.combina?.differentHeights===true||draft.columns.some(c=>combinaColumnHeight(c)!==draft.height); if(group.trim) draft.trim=structuredClone(group.trim);}
+  // Facade rules belong to the product and survive every change of its layout.
+  if(group.fronts) draft.fronts=structuredClone(group.fronts);
   return draft;
 }
 
@@ -363,7 +399,8 @@ export function modulesFromCombina(draft, { id, previous = [], makeModule, thick
       const meta={id,name:String(draft.name || "Комбина").slice(0,80),column,row:storedRow,
         ...(draft.dimensionMode?{dimensionMode:draft.dimensionMode}:{}),...(typeof col.widthLocked==="boolean"?{widthLocked:col.widthLocked}:{}),...(typeof col.widthShare==="string"&&col.widthShare.trim()?{widthShare:col.widthShare.trim()}:{}),defaultDepth_mm:round1(Number(draft.depth)),
         ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),...(extension_mm?{extension_mm}:{}),...(draft.differentHeights?{differentHeights:true}:{}),
-        ...(sanitizeCombinaTrim(draft.trim)?{trim:sanitizeCombinaTrim(draft.trim)}:{})};
+        ...(sanitizeCombinaTrim(draft.trim)?{trim:sanitizeCombinaTrim(draft.trim)}:{}),
+        ...(sanitizeFrontSettings(draft.fronts)?{fronts:sanitizeFrontSettings(draft.fronts)}:{})};
       if(col.emptyRows?.[row]){
         voids.push({id:`void:${id}:${column}:${storedRow}`,empty:true,width_mm:width,height_mm:h,depth_mm:depth,combina:meta});
         // If the former cabinet was converted to a space, retain it in

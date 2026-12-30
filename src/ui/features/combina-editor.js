@@ -1,6 +1,7 @@
 import { collectCombinas, draftFromCombina, splitDimension, validateCombina, combinaInputDimensions, distributeCombinaWidths, setCombinaInputWidth, setCombinaInputHeight, combinaBaseMode, combinaColumnBase, combinaBodyExtension, combinaColumnOuterHeight, combinaDraftOuterHeight, COMBINA_BASE_HEIGHTS, combinaColumnHeight, combinaDraftHeight, setCombinaColumnHeight, sanitizeCombinaTrim, combinaOuterDimensions, combinaRowDepth, combinaDraftDepth, combinaRowPreviewOptions, setCombinaRowOption, combinaBaseOptions } from "../../domain/combina.js";
 import { hasBottomPanel, canEditBottomPanel, rearRailCount } from "../../domain/cabinet-base.js";
 import { renderCombinaSvg } from "../../renderers/combina-svg.js";
+import { applyTrimField, renderTrimFields } from "./trim-fields.js";
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
 
@@ -39,11 +40,9 @@ export function renderCombinaEditorFields(draft, selectedColumn=0, selectedRow=0
     <label class="checkbox"><input type="checkbox" data-combo-different ${draft.differentHeights?"checked":""}/> Разные высоты</label>
   </div><section class="combina-trim-controls">
     <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled?"checked":""}/> Закрывные планки</label>
-    ${draft.trim?.enabled ? `<div class="combina-dimensions">
-      ${numberField("Боковые планки, мм",draft.trim.side_mm,'data-combo-trim-size="side_mm"')}
-      ${numberField("Верхняя планка, мм",draft.trim.top_mm,'data-combo-trim-size="top_mm"')}
+    ${draft.trim?.enabled ? `<div data-combo-trim-fields>${renderTrimFields(draft.trim)}
       ${draft.differentHeights?`<label class="field"><span>Верхний контур</span><select data-combo-trim-mode><option value="straight" ${draft.trim.mode!=="stepped"?"selected":""}>Одна линия</option><option value="stepped" ${draft.trim.mode==="stepped"?"selected":""}>По ступеням</option></select></label>`:""}
-      </div><small>Верхняя планка по ширине шкафов, боковые от пола до её верхнего края. Только для изображения, без деталей в раскрое.</small>`:""}
+      </div><small>Верхняя планка по ширине шкафов, боковые от пола до её верхнего края. Размеры планок попадают в список фасадов изделия.</small>`:""}
   </section></details>
   <div class="combina-actions combina-column-actions"><button class="button button-primary" type="button" data-combo-action="add-column">+ Колонка</button><button class="button button-light" type="button" data-combo-action="equal-columns">Равные ширины</button></div>
   <div class="combina-editor-columns">
@@ -200,7 +199,7 @@ export function openCombinaEditor({ documentRef, group, thickness, onSave }) {
       else if(key==="height"){return;}
       else draft[key]=el.value;
     }
-    else if(el.hasAttribute("data-combo-trim-size")&&draft.trim) preserveOpening(()=>draft.trim[el.dataset.comboTrimSize]=el.value);
+    else if(el.closest("[data-combo-trim-fields]")&&draft.trim) preserveOpening(()=>applyTrimField(draft.trim,el,draft.fronts?.outer.thickness_mm));
     update();
   });
   fields.addEventListener("change",event=>{
@@ -217,6 +216,11 @@ export function openCombinaEditor({ documentRef, group, thickness, onSave }) {
     if(event.target.hasAttribute("data-combo-width-lock")){
       draft.columns[Number(event.target.dataset.comboWidthLock)].widthLocked=event.target.checked;
       distributeCombinaWidths(draft);render();return;
+    }
+    if(event.target.closest("[data-combo-trim-fields]")&&!event.target.hasAttribute("data-combo-trim-mode")){
+      if(event.target.type==="number")return;
+      preserveOpening(()=>applyTrimField(draft.trim,event.target,draft.fronts?.outer.thickness_mm));
+      render();return;
     }
     if(event.target.hasAttribute("data-combo-trim")){
       preserveOpening(()=>{
@@ -319,17 +323,18 @@ export function openCombinaEditor({ documentRef, group, thickness, onSave }) {
   return modal;
 }
 
-export function renderCombinaOverviews({ host, groups, thickness, geometry, viewMode, renderIsometric, onViewChange, onEdit, onOpen, onDissolve, onRename, onDelete }) {
+export function renderCombinaOverviews({ host, groups, thickness, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onViewChange, onEdit, onOpen, onDissolve, onRename, onDelete }) {
   if(!host)return;
   host.innerHTML=groups.map(group=>`<article class="combina-overview">
     <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} × ${group.height} × ${group.depth} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height}`:""} · ${group.modules.length} корпусов${group.voids?.length? ` · проёмов: ${group.voids.length}`:""}</small></div>
-    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">Переименовать</button><button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">Разбивка</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">Разъединить</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">Удалить комбину</button></div></div>
+    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">Переименовать</button><button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">Разбивка</button><button type="button" class="button ${group.fronts?"button-light":"button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">Фасады</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">Разъединить</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">Удалить комбину</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>Название изделия</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>
       <div class="combina-actions"><button type="submit" class="button button-primary">Сохранить название</button><button type="button" class="button button-light" data-combo-rename-cancel>Отмена</button></div>
     </form>
-    <div class="combina-view-switch" aria-label="Вид составного изделия"><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="front" aria-pressed="${viewMode?.(group)!=="3d"}">Спереди</button><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="3d" aria-pressed="${viewMode?.(group)==="3d"}">3D</button></div>
-    <div class="combina-overview-drawing">${viewMode?.(group)==="3d" && renderIsometric ? renderIsometric(group) : renderCombinaSvg(group,{thickness,geometry,interactive:true})}</div>
+    <div class="combina-view-switch" aria-label="Вид составного изделия"><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="front" aria-pressed="${!["3d","fronts"].includes(viewMode?.(group))}">Спереди</button><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="3d" aria-pressed="${viewMode?.(group)==="3d"}">3D</button>${group.fronts&&renderFronts?`<button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="fronts" aria-pressed="${viewMode?.(group)==="fronts"}">С фасадами</button>`:""}</div>
+    <div class="combina-overview-drawing">${viewMode?.(group)==="3d" && renderIsometric ? renderIsometric(group) : viewMode?.(group)==="fronts" && group.fronts && renderFronts ? renderFronts(group) : renderCombinaSvg(group,{thickness,geometry,interactive:true})}</div>
+    ${renderFrontTable?.(group)||""}
     <div class="combina-quick-panel" hidden><strong data-combo-quick-label></strong><div class="combina-quick-actions"><button type="button" class="button button-light" data-combo-quick="main">Корпус</button><button type="button" class="button button-light" data-combo-quick="shelves">Присадка</button><button type="button" class="button button-light" data-combo-quick="drawers">Ящики</button></div></div>
     <div class="combina-module-links">${group.columns.flatMap(col=>col.cells).filter(c=>!c.module.empty).map(c=>`<button class="button button-light" data-combina-module="${escapeHtml(c.module.id)}" type="button">${escapeHtml(c.module.id)} · ${c.module.width_mm}×${c.module.height_mm}${c.module.depth_mm!==group.defaultDepth?`×${c.module.depth_mm}`:""}${c.base_mm?` + ${c.base_mm}`:""}</button>`).join("")}</div>
     <p class="combina-note">Нажмите на корпус, чтобы открыть его настройки, присадку или ящики. ${group.columns.every(c=>c.baseMode==="legacy")?"Ножки не включены в габариты схемы.":"Высота измеряется от пола, включая основание."}</p>
@@ -372,6 +377,7 @@ export function renderCombinaOverviews({ host, groups, thickness, geometry, view
       if(!onRename?.(form.dataset.comboRenameForm,name))close();
     });
   });
+  host.querySelectorAll("[data-combo-fronts]").forEach(b=>b.addEventListener("click",()=>onFronts?.(b.dataset.comboFronts)));
   host.querySelectorAll("[data-combo-edit]").forEach(b=>b.addEventListener("click",()=>onEdit(b.dataset.comboEdit)));
   host.querySelectorAll("[data-combo-delete]").forEach(b=>b.addEventListener("click",()=>onDelete?.(b.dataset.comboDelete)));
   host.querySelectorAll("[data-combo-dissolve]").forEach(b=>b.addEventListener("click",()=>onDissolve(b.dataset.comboDissolve)));

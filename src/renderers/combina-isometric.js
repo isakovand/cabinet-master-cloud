@@ -105,16 +105,24 @@ export function renderCombinaIsometric(group, {
     const point=(x,y,z=0)=>[round1(x+DEPTH_SHIFT*z),round1(FRONT_SLOPE*x+y-height-DEPTH_SLOPE*z)];
     const pts=coords=>coords.map(a=>point(...a).join(",")).join(" ");
     lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
+    const behind=[];
+    const reach=kind=>{
+      const spec=trim.sides[kind];
+      return spec?.type==="panel"?depth:spec?.type==="return"?Math.min(depth,spec.size_mm):t;
+    };
     for(const plank of trim.entries){
-      const {x,y,w,h}=plank,X=x+w,Y=y+h;
+      const {x,y,w,h}=plank,X=x+w,Y=y+h,t=reach(plank.kind);
       for(const a of [[x,y,0],[X,y,0],[X,Y,0],[x,Y,0],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]]){
         const [u,v]=point(...a);
         xMin=Math.min(xMin,u); xMax=Math.max(xMax,u);
         yMin=Math.min(yMin,v); yMax=Math.max(yMax,v);
       }
-      lines.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,0],[X,y,0],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,0],[X,Y,0],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 0 ${-height})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+      // A deep left plank stands beside the first cabinet, so the cabinet covers it.
+      const target=plank.kind==="left"&&trim.sides.left.type!=="ear"?behind:lines;
+      target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,0],[X,y,0],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,0],[X,Y,0],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 0 ${-height})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
     }
     lines.push("</g>");
+    if(behind.length)lines.unshift(`<g data-combina-trim="behind" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${behind.join("")}</g>`);
   }
 
   const margin = Math.max(12, Math.max(width, height, depth) * .014);
