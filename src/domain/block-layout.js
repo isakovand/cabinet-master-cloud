@@ -78,8 +78,8 @@ const floorBase = chosen => chosen.filter(isFloorBlock).sort((a, b) => a.x - b.x
 export function mergeBlocks(blocks, keys) {
   const rect = selectionRect(blocks, keys), chosen = blocks.filter(b => keys.has(b.key));
   if (!rect || chosen.length < 2) return null;
-  const main = [...chosen].sort((a, b) => Number(!!a.empty) - Number(!!b.empty) || a.x - b.x || top(b) - top(a))[0];
-  const merged = { ...main, ...rect, base: floorBase(chosen) };
+  const main = [...chosen].sort((a, b) => Number(!!a.empty) - Number(!!b.empty) || Number(!!a.board) - Number(!!b.board) || a.x - b.x || top(b) - top(a))[0];
+  const merged = { ...main, ...rect, base: floorBase(chosen), board: undefined };
   return { blocks: [...blocks.filter(b => !keys.has(b.key)), merged], key: merged.key };
 }
 
@@ -100,10 +100,37 @@ export function splitBlocks(blocks, keys, axis, sizes, newBlock) {
   for (const [i, size] of sizes.entries()) {
     const place = axis === "x" ? { x: at, y: rect.y, w: round1(size), h: rect.h } : { x: rect.x, y: at, w: rect.w, h: round1(size) };
     const source = sources[i] ?? { ...newBlock(made), depth: sources[0].depth, align: sources[0].align, empty };
-    made.push({ ...source, ...place, base: isFloorBlock(place) ? base : undefined });
+    made.push({ ...source, ...place, board: undefined, base: isFloorBlock(place) ? base : undefined });
     at = round1(at + size);
   }
   return { blocks: [...blocks.filter(b => !keys.has(b.key)), ...made], keys: made.map(b => b.key) };
+}
+
+/** Планка не меняет толщину: стык, упёршийся в неё, сдвигает её целиком. */
+const isRigid = (block, axis) => !!block.board && (block.board.dir === "v") === (axis === "x");
+
+/** Сдвигает края блоков вместе со всеми, кто к ним примыкает. seeds: [[блок, "start" | "end"]]. */
+function moveEdges(blocks, seeds, axis, delta) {
+  const across = axis === "x", start = b => across ? b.x : b.y, end = b => across ? right(b) : top(b), touch = across ? crossY : crossX;
+  const moved = { start: new Set(), end: new Set() }, queue = [...seeds], fixed = seeds.length === 1 ? seeds[0][0] : null;
+  while (queue.length) {
+    const [block, side] = queue.pop(), other = side === "end" ? "start" : "end";
+    if (moved[side].has(block)) continue;
+    moved[side].add(block);
+    const line = side === "end" ? end(block) : start(block);
+    for (const b of blocks) if (b !== block && touch(b, block) && same(side === "end" ? start(b) : end(b), line)) queue.push([b, other]);
+    // Толщину самой выбранной планки меняют намеренно.
+    if (block !== fixed && isRigid(block, axis)) queue.push([block, other]);
+  }
+  // Внешний край изделия стоит: undefined, если планка упёрлась в него, null, если нет места.
+  const outer = across ? layoutWidth(blocks) : 0, seeded = new Set(seeds.map(([b]) => b));
+  if (blocks.some(b => !seeded.has(b) && ((moved.start.has(b) && same(start(b), 0)) || (across && moved.end.has(b) && same(end(b), outer))))) return undefined;
+  const next = blocks.map(b => {
+    const from = moved.start.has(b) ? delta : 0, size = (moved.end.has(b) ? delta : 0) - from;
+    if (!from && !size) return b;
+    return across ? { ...b, x: round1(b.x + from), w: round1(b.w + size) } : { ...b, y: round1(b.y + from), h: round1(b.h + size) };
+  });
+  return next.some(b => !(b.w > 0 && b.h > 0)) || blocksOverlap(next) ? null : next;
 }
 
 /**
@@ -113,41 +140,80 @@ export function splitBlocks(blocks, keys, axis, sizes, newBlock) {
 export function resizeBlock(blocks, key, axis, size) {
   const across = axis === "x", block = blocks.find(b => b.key === key);
   if (!block) return null;
-  const start = b => across ? b.x : b.y, end = b => across ? right(b) : top(b), touch = across ? crossY : crossX;
   const delta = round1(size - (across ? block.w : block.h));
   if (!delta) return blocks;
-  const after = blocks.filter(b => same(start(b), end(block)) && touch(b, block));
-  const useEnd = after.length > 0, line = useEnd ? end(block) : start(block);
-  if (!useEnd && !blocks.some(b => same(end(b), line) && touch(b, block))) {
-    // Соседа нет: по ширине меняется всё изделие, по высоте только сам блок.
-    return across ? resizeLayoutWidth(blocks, round1(layoutWidth(blocks) + delta)) : blocks.map(b => b === block ? { ...b, h: round1(b.h + delta) } : b);
+  const touch = across ? crossY : crossX, start = b => across ? b.x : b.y, end = b => across ? right(b) : top(b);
+  const after = blocks.some(b => b !== block && same(start(b), end(block)) && touch(b, block));
+  const before = blocks.some(b => b !== block && same(end(b), start(block)) && touch(b, block));
+  if (after) {
+    const next = moveEdges(blocks, [[block, "end"]], axis, delta);
+    if (next !== undefined || !before) return next ?? null;
   }
-  const before = new Set(), behind = new Set(), queue = [block];
-  (useEnd ? before : behind).add(block);
-  while (queue.length) {
-    const item = queue.pop(), isBefore = before.has(item), target = isBefore ? behind : before;
-    for (const other of blocks) {
-      if (target.has(other) || other === item || !touch(other, item) || !same(isBefore ? start(other) : end(other), line)) continue;
-      target.add(other); queue.push(other);
-    }
-  }
-  const shift = useEnd ? delta : -delta;
-  const next = blocks.map(b => before.has(b) ? across ? { ...b, w: round1(b.w + shift) } : { ...b, h: round1(b.h + shift) }
-    : behind.has(b) ? across ? { ...b, x: round1(b.x + shift), w: round1(b.w - shift) } : { ...b, y: round1(b.y + shift), h: round1(b.h - shift) } : b);
-  return next.some(b => !(b.w > 0 && b.h > 0)) || blocksOverlap(next) ? null : next;
+  if (before) return moveEdges(blocks, [[block, "start"]], axis, -delta) ?? null;
+  // Соседа нет: по ширине меняется всё изделие, по высоте только сам блок.
+  return across ? resizeLayoutWidth(blocks, round1(layoutWidth(blocks) + delta)) : blocks.map(b => b === block ? { ...b, h: round1(b.h + delta) } : b);
 }
 
-/** Общая ширина: все стыки сдвигаются пропорционально. */
+/** Общая ширина: стыки сдвигаются пропорционально, толщина вертикальных планок не меняется. */
 export function resizeLayoutWidth(blocks, width) {
-  const total = layoutWidth(blocks);
-  if (!(width > 0 && total > 0)) return null;
-  const at = x => same(x, total) ? round1(width) : round1(x * width / total);
-  return blocks.map(b => ({ ...b, x: at(b.x), w: round1(at(right(b)) - at(b.x)) }));
+  const total = layoutWidth(blocks), rigid = [];
+  for (const b of blocks.filter(b => isRigid(b, "x")).sort((a, b) => a.x - b.x)) {
+    const last = rigid.at(-1);
+    if (last && b.x < last[1] + EPS) last[1] = Math.max(last[1], right(b)); else rigid.push([b.x, right(b)]);
+  }
+  const rigidTo = x => rigid.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(x, to) - from), 0);
+  const scale = (width - rigidTo(total)) / (total - rigidTo(total));
+  if (!(width > 0 && total > 0 && scale > 0)) return null;
+  const at = x => same(x, total) ? round1(width) : round1((x - rigidTo(x)) * scale + rigidTo(x));
+  return blocks.map(b => ({ ...b, x: at(b.x), w: isRigid(b, "x") ? b.w : round1(at(right(b)) - at(b.x)) }));
 }
 
 /** Общая высота: разницу берут верхние блоки, нижние не двигаются. */
 export function resizeLayoutHeight(blocks, height) {
-  const delta = round1(height - layoutHeight(blocks));
-  const next = blocks.map(b => blocksAbove(blocks, b).length ? b : { ...b, h: round1(b.h + delta) });
-  return next.some(b => !(b.h > 0)) || blocksOverlap(next) ? null : next;
+  const roof = blocks.filter(b => !blocksAbove(blocks, b).length), delta = round1(height - layoutHeight(blocks));
+  if (!delta) return blocks;
+  if (!roof.some(b => isRigid(b, "y"))) {
+    const next = blocks.map(b => roof.includes(b) ? { ...b, h: round1(b.h + delta) } : b);
+    return next.some(b => !(b.h > 0)) || blocksOverlap(next) ? null : next;
+  }
+  // Верхняя планка едет вместе с краем, растут корпуса под ней.
+  return moveEdges(blocks, roof.flatMap(b => isRigid(b, "y") ? [[b, "end"], [b, "start"]] : [[b, "end"]]), "y", delta) ?? null;
+}
+
+export const BOARD_SIDES = Object.freeze(["top", "bottom", "left", "right"]);
+
+/**
+ * Ставит планку вдоль стороны выбранных блоков на всю её длину. Общий размер не
+ * меняется: толщину отдают сами выбранные блоки.
+ */
+export function addBoard(blocks, keys, side, board) {
+  const rect = selectionRect(blocks, keys), t = round1(board.thickness);
+  if (!rect || !BOARD_SIDES.includes(side) || !(t > 0)) return null;
+  const flat = side === "top" || side === "bottom", near = side === "bottom" || side === "left";
+  // Под нижними корпусами стоят ножки, планке там не на чем лежать.
+  if (side === "bottom" && isFloorBlock(rect)) return null;
+  const place = flat ? { x: rect.x, y: near ? rect.y : round1(rect.y + rect.h - t), w: rect.w, h: t }
+    : { x: near ? rect.x : round1(rect.x + rect.w - t), y: rect.y, w: t, h: rect.h };
+  const atSide = b => side === "top" ? same(top(b), top(rect)) : side === "bottom" ? same(b.y, rect.y) : side === "left" ? same(b.x, rect.x) : same(right(b), right(rect));
+  const next = blocks.map(b => !keys.has(b.key) || !atSide(b) ? b
+    : flat ? { ...b, y: near ? round1(b.y + t) : b.y, h: round1(b.h - t) } : { ...b, x: near ? round1(b.x + t) : b.x, w: round1(b.w - t) });
+  if (next.some(b => !(b.w > 0 && b.h > 0)) || next.some((b, i) => b !== blocks[i] && b.board)) return null;
+  return [...next, { key: board.key, id: board.key, empty: true, ...place, depth: board.depth, align: board.align, base: isFloorBlock(place) ? "body" : undefined,
+    board: { id: board.id, dir: flat ? "h" : "v", material: board.material, ...(board.flush ? { flush: true } : {}) } }];
+}
+
+/** Убирает планку: место возвращается корпусам с одной из её сторон. */
+export function removeBoard(blocks, key) {
+  const board = blocks.find(b => b.key === key && b.board);
+  if (!board) return null;
+  const rest = blocks.filter(b => b !== board), flat = board.board.dir === "h";
+  const sides = flat ? [[b => same(b.y, top(board)) && crossX(b, board), b => ({ ...b, y: board.y, h: round1(b.h + board.h) })], [b => same(top(b), board.y) && crossX(b, board), b => ({ ...b, h: round1(b.h + board.h) })]]
+    : [[b => same(b.x, right(board)) && crossY(b, board), b => ({ ...b, x: board.x, w: round1(b.w + board.w) })], [b => same(right(b), board.x) && crossY(b, board), b => ({ ...b, w: round1(b.w + board.w) })]];
+  const area = list => list.reduce((sum, b) => sum + b.w * b.h, 0), wanted = area(blocks);
+  for (const [touches, grow] of sides) {
+    if (rest.some(b => touches(b) && b.board)) continue;
+    const next = rest.map(b => touches(b) ? grow(b) : b);
+    if (!blocksOverlap(next) && Math.abs(area(next) - wanted) < 1) return next;
+  }
+  return null;
 }

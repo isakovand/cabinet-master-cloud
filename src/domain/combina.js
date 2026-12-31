@@ -172,7 +172,7 @@ export function setCombinaInputHeight(draft,value) {
 // Cabinets of different depth share either the front plane (default) or the rear
 // one. The setback is the distance from the product's front to the cabinet's.
 export const combinaDepthAlign = module => module?.combina?.depthAlign==="back"?"back":"front";
-export const combinaSetback = (group,module) => combinaDepthAlign(module)==="back"&&!module.empty?round1(Math.max(0,group.depth-module.depth_mm)):0;
+export const combinaSetback = (group,module) => combinaDepthAlign(module)==="back"&&(!module.empty||module.board)?round1(Math.max(0,group.depth-module.depth_mm)):0;
 
 // Position of a cabinet in a free layout: from the left edge and from the floor.
 function sanitizeBlockPosition(value) {
@@ -243,6 +243,13 @@ export function planModuleDeletion(project, ids = [], groupIds = []) {
   return {removed,removedGroups,openings,modules,voids,customDetails,detailOverrides,excludedDetailIds,removedCustomCount:(project.customDetails||[]).length-customDetails.length};
 }
 
+// A board between cabinets: a full or partial depth panel in its own slot of the
+// free layout. It is stored with the openings, so cabinet calculations skip it.
+export function sanitizeCombinaBoard(value) {
+  if(!value||!["h","v"].includes(value.dir)||typeof value.id!=="string"||!/^[a-z0-9-]{1,20}$/i.test(value.id))return null;
+  return {id:value.id,dir:value.dir,material:value.material==="body"?"body":"front",...(value.flush===true?{flush:true}:{})};
+}
+
 // Voids live separately from the physical module list. They cannot reach
 // detailing, drilling, labels, or cutting even when exporting an old project.
 export function sanitizeCombinaVoids(value) {
@@ -255,7 +262,7 @@ export function sanitizeCombinaVoids(value) {
     const key=`${meta.id}:${meta.column}:${meta.row}`;
     if(seen.has(key))return [];
     seen.add(key);
-    return [{id:`void:${key}`,empty:true,width_mm:round1(dimensions[0]),height_mm:round1(dimensions[1]),depth_mm:round1(dimensions[2]),combina:meta}];
+    return [{id:`void:${key}`,empty:true,width_mm:round1(dimensions[0]),height_mm:round1(dimensions[1]),depth_mm:round1(dimensions[2]),...(meta.block&&sanitizeCombinaBoard(v.board)?{board:sanitizeCombinaBoard(v.board)}:{}),combina:meta}];
   });
 }
 
@@ -317,11 +324,11 @@ function collectFreeLayout(items) {
   const height=layoutHeight(blocks);
   const cells=new Map(blocks.map(b=>[b,{module:b.module,x:b.x,y:round1(height-b.y-b.h),width:b.w,height:b.h,...(b.base_mm?{bodyHeight:b.module.height_mm,base_mm:b.base_mm}:{})}]));
   const cellsOf=list=>list.map(b=>cells.get(b)).sort((a,b)=>a.y-b.y||a.x-b.x);
-  const floorMode=list=>list.find(isFloorBlock)?.module.combina.baseMode||"legacy";
+  const floorMode=list=>list.find(b=>isFloorBlock(b)&&!b.module.board)?.module.combina.baseMode||"legacy";
   return {free:true,width:layoutWidth(blocks),height,
     columns:layoutSections(blocks).map(s=>({x:s.x,width:s.width,height:layoutHeight(s.blocks),cells:cellsOf(s.blocks),baseMode:floorMode(s.blocks)})),
     skyline:layoutSkyline(blocks).map(s=>({x:s.x,width:s.width,height:s.height,cells:cellsOf(s.blocks)})),
-    baseline:cellsOf(blocks.filter(isFloorBlock)).sort((a,b)=>a.x-b.x)};
+    baseline:cellsOf(blocks.filter(b=>isFloorBlock(b)&&!b.module.board)).sort((a,b)=>a.x-b.x)};
 }
 
 export function collectCombinas(modules, voids=[]) {
@@ -370,8 +377,9 @@ export function collectCombinas(modules, voids=[]) {
     if(free)x=free.width;
     else for(const col of columns)for(const cell of col.cells)cell.y=round1(cell.y+height-col.height);
     const meta=group.modules[0].combina;
-    const depth=Math.max(...group.modules.map(m=>m.depth_mm));
-    return { ...group, ...free, columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
+    const depth=Math.max(...group.modules.filter(m=>!m.empty).map(m=>m.depth_mm));
+    const boards=[...group.modules,...group.voids].filter(m=>m.board);
+    return { ...group, ...free, ...(boards.length?{boards,voids:group.voids.filter(v=>!v.board)}:{}), columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
       baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||(free?.skyline??columns).some(c=>c.height!==height),
       ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}),
       ...(sanitizeFrontSettings(meta.fronts)?{fronts:sanitizeFrontSettings(meta.fronts)}:{}) };

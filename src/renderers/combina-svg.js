@@ -81,6 +81,11 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
           `data-part="foot" fill="#303536" stroke="#303536" stroke-width=".5"`));
       }
     };
+    if(m.board){
+      const setback=combinaSetback(group,m);
+      lines.push(rect(x,y,w,slotH,`data-part="board"${setback?` data-setback="${setback}"`:""} fill="${drillingSheet?"#eceeee":m.id===selectedId?"#9fc7b4":"#c9b394"}" stroke="#3d4547" stroke-width=".7"`));
+      continue;
+    }
     if(m.empty){
       if(m.id===selectedId)lines.push(rect(x,y,w,slotH,'data-selected-opening="true" fill="#deebe6" stroke="#16806f" stroke-width="2" stroke-dasharray="4 2"'));
       support();
@@ -176,8 +181,16 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
   if(trim) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">С планками: ${trim.width} × ${trim.height} мм</text>`);
   lines.push(...drillLabels);
   // Block editor: every block, including an opening, is a toggle over the drawing.
-  if(selection) for(const cell of group.columns.flatMap(col=>col.cells)) {
-    const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,on=selection.has(cell.module.id),r=Math.min(13,w/4,h/4);
+  if(selection) for(const cell of group.columns.flatMap(col=>col.cells).sort((a,b)=>Number(!!a.module.board)-Number(!!b.module.board))) {
+    const on=selection.has(cell.module.id);
+    if(cell.module.board) {
+      // A board is thinner than a finger: its touch area extends to both sides.
+      const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,px=Math.max(0,22-w)/2,py=Math.max(0,22-h)/2;
+      lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="Планка, ${cell.width} × ${cell.height} мм">`
+        +rect(x-px,y-py,w+2*px,h+2*py,'fill="transparent" stroke="none" pointer-events="all"')+(on?rect(x-2,y-2,w+4,h+4,'fill="#16806f" stroke="#16806f" stroke-width="2" pointer-events="none"'):"")+"</g>");
+      continue;
+    }
+    const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,r=Math.min(13,w/4,h/4);
     lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="${cell.module.empty?"Проём":escapeHtml(cell.module.id)}, ${cell.width} × ${cell.height} мм">`
       +rect(x+1.5,y+1.5,w-3,h-3,`fill="${on?"#16806f":"transparent"}" fill-opacity="${on?.14:0}" stroke="${on?"#16806f":"none"}" stroke-width="4" pointer-events="all"`)
       +(on?`<circle cx="${round1(x+w-r-7)}" cy="${round1(y+h-r-7)}" r="${round1(r)}" fill="#16806f"/><path d="M${round1(x+w-r*1.5-7)} ${round1(y+h-r-7)}l${round1(r*.38)} ${round1(r*.38)}l${round1(r*.65)} ${round1(-r*.75)}" fill="none" stroke="#fff" stroke-width="2.5"/>`:"")+"</g>");

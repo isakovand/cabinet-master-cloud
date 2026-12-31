@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutColumns, mergeBlocks, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../src/domain/block-layout.js";
+import { addBoard, layoutColumns, mergeBlocks, removeBoard, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../src/domain/block-layout.js";
 import { blocksFromCombina, modulesFromBlocks, validateBlocks } from "../src/domain/combina-blocks.js";
 import { collectCombinas, combinaFloorModuleBase, combinaSetback, draftFromCombina, modulesFromCombina, planModuleDeletion, sanitizeCombinaMeta, sanitizeCombinaVoids } from "../src/domain/combina.js";
-import { alignedCell, combinaFrontParts, planCombinaFronts } from "../src/domain/combina-fronts.js";
+import { alignedCell, combinaFrontParts, frontCutParts, planCombinaFronts } from "../src/domain/combina-fronts.js";
 import { sanitizeFrontSettings } from "../src/domain/combina-front-settings.js";
 import { renderCombinaSvg, combinaTrimGeometry } from "../src/renderers/combina-svg.js";
 import { renderCombinaIsometric } from "../src/renderers/combina-isometric.js";
@@ -208,4 +208,57 @@ test("одна дверь не закрывает корпуса с лицом �
   assert.match(planCombinaFronts(regroup(result)).problems.map(p => p.text).join(), /на разной глубине/);
   result.modules.find(m => m.id === "m3").combina.depthAlign = undefined;
   assert.deepEqual(planCombinaFronts(regroup(result)).problems, []);
+});
+
+const board = (patch = {}) => ({ id: "p1", key: "board:p1", thickness: 18, depth: 550, material: "front", align: "front", ...patch });
+const byId = (list, id) => list.find(b => b.id === id);
+
+test("планка под верхним рядом забирает толщину у него и попадает в детали", () => {
+  const group = product(), blocks = addBoard(blocksFromCombina(group), keys("m4", "m7"), "bottom", board());
+  assert.deepEqual([byId(blocks, "m4").h, byId(blocks, "m4").y, byId(blocks, "m3").h], [782, 1533, 770]);
+  const result = save(group, blocks), next = regroup(JSON.parse(JSON.stringify(result)));
+  assert.deepEqual([next.free, next.height, next.width, next.boards.length, next.voids.length], [true, 2315, 1800, 1, 0]);
+  const project = { materialThickness_mm: T, modules: result.modules, combinaVoids: result.voids };
+  const [part] = combinaFrontParts(next, project, {});
+  assert.deepEqual([part.name, part.width_mm, part.height_mm, part.material, part.cut, part.moduleId], ["Планка горизонтальная", 550, 1200, "Фасад 18 мм", false, "m3"]);
+  assert.equal(frontCutParts(project, {}).length, 0);
+  result.voids[0].board = { ...result.voids[0].board, material: "body", flush: true };
+  const [cut] = frontCutParts(project, {});
+  assert.deepEqual([cut.width_mm, cut.material], [568, "ЛДСП 18 мм"]);
+  assert.match(renderCombinaSvg(next), /data-part="board"/);
+  assert.match(renderCombinaIsometric(next, { project: { ...project, backPanelThickness_mm: 3 }, settings: {} }), /data-part="board"/);
+});
+
+test("сдвиг стыка переносит планку, не меняя её толщину", () => {
+  const blocks = addBoard(blocksFromCombina(product()), keys("m4", "m7"), "bottom", board());
+  const next = resizeBlock(blocks, "m3", "y", 700);
+  assert.deepEqual([byId(next, "m3").h, byId(next, "m6").h, byId(next, "board:p1").y, byId(next, "board:p1").h, byId(next, "m4").h], [700, 700, 1445, 18, 852]);
+  assert.deepEqual([byId(resizeBlock(blocks, "board:p1", "y", 22), "board:p1").h], [22]);
+  const side = addBoard(blocksFromCombina(product()), keys("m1"), "right", board());
+  assert.deepEqual([byId(side, "m1").w, byId(side, "board:p1").h], [582, 2315]);
+  const wide = resizeLayoutWidth(side, 2100);
+  assert.deepEqual([byId(wide, "board:p1").w, Math.max(...wide.map(b => b.x + b.w))], [18, 2100]);
+  const roof = addBoard(blocksFromCombina(product()), keys("m1", "m4", "m7"), "top", board());
+  assert.equal(roof, null); // верх колонны и двух корпусов разной высоты не прямоугольник
+  const lid = addBoard(blocksFromCombina(product()), keys("m4", "m7"), "top", board()), taller = resizeLayoutHeight(lid, 2415);
+  assert.deepEqual([byId(taller, "board:p1").h, byId(taller, "board:p1").y, byId(taller, "m4").h, byId(taller, "m1").h], [18, 2397, 882, 2415]);
+});
+
+test("планка снимается и возвращает место, под нижние корпуса её не поставить", () => {
+  const before = blocksFromCombina(product()), blocks = addBoard(before, keys("m4", "m7"), "bottom", board());
+  assert.equal(removeBoard(blocks, "board:p1").reduce((sum, b) => sum + b.w * b.h, 0), before.reduce((sum, b) => sum + b.w * b.h, 0));
+  assert.equal(addBoard(before, keys("m2", "m5"), "bottom", board()), null);
+  const merged = mergeBlocks(blocks, new Set(["board:p1", "m4", "m7"]));
+  assert.equal(merged.blocks.some(b => b.board), false);
+});
+
+test("дверь не проходит через планку, фасады вокруг неё не пересекаются", () => {
+  const group = product(), blocks = addBoard(blocksFromCombina(group), keys("m3"), "top", board()), result = save(group, blocks), fronts = sanitizeFrontSettings({});
+  [...result.modules, ...result.voids].forEach(m => { m.combina.fronts = fronts; });
+  result.modules.forEach(m => { m.front = { kind: m.id === "m3" ? "joined" : "doors" }; });
+  assert.match(planCombinaFronts(regroup(result)).problems.map(p => p.text).join(), /сверху нет двери/);
+  result.modules.find(m => m.id === "m3").front = { kind: "doors" };
+  const plan = planCombinaFronts(regroup(result)), at = id => plan.fronts.find(f => f.moduleId === id);
+  assert.deepEqual(plan.problems, []);
+  assert.ok(at("m3").y - at("m4").y - at("m4").h >= 18);
 });

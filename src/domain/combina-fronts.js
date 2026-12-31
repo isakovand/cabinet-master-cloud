@@ -341,7 +341,7 @@ const PLANK_NAMES = { ear: "Ушко", return: "Планка в глубину",
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
 export function combinaFrontParts(group, project, slideSettings) {
   const plan = planCombinaFronts(group);
-  if (!plan) return [];
+  if (!plan) return combinaBoardParts(group, project);
   const { outer, inner } = frontMaterials(plan.settings, project), parts = [];
   const push = (id, moduleId, name, width_mm, height_mm, material, scope) =>
     parts.push({ id, moduleId, name, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope });
@@ -368,7 +368,26 @@ export function combinaFrontParts(group, project, slideSettings) {
     if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) =>
       push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "Карниз, верхняя планка", column.width, plan.edges.top, outer, "trim"));
   }
-  return parts;
+  return [...parts, ...combinaBoardParts(group, project)];
+}
+
+/** Глубина планки вместе с выносом до лица фасадов. */
+export const boardDepth = (group, board) => round1(board.depth_mm + (board.board.flush && !combinaSetback(group, board) ? boardFrontThickness(group) : 0));
+export const boardFrontThickness = group => (sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({})).outer.thickness_mm;
+
+/** Планки между корпусами. Есть и у изделия, где фасады ещё не настроены. */
+export function combinaBoardParts(group, project) {
+  if (!group.boards) return [];
+  const { outer } = sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({}), cells = group.columns.flatMap(column => column.cells);
+  return cells.filter(cell => cell.module.board).map(cell => {
+    const { board } = cell.module, flat = board.dir === "h", thickness = flat ? cell.height : cell.width, body = board.material === "body";
+    const beside = other => !other.module.empty && (flat ? near(cellEnd(cell), other.y) && overlapX(other, cell)
+      : near(other.x, cell.x + cell.width) && other.y < cellEnd(cell) - 0.05 && cellEnd(other) > cell.y + 0.05);
+    const owner = (cells.find(beside) ?? cells.find(other => !other.module.empty)).module.id;
+    return { id: `auto:${owner}:board:${board.id}`, moduleId: owner, name: flat ? "Планка горизонтальная" : "Планка вертикальная",
+      width_mm: boardDepth(group, cell.module), height_mm: round1(flat ? cell.width : cell.height), qty: 1,
+      material: `${body ? "ЛДСП" : outer.name} ${round1(thickness)} мм`, cut: body || outer.cut, scope: "board" };
+  });
 }
 
 /** Одинаковые детали одной строкой — для карточки изделия и PDF. */
@@ -386,7 +405,7 @@ export function summarizeFrontParts(parts) {
 
 /** Детали для раскроя: только те материалы, для которых он включён. */
 export function frontCutParts(project, slideSettings) {
-  if (!(project.modules || []).some(module => module.combina?.fronts)) return [];
+  if (!(project.modules || []).some(module => module.combina?.fronts) && !(project.combinaVoids || []).some(item => item.board)) return [];
   return collectCombinas(project.modules, project.combinaVoids)
     .flatMap(group => combinaFrontParts(group, project, slideSettings)).filter(part => part.cut);
 }

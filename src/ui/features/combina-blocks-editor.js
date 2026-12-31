@@ -1,6 +1,7 @@
-import { isFloorBlock, mergeBlocks, layoutHeight, layoutWidth, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../../domain/block-layout.js";
+import { addBoard, isFloorBlock, mergeBlocks, removeBoard, layoutHeight, layoutWidth, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../../domain/block-layout.js";
 import { blockBodyHeight, blockSlotHeight, blocksFromCombina, COMBINA_BLOCKS_MAX, validateBlocks } from "../../domain/combina-blocks.js";
 import { COMBINA_BASE_HEIGHTS, collectCombinas, splitDimension } from "../../domain/combina.js";
+import { boardFrontThickness } from "../../domain/combina-fronts.js";
 import { renderCombinaSvg } from "../../renderers/combina-svg.js";
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
@@ -19,19 +20,19 @@ export function splitSizes(total, count, fixed = []) {
 function previewGroup(group, blocks) {
   const items = blocks.map((b, i) => {
     const base = isFloorBlock(b) ? b.base : "legacy";
-    return { ...group.modules.find(m => m.id === b.id), id: b.key, empty: b.empty, width_mm: b.w, height_mm: blockBodyHeight(b), depth_mm: b.depth,
+    return { ...group.modules.find(m => m.id === b.id), id: b.key, empty: b.empty, ...(b.board ? { board: b.board } : {}), width_mm: b.w, height_mm: blockBodyHeight(b), depth_mm: b.depth,
       shelves_count: 0, openBottomRearRail: base === "pads",
       combina: { id: "blocks", name: group.name, column: 0, row: i, baseMode: base, base_mm: COMBINA_BASE_HEIGHTS[base], defaultDepth_mm: group.defaultDepth,
-        ...(base === "pads" ? { extension_mm: 93 } : {}), block: { x_mm: b.x, y_mm: b.y }, depthAlign: b.empty ? undefined : b.align } };
+        ...(base === "pads" ? { extension_mm: 93 } : {}), block: { x_mm: b.x, y_mm: b.y }, depthAlign: b.empty && !b.board ? undefined : b.align } };
   });
   // Проёмы идут вместе с корпусами: до сохранения у них свои временные номера.
   return collectCombinas(items)[0];
 }
 
-export function openCombinaBlocks({ documentRef = document, group, thickness, selectedId = null, nextId, renderIsometric, onSave } = {}) {
+export function openCombinaBlocks({ documentRef = document, group, thickness, selectedId = null, bodyThickness = thickness, nextId, renderIsometric, onSave } = {}) {
   documentRef.querySelector(".combina-blocks-dialog")?.remove();
   let blocks = blocksFromCombina(group), selected = new Set(blocks.some(b => b.key === selectedId) ? [selectedId] : []);
-  let split = null, message = "", freshIds = [], view = "front";
+  let split = null, board = null, message = "", freshIds = [], view = "front";
   const undo = [], previousFocus = documentRef.activeElement;
   const dialog = documentRef.createElement("dialog");
   dialog.className = "visual-create-dialog combina-blocks-dialog";
@@ -55,6 +56,20 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     return { key: id, id };
   };
 
+  const frontThickness = boardFrontThickness(group);
+  const totalDepth = () => Math.max(...blocks.filter(b => !b.empty).map(b => b.depth));
+  function boardResult() {
+    if (!board) return null;
+    const used = new Set(blocks.map(b => b.board?.id));
+    let n = 1; while (used.has(`p${n}`)) n += 1;
+    const valid = board.thickness > 0 && board.depth > 0;
+    const next = valid ? addBoard(blocks, selected, board.side, { ...board, id: `p${n}`, key: `board:p${n}` }) : null;
+    return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness) : [valid ? "Здесь планка не помещается." : "Введите толщину и глубину планки."] };
+  }
+  const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "Попадёт в раскрой вместе с корпусом." : `Попадёт в раскрой отдельным материалом: ЛДСП ${mm(size)} мм.`
+    : group.fronts?.outer.cut ? "Попадёт в раскрой вместе с фасадами." : "Попадёт в список фасадов и планок. В раскрой пойдёт, если включить его для материала фасадов.";
+  const choice = (attr, value, label, on, disabled = false) => `<button type="button" ${attr}="${value}" aria-pressed="${on}"${disabled ? " disabled" : ""}>${label}</button>`;
+
   /** Разбивка до «Применить» только показывается на схеме. */
   function splitResult() {
     if (!split) return null;
@@ -68,12 +83,29 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     if (errors.length) { message = errors.join(" "); return render(); }
     undo.push({ blocks, selected });
     freshIds = [...new Set([...freshIds, ...next.map(b => b.key)])];
-    blocks = next; selected = new Set(keys); split = null; message = "";
+    blocks = next; selected = new Set(keys); split = null; board = null; message = "";
     render();
   }
 
   function panel() {
     const items = chosen(), rect = selectionRect(blocks, selected);
+    if (board) {
+      const flat = board.side === "top" || board.side === "bottom";
+      return `<h3>Планка ${mm(flat ? rect.w : rect.h)} мм</h3>
+        <div class="vc-field"><span id="cb-side">С какой стороны выбранных блоков</span><div class="ds-counts cf-four" role="group" aria-labelledby="cb-side">${[["top", "Сверху"], ["bottom", "Снизу"], ["left", "Слева"], ["right", "Справа"]].map(([v, l]) => choice("data-cb-side", v, l, board.side === v, v === "bottom" && isFloorBlock(rect))).join("")}</div></div>
+        <div class="vc-dimensions cb-pair">${field("board-thickness", "Толщина, мм", board.thickness)}${field("board-depth", "Глубина, мм", board.depth)}</div>
+        ${boardFields(board)}
+        <div class="cb-actions">${button("board-cancel", "Назад")}${button("board-apply", "Поставить", { primary: true })}</div>
+        <p class="vc-hint">Общий размер изделия не меняется: толщину отдают выбранные блоки. ${boardHint(board, board.thickness)}</p>`;
+    }
+    if (items.length === 1 && items[0].board) {
+      const b = items[0], flat = b.board.dir === "h";
+      return `<h3>Планка ${flat ? "горизонтальная" : "вертикальная"} · ${mm(flat ? b.w : b.h)} мм</h3>
+        <div class="vc-dimensions cb-pair">${field(flat ? "slot-height" : "width", "Толщина, мм", flat ? b.h : b.w)}${field("depth", "Глубина, мм", b.depth)}</div>
+        ${boardFields({ ...b.board, align: b.align, depth: b.depth })}
+        <p class="vc-hint">${boardHint(b.board, flat ? b.h : b.w)}</p>
+        <div class="cb-actions">${button("board-remove", "Убрать планку")}${button("clear", "Снять выбор")}</div>`;
+    }
     if (split) {
       const { sizes } = splitResult(), wide = split.axis === "x";
       return `<h3>Разбить ${mm(wide ? rect.w : rect.h)} мм</h3>
@@ -91,12 +123,26 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     return `<h3>${title}</h3>
       ${rect ? "" : '<p class="vc-hint">Вместе эти блоки не дают прямоугольник. Добавьте соседний или снимите лишний.</p>'}
       <div class="cb-actions">${button("merge", "Объединить", { disabled: !rect || !!one })}${button("split", "Разбить на…", { primary: true, disabled: !rect })}</div>
+      <div class="cb-actions">${button("board", "+ Планка", { disabled: !rect })}</div>
       ${one ? `<div class="vc-dimensions cb-pair">${field("width", "Ширина, мм", one.w)}${field("height", "Высота корпуса, мм", blockBodyHeight(one))}</div>
         <label class="vc-check"><input type="checkbox" data-cb-empty${one.empty ? " checked" : ""}> Проём, без корпуса</label>
         <p class="vc-hint">Чтобы объединить, нажмите ещё и на соседний блок.</p>` : ""}
       ${depthFields(items)}
       <div class="cb-actions">${button("clear", "Снять выбор")}</div>`;
   }
+  function boardFields(b) {
+    return `<div class="vc-field"><span id="cb-material">Материал</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice("data-cb-material", "front", "Как фасады", b.material !== "body")}${choice("data-cb-material", "body", "Как корпус", b.material === "body")}</div></div>
+      ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice("data-cb-align", "front", "По лицу", b.align !== "back")}${choice("data-cb-align", "back", "По задней", b.align === "back")}</div></div>` : ""}
+      ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> Вровень с фасадами, +${mm(frontThickness)} мм к глубине</label>`}`;
+  }
+  /** Правит новую планку до установки или уже выбранную. */
+  function editBoard(patch) {
+    if (board) { board = { ...board, ...patch }; message = ""; return render(); }
+    const [item] = chosen(), { align = item.align, depth = item.depth, thickness: size, ...rest } = patch;
+    const next = blocks.map(b => b === item ? { ...b, align, depth, board: { id: b.board.id, dir: b.board.dir, material: rest.material ?? b.board.material, ...((rest.flush ?? b.board.flush) ? { flush: true } : {}) } } : b);
+    change(size ? resizeBlock(next, item.key, item.board.dir === "h" ? "y" : "x", size) : next);
+  }
+
   /** Глубина и выравнивание меняются сразу у всех выбранных корпусов. */
   function depthFields(items) {
     const cabinets = items.filter(b => !b.empty);
@@ -114,27 +160,27 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
 
   /** Обновляет схему и подсказки, не трогая поле, в котором печатают. */
   function refresh() {
-    const pending = splitResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness);
+    const pending = splitResult() ?? boardResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness);
     q("[data-cb-size]").textContent = `${group.name} · ${mm(layoutWidth(shown))} × ${mm(layoutHeight(shown))} мм`;
     const preview = previewGroup(group, shown), selection = new Set(pending?.result?.keys ?? selected);
     q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness, selection });
     dialog.querySelectorAll("[data-cb-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
-    pending?.sizes.forEach((size, i) => {
+    pending?.sizes?.forEach((size, i) => {
       const input = q(`[data-cb-part="${i}"]`), auto = split.fixed[i] == null;
       q(`[data-cb-auto="${i}"]`).textContent = auto ? " · авто" : "";
       if (input !== documentRef.activeElement) input.value = size > 0 ? size : "";
     });
     const text = message || errors.join(" "), error = q("[data-cb-error]");
     error.textContent = text; error.hidden = !text;
-    const apply = q('[data-cb="split-apply"]');
+    const apply = q('[data-cb="split-apply"], [data-cb="board-apply"]');
     if (apply) apply.disabled = errors.length > 0;
     q('[data-cb="undo"]').disabled = !undo.length;
-    q('[type="submit"]').disabled = !!split || errors.length > 0 || !undo.length;
+    q('[type="submit"]').disabled = !!split || !!board || errors.length > 0 || !undo.length;
   }
   function render() { q("[data-cb-panel]").innerHTML = panel(); refresh(); }
 
   const toggle = key => {
-    if (split) return;
+    if (split || board) return;
     selected.has(key) ? selected.delete(key) : selected.add(key);
     selected = new Set(selected); message = "";
     render();
@@ -142,7 +188,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   };
   const actions = {
     close: () => dialog.close(),
-    undo() { const last = undo.pop(); if (last) { ({ blocks, selected } = last); split = null; message = ""; render(); } },
+    undo() { const last = undo.pop(); if (last) { ({ blocks, selected } = last); split = null; board = null; message = ""; render(); } },
     clear() { selected = new Set(); message = ""; render(); },
     merge() { const result = mergeBlocks(blocks, selected); if (result) change(result.blocks, [result.key]); },
     split() {
@@ -151,6 +197,14 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
       const several = selected.size > 1 && chosen().every(b => Math.abs(b.w - rect.w) < 0.05);
       split = { axis: several ? "y" : "x", count: 2, fixed: [] }; message = ""; render();
     },
+    board() {
+      const rect = selectionRect(blocks, selected);
+      board = { side: isFloorBlock(rect) ? "top" : "bottom", thickness: frontThickness, depth: totalDepth(), material: "front", align: "front", flush: !!group.fronts };
+      message = ""; render();
+    },
+    "board-cancel"() { board = null; message = ""; render(); },
+    "board-apply"() { const { result } = boardResult(); if (result) change(result.blocks, result.keys); },
+    "board-remove"() { const next = removeBoard(blocks, chosen()[0].key); if (next) change(next, []); else { message = "Планку не убрать: рядом с ней нет ровного края. Объедините её с соседними блоками."; refresh(); } },
     "split-cancel"() { split = null; render(); },
     "split-apply"() { const { result } = splitResult(); if (result) change(result.blocks, result.keys); }
   };
@@ -162,6 +216,12 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     const target = event.target.closest("button");
     if (!target || target.disabled) return;
     if (target.dataset.cbView) { view = target.dataset.cbView; refresh(); }
+    else if (target.dataset.cbSide) editBoard({ side: target.dataset.cbSide });
+    else if (target.dataset.cbMaterial) {
+      const body = target.dataset.cbMaterial === "body";
+      editBoard({ material: target.dataset.cbMaterial, thickness: body ? bodyThickness : frontThickness });
+    }
+    else if (target.dataset.cbAlign && (board || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
     else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
     else if (target.dataset.cbAxis) { split = { ...split, axis: target.dataset.cbAxis, fixed: [] }; render(); }
     else if (target.dataset.cbCount) { split = { ...split, count: Number(target.dataset.cbCount), fixed: [] }; render(); }
@@ -181,9 +241,13 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   dialog.addEventListener("change", event => {
     const key = event.target.dataset.cbField, [one] = chosen();
     if (event.target.hasAttribute("data-cb-empty")) return change(blocks.map(b => b === one ? { ...b, empty: event.target.checked } : b));
+    if (event.target.hasAttribute("data-cb-flush")) return editBoard({ flush: event.target.checked });
     if (!key) return;
     const value = round1(event.target.valueAsNumber);
     if (!(value > 0 && value <= 100000)) { message = "Введите размер больше нуля."; return render(); }
+    if (key === "board-thickness") return editBoard({ thickness: value });
+    if (key === "board-depth" || (key === "depth" && one?.board)) return editBoard({ depth: value });
+    if (key === "slot-height") return change(resizeBlock(blocks, one.key, "y", value));
     if (key === "depth") return editCabinets({ depth: value });
     change(key === "width" ? resizeBlock(blocks, one.key, "x", value) : key === "height" ? resizeBlock(blocks, one.key, "y", blockSlotHeight(one, value))
       : key === "total-width" ? resizeLayoutWidth(blocks, value) : resizeLayoutHeight(blocks, value));
@@ -191,7 +255,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   dialog.addEventListener("close", () => { dialog.remove(); if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true }); });
   dialog.querySelector("form").addEventListener("submit", event => {
     event.preventDefault();
-    if (split || !undo.length || validateBlocks(blocks, thickness).length) return;
+    if (split || board || !undo.length || validateBlocks(blocks, thickness).length) return;
     const saved = onSave(blocks);
     if (saved === true) dialog.close();
     else if (typeof saved === "string") { message = saved; refresh(); }
