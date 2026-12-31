@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "814cb548d6e13d75783839e9db38e73ea147031d5efaaa32ba53d35f511ad4e2",
-  "outputHash": "db5a7ab947ca2b98e73715e8aced1b53642dd0a4a508c5c660d9c11c5edfc90d",
+  "sourceHash": "cbee7aaa5ac9ca5410d32b2cd328df41dc88e34a675f02d918d7fe310c864b7f",
+  "outputHash": "414599c93550f34d737f9f02e057087998630a663f9d5202725e120c7cb8dcbe",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -20,6 +20,7 @@
     "src/domain/combina-blocks.js",
     "src/domain/combina-front-settings.js",
     "src/domain/combina-fronts.js",
+    "src/domain/combina-trim.js",
     "src/domain/combina.js",
     "src/domain/details.js",
     "src/domain/drawer-guides.js",

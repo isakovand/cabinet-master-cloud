@@ -221,6 +221,19 @@ test("a plank, a deeper wall and a top strip may differ side by side", () => {
   assert.match(validateCombina(draft, 17).join(), /Вынос/);
 });
 
+test("closing planks are listed and drawn even before the facades are set up", () => {
+  const p = product([{ width: 600, rows: [1500] }, { width: 600, rows: [2000] }], { differentHeights: true });
+  for (const module of p.modules) module.combina.trim = sanitizeCombinaTrim({ enabled: true, mode: "stepped", left: { type: "panel", over_mm: 20 }, right: { type: "ear", size_mm: 40 }, top_mm: 30 });
+  const group = groupOf(p), parts = combinaFrontParts(group, p, null), depth = group.depth;
+  assert.equal(group.fronts, undefined);
+  assert.deepEqual(parts.map(part => [part.name, part.width_mm, part.height_mm]), [
+    ["Боковая стенка левая", depth + 20, 1630], ["Планка на уголке правая", 40, 2130],
+    ["Планка на уголке у ступени", 40, 500], ["Планка на уголке верхняя", 600, 30], ["Планка на уголке верхняя", 600, 30]]);
+  assert.equal(new Set(parts.map(part => part.id)).size, 5);
+  const svg = renderCombinaFrontsSvg(group);
+  assert.ok(svg.includes(`>Боковая стенка ${depth + 20} × 1630<`) && svg.includes(">600 × 30<"));
+});
+
 test("materials are separate and reach the cutting only when asked", () => {
   const p = product([{ width: 600, rows: [2000] }]), id = p.modules[0].id;
   apply(p, draft => {

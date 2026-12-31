@@ -1,4 +1,4 @@
-import { innerSets, planCombinaFronts } from "../domain/combina-fronts.js";
+import { combinaPlateParts, innerSets, planCombinaFronts } from "../domain/combina-fronts.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
 import { boardPaint } from "./module-appearance.js";
@@ -15,6 +15,19 @@ function sizeLabel(front, scale) {
   const turn = flat < 14 && upright > flat, font = turn ? upright : flat;
   if (font < 5) return "";
   return `<text class="cf-size" x="${x}" y="${y}" font-size="${px(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${x} ${y})"` : ""}>${text}</text>`;
+}
+
+const PLATE_FONT = 17, PLATE_PAD = 30;
+/** Планки, стенки и щиты уже своих подписей: бока и верх подписаны снаружи, щиты поверх. */
+function plateLabel(part, scale) {
+  const { kind, x, y, w, h } = part.at, size = `${number(part.width_mm)} × ${number(part.height_mm)}`;
+  const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
+  // В узком месте остаётся только размер; если и он не помещается, деталь есть в таблице.
+  const text = [`${part.name.replace(/ (горизонтальный|вертикальный|левая|правая|верхняя|у ступени)$/, "")} ${size}`, size].find(t => t.length * PLATE_FONT * .56 <= length * .96);
+  if (!text) return "";
+  const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
+  const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
+  return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text}</text>`;
 }
 
 /** Изделие с закрытыми фасадами: створки, ящики, планки и внутренние ящики пунктиром. */
@@ -55,6 +68,7 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
     if (!interactive && !bad) continue;
     out.push(box(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="Корпус ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? .14 : active ? .09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
   }
-  const pad = 8, left = s(trim?.left || 0), right = s(trim?.right || 0), top = s(trim?.top || 0);
-  return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-pad - left)} ${px(-pad - top)} ${px(s(W) + left + right + 2 * pad)} ${px(s(H) + top + 2 * pad)}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} с фасадами">${out.join("")}</svg>`;
+  for (const part of combinaPlateParts(group, { materialThickness_mm: thickness })) out.push(plateLabel(part, scale));
+  const pad = 8, room = side => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(trim?.left || 0), right = s(trim?.right || 0), top = s(trim?.top || 0);
+  return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-room("left") - left)} ${px(-room("top") - top)} ${px(s(W) + left + right + room("left") + room("right"))} ${px(s(H) + top + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} с фасадами">${out.join("")}</svg>`;
 }

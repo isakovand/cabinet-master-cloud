@@ -4,6 +4,7 @@
 import { round1 } from "../utils.js";
 import { FRONT_LEAF_MAX_MM, sanitizeFrontSettings, sanitizeModuleFront } from "./combina-front-settings.js";
 import { collectCombinas, combinaSetback, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
+import { combinaTrimGeometry } from "./combina-trim.js";
 import { buildDrawerSet, drawerSetOpenings, drawerSetScheme, relinkDrawerSet } from "./drawer-sets.js";
 import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickness, planFacades, planOpeningFacades } from "./facades.js";
 import { backDepthAllowance, moduleSupportsDrawers } from "./project.js";
@@ -341,7 +342,7 @@ const PLANK_NAMES = { ear: "Планка на уголке", return: "Планк
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
 export function combinaFrontParts(group, project, slideSettings) {
   const plan = planCombinaFronts(group);
-  if (!plan) return combinaBoardParts(group, project);
+  if (!plan) return combinaPlateParts(group, project);
   const { outer, inner } = frontMaterials(plan.settings, project), parts = [];
   const push = (id, moduleId, name, width_mm, height_mm, material, scope) =>
     parts.push({ id, moduleId, name, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope });
@@ -355,22 +356,32 @@ export function combinaFrontParts(group, project, slideSettings) {
   }
   for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) =>
     push(`auto:${module.id}:front-inner:${front.key}`, module.id, `Внутренний фасад ящика ${index + 1}`, front.width, front.height, inner, "inner"));
-  const trim = sanitizeCombinaTrim(group.trim);
-  if (trim) {
-    const stepped = trim.mode === "stepped", tops = group.skyline ?? group.columns, firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
-    for (const side of ["left", "right"]) {
-      const spec = plan.edges[side], column = side === "left" ? tops[0] : tops.at(-1);
-      if (!spec.width) continue;
-      const width = spec.type === "ear" ? spec.width : spec.type === "return" ? spec.size_mm : group.depth + (spec.over_mm ?? outer.thickness_mm);
-      // Стенка или планка другой толщины режется из другого листа.
-      const sheet = spec.type === "ear" || near(spec.thickness_mm, outer.thickness_mm) ? outer : { ...outer, thickness_mm: spec.thickness_mm, label: `${plan.settings.outer.name} ${round1(spec.thickness_mm)} мм` };
-      push(`auto:${firstCell(column)}:front-trim:${side}`, firstCell(column), `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[side]}`,
-        width, (stepped ? column.height : group.height) + plan.edges.top, sheet, "trim");
-    }
-    if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) =>
-      push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "Планка на уголке верхняя", column.width, plan.edges.top, outer, "trim"));
-  }
-  return [...parts, ...combinaBoardParts(group, project)];
+  return [...parts, ...combinaPlateParts(group, project)];
+}
+
+/**
+ * Планки, боковые стенки и щиты. Есть и без настроенных фасадов. at — место на
+ * виде спереди, по нему деталь подписывают на карте фасадов.
+ */
+export const combinaPlateParts = (group, project) => [...combinaTrimParts(group), ...combinaBoardParts(group, project)];
+
+function combinaTrimParts(group) {
+  const geometry = combinaTrimGeometry(group);
+  if (!geometry) return [];
+  const { name: material, thickness_mm: thickness, cut } = (sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({})).outer;
+  const tops = group.skyline ?? group.columns, stepped = combinaTrimEdges(group.trim).stepped;
+  const firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
+  let risers = 0;
+  return geometry.entries.map(({ kind, x, y, w, h, at = 0 }) => {
+    const spec = geometry.sides[kind], owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
+    // Стенка или планка другой толщины режется из другого листа.
+    const own = ["return", "panel"].includes(spec?.type) ? spec.thickness_mm : thickness;
+    const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? group.depth + (spec.over_mm ?? thickness) : w;
+    const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : kind;
+    const name = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}` : kind === "top" ? "Планка на уголке верхняя" : "Планка на уголке у ступени";
+    return { id: `auto:${owner}:front-trim:${id}`, moduleId: owner, name, width_mm: round1(width), height_mm: round1(h), qty: 1,
+      material: `${material} ${round1(own)} мм`, cut, scope: "trim", at: { kind, x, y, w, h } };
+  });
 }
 
 /** Глубина планки вместе с выносом до лица фасадов. */
@@ -388,7 +399,8 @@ export function combinaBoardParts(group, project) {
     const owner = (cells.find(beside) ?? cells.find(other => !other.module.empty)).module.id;
     return { id: `auto:${owner}:board:${board.id}`, moduleId: owner, name: flat ? "Щит горизонтальный" : "Щит вертикальный",
       width_mm: boardDepth(group, cell.module), height_mm: round1(flat ? cell.width : cell.height), qty: 1,
-      material: `${body ? "ЛДСП" : outer.name} ${round1(thickness)} мм`, cut: body || outer.cut, scope: "board" };
+      material: `${body ? "ЛДСП" : outer.name} ${round1(thickness)} мм`, cut: body || outer.cut, scope: "board",
+      at: { kind: flat ? "board-h" : "board-v", x: cell.x, y: cell.y, w: cell.width, h: cell.height } };
   });
 }
 

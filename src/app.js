@@ -1355,7 +1355,7 @@ function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
     thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onBlocks:openBlocks,onPicture:openPicture,onFronts:openCombinaFronts,
     renderFronts:group=>renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry}),
-    renderFrontTable:group=>group.fronts||group.boards?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
+    renderFrontTable:group=>group.fronts||group.boards||group.trim?.enabled?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
     renderIsometric:group=>renderCombinaIsometric(group,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),interactive:true}),
     onViewChange(id,mode){combinaViewModes.set(id,["3d","fronts"].includes(mode)?mode:"front");refreshCombinaOverviews();},
@@ -1487,8 +1487,8 @@ function buildModulePdfPage(module) {
 }
 
 function combinaFrontsPdfPage(group){
-  if(!group.fronts&&!group.boards)return "";
-  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":"Щиты"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style>${group.fronts?`<div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>`:""}${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
+  if(!group.fronts&&!group.boards&&!group.trim?.enabled)return "";
+  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":"Планки и щиты"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
 }
 
 function buildProjectPdfHtml(options = state.pdfSettings) {
