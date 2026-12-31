@@ -1,4 +1,5 @@
 import { renderAdjustableLegIso } from "./adjustable-leg.js";
+import { combinaSetback } from "../domain/combina.js";
 import { combinaTrimGeometry, trimOutline } from "./combina-svg.js";
 import { modulePaint } from "./module-appearance.js";
 import { renderModuleIsometric } from "./module-isometric.js";
@@ -37,9 +38,24 @@ function frontPolygon(w, h) {
   return `0,0 ${w},${round1(FRONT_SLOPE * w)} ${w},${round1(FRONT_SLOPE * w - h)} 0,${-h}`;
 }
 
+/**
+ * In a free layout a wide cabinet may stand over several narrow ones, so the
+ * plain sort is not enough: a cabinet to the right or above hides its neighbor.
+ */
+function paintOrder(cells) {
+  const rightOf = (a, b) => a.x >= b.x + b.width - .05, above = (a, b) => a.y + a.height <= b.y + .05;
+  const hides = (a, b) => (rightOf(a, b) && !above(b, a)) || (above(a, b) && !rightOf(b, a));
+  const rest = [...cells], order = [];
+  while (rest.length) {
+    const next = rest.findIndex(cell => !rest.some(other => other !== cell && hides(cell, other)));
+    order.push(...rest.splice(Math.max(0, next), 1));
+  }
+  return order;
+}
+
 /** Render a group using exactly the same cabinet projection as the normal thumbnails. */
 export function renderCombinaIsometric(group, {
-  project, settings, selectedId = "", interactive = false
+  project, settings, selectedId = "", selection = null, interactive = false
 } = {}) {
   const width = Number(group?.width);
   const height = Number(group?.height);
@@ -58,7 +74,7 @@ export function renderCombinaIsometric(group, {
   // the outer depth faces of adjacent cabinets without merging their seams.
   cells.sort((a, b) => a.x - b.x || b.y - a.y);
 
-  for (const cell of cells) {
+  for (const cell of group.free ? paintOrder(cells) : cells) {
     const module = cell.module;
     const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
     if (!(w > 0 && h > 0)) continue;
@@ -81,13 +97,15 @@ export function renderCombinaIsometric(group, {
     let drawing;
     try { drawing = readModuleDrawing(module, project, settings, group.defaultDepth); } catch { continue; }
     if (!drawing) continue;
-    const [tx, ty] = combinaModuleTranslation(height, cell);
+    // Выравнивание по задней стенке уводит корпус вглубь по той же проекции.
+    const setback = combinaSetback(group, module), place = combinaModuleTranslation(height, cell);
+    const tx = round1(place[0] + DEPTH_SHIFT * setback), ty = round1(place[1] - DEPTH_SLOPE * setback);
     const [bx, by, bw, bh] = drawing.bounds;
     xMin = Math.min(xMin, tx + bx);
     yMin = Math.min(yMin, ty + by);
     xMax = Math.max(xMax, tx + bx + bw);
     yMax = Math.max(yMax, ty + by + bh);
-    const active = module.id === selectedId;
+    const active = selection ? selection.has(module.id) : module.id === selectedId;
     const attrs = interactive
       ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Открыть ${escapeHtml(module.id)}"`
       : "";

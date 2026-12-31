@@ -1,0 +1,203 @@
+import { isFloorBlock, mergeBlocks, layoutHeight, layoutWidth, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../../domain/block-layout.js";
+import { blockBodyHeight, blockSlotHeight, blocksFromCombina, COMBINA_BLOCKS_MAX, validateBlocks } from "../../domain/combina-blocks.js";
+import { COMBINA_BASE_HEIGHTS, collectCombinas, splitDimension } from "../../domain/combina.js";
+import { renderCombinaSvg } from "../../renderers/combina-svg.js";
+import { escapeHtml } from "../html.js";
+import { round1 } from "../../utils.js";
+
+const PARTS_MAX = 6;
+const mm = value => String(round1(value)).replace(".", ",");
+const blockWord = n => n % 10 === 1 && n % 100 !== 11 ? "блок" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "блока" : "блоков";
+
+/** Размеры частей: введённые стоят, остальные делят остаток поровну. */
+export function splitSizes(total, count, fixed = []) {
+  const typed = Array.from({ length: count }, (_, i) => fixed[i] ?? null), free = typed.filter(v => v === null).length;
+  const rest = splitDimension(round1(total - typed.reduce((sum, v) => sum + (v ?? 0), 0)), free);
+  return typed.map(v => v ?? rest.shift());
+}
+
+function previewGroup(group, blocks) {
+  const items = blocks.map((b, i) => {
+    const base = isFloorBlock(b) ? b.base : "legacy";
+    return { ...group.modules.find(m => m.id === b.id), id: b.key, empty: b.empty, width_mm: b.w, height_mm: blockBodyHeight(b), depth_mm: b.depth,
+      shelves_count: 0, openBottomRearRail: base === "pads",
+      combina: { id: "blocks", name: group.name, column: 0, row: i, baseMode: base, base_mm: COMBINA_BASE_HEIGHTS[base], defaultDepth_mm: group.defaultDepth,
+        ...(base === "pads" ? { extension_mm: 93 } : {}), block: { x_mm: b.x, y_mm: b.y }, depthAlign: b.empty ? undefined : b.align } };
+  });
+  // Проёмы идут вместе с корпусами: до сохранения у них свои временные номера.
+  return collectCombinas(items)[0];
+}
+
+export function openCombinaBlocks({ documentRef = document, group, thickness, selectedId = null, nextId, renderIsometric, onSave } = {}) {
+  documentRef.querySelector(".combina-blocks-dialog")?.remove();
+  let blocks = blocksFromCombina(group), selected = new Set(blocks.some(b => b.key === selectedId) ? [selectedId] : []);
+  let split = null, message = "", freshIds = [], view = "front";
+  const undo = [], previousFocus = documentRef.activeElement;
+  const dialog = documentRef.createElement("dialog");
+  dialog.className = "visual-create-dialog combina-blocks-dialog";
+  dialog.setAttribute("aria-labelledby", "combina-blocks-title");
+  dialog.innerHTML = `<form class="visual-create-form" novalidate>
+    <header class="visual-create-head"><div><h2 id="combina-blocks-title">Блоки изделия</h2><p data-cb-size></p></div>
+      <button class="button button-light" type="button" data-cb="undo" aria-label="Отменить последнее действие">↶</button>
+      <button class="vc-close" type="button" data-cb="close" aria-label="Закрыть">×</button></header>
+    <div class="combina-blocks-body"><div class="combina-blocks-drawing"><div class="vc-toggle" role="group" aria-label="Вид"><button type="button" data-cb-view="front">Спереди</button><button type="button" data-cb-view="3d">3D</button></div>
+        <div class="combina-blocks-preview" data-cb-preview></div></div>
+      <div class="combina-blocks-panel"><div data-cb-panel></div><p class="vc-errors" data-cb-error role="status" hidden></p></div></div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-cb="close">Отмена</button><button type="submit" class="button button-primary">Сохранить блоки</button></footer>
+  </form>`;
+  const q = selector => dialog.querySelector(selector);
+  const chosen = () => blocks.filter(b => selected.has(b.key));
+  const button = (action, label, { primary = false, disabled = false } = {}) =>
+    `<button type="button" class="button ${primary ? "button-primary" : "button-light"}" data-cb="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
+  const field = (key, label, value) => `<label class="vc-field"><span>${label}</span><input type="number" inputmode="decimal" min="0.1" step="0.1" value="${escapeHtml(value)}" data-cb-field="${key}"></label>`;
+  const newBlock = made => {
+    const id = nextId([...freshIds, ...blocks.map(b => b.key), ...made.map(b => b.key)]);
+    return { key: id, id };
+  };
+
+  /** Разбивка до «Применить» только показывается на схеме. */
+  function splitResult() {
+    if (!split) return null;
+    const rect = selectionRect(blocks, selected), sizes = splitSizes(split.axis === "x" ? rect.w : rect.h, split.count, split.fixed);
+    const result = sizes.every(s => s > 0) ? splitBlocks(blocks, selected, split.axis, sizes, newBlock) : null;
+    return { sizes, result, errors: result ? validateBlocks(result.blocks, thickness) : ["Размеры частей не сходятся с общим размером. Оставьте одно поле пустым."] };
+  }
+  function change(next, keys = selected) {
+    if (!next) { message = "Так не получится: соседнему блоку не хватает места."; return render(); }
+    const errors = validateBlocks(next, thickness);
+    if (errors.length) { message = errors.join(" "); return render(); }
+    undo.push({ blocks, selected });
+    freshIds = [...new Set([...freshIds, ...next.map(b => b.key)])];
+    blocks = next; selected = new Set(keys); split = null; message = "";
+    render();
+  }
+
+  function panel() {
+    const items = chosen(), rect = selectionRect(blocks, selected);
+    if (split) {
+      const { sizes } = splitResult(), wide = split.axis === "x";
+      return `<h3>Разбить ${mm(wide ? rect.w : rect.h)} мм</h3>
+        <div class="vc-toggle" role="group" aria-label="Как разбить"><button type="button" data-cb-axis="x" aria-pressed="${wide}">По ширине</button><button type="button" data-cb-axis="y" aria-pressed="${!wide}">По высоте</button></div>
+        <div class="ds-counts cb-counts" role="group" aria-label="Количество частей">${Array.from({ length: PARTS_MAX - 1 }, (_, i) => `<button type="button" data-cb-count="${i + 2}" aria-pressed="${split.count === i + 2}">${i + 2}</button>`).join("")}</div>
+        <div class="cb-sizes">${sizes.map((_, i) => `<label class="vc-field"><span>${wide ? "Слева" : "Снизу"} ${i + 1}<small data-cb-auto="${i}"></small></span><input type="number" inputmode="decimal" min="0.1" step="0.1" data-cb-part="${i}"></label>`).join("")}</div>
+        <div class="cb-actions">${button("split-cancel", "Назад")}${button("split-apply", "Применить", { primary: true })}</div>
+        <p class="vc-hint">Введённый размер стоит, остальные делят остаток. Очистите поле, чтобы вернуть «авто».${!wide && rect.y < 0.05 ? " Нижняя часть считается от пола, с основанием." : ""}</p>`;
+    }
+    if (!items.length) return `<h3>Нажмите на блок</h3><p class="vc-hint">Отметьте один или несколько соседних блоков, чтобы объединить их или разбить заново.</p>
+      <div class="vc-dimensions cb-pair">${field("total-width", "Ширина изделия, мм", layoutWidth(blocks))}${field("total-height", "Высота от пола, мм", layoutHeight(blocks))}</div>`;
+    const one = items.length === 1 ? items[0] : null;
+    const title = one ? `${one.empty ? "Проём" : escapeHtml(one.id)} · ${mm(one.w)} × ${mm(blockBodyHeight(one))} мм`
+      : `Выбрано ${items.length} ${blockWord(items.length)}${rect ? ` · ${mm(rect.w)} × ${mm(rect.h)} мм` : ""}`;
+    return `<h3>${title}</h3>
+      ${rect ? "" : '<p class="vc-hint">Вместе эти блоки не дают прямоугольник. Добавьте соседний или снимите лишний.</p>'}
+      <div class="cb-actions">${button("merge", "Объединить", { disabled: !rect || !!one })}${button("split", "Разбить на…", { primary: true, disabled: !rect })}</div>
+      ${one ? `<div class="vc-dimensions cb-pair">${field("width", "Ширина, мм", one.w)}${field("height", "Высота корпуса, мм", blockBodyHeight(one))}</div>
+        <label class="vc-check"><input type="checkbox" data-cb-empty${one.empty ? " checked" : ""}> Проём, без корпуса</label>
+        <p class="vc-hint">Чтобы объединить, нажмите ещё и на соседний блок.</p>` : ""}
+      ${depthFields(items)}
+      <div class="cb-actions">${button("clear", "Снять выбор")}</div>`;
+  }
+  /** Глубина и выравнивание меняются сразу у всех выбранных корпусов. */
+  function depthFields(items) {
+    const cabinets = items.filter(b => !b.empty);
+    if (!cabinets.length) return "";
+    const depths = new Set(cabinets.map(b => b.depth)), aligns = new Set(cabinets.map(b => b.align)), total = Math.max(...blocks.filter(b => !b.empty).map(b => b.depth));
+    const align = (value, label) => `<button type="button" data-cb-align="${value}" aria-pressed="${aligns.size === 1 && aligns.has(value)}">${label}</button>`;
+    const setback = round1(total - cabinets[0].depth);
+    const hint = cabinets.every(b => b.depth === total) ? `Это самая большая глубина в изделии, ${mm(total)} мм. Выравнивание видно у более мелких корпусов.`
+      : depths.size === 1 && aligns.size === 1 ? aligns.has("back") ? `Задние стенки в одной плоскости, лицо утоплено на ${mm(setback)} мм.` : `Лица в одной плоскости, до задней плоскости ${mm(setback)} мм.` : "";
+    return `<div class="cb-depth"><label class="vc-field"><span>Глубина, мм</span><input type="number" inputmode="decimal" min="0.1" step="0.1" value="${depths.size === 1 ? cabinets[0].depth : ""}" placeholder="разная" data-cb-field="depth"></label>
+      <div class="vc-field"><span id="cb-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-align">${align("front", "По лицу")}${align("back", "По задней")}</div></div></div>
+      ${hint ? `<p class="vc-hint">${hint}</p>` : ""}`;
+  }
+  const editCabinets = patch => change(blocks.map(b => selected.has(b.key) && !b.empty ? { ...b, ...patch } : b));
+
+  /** Обновляет схему и подсказки, не трогая поле, в котором печатают. */
+  function refresh() {
+    const pending = splitResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness);
+    q("[data-cb-size]").textContent = `${group.name} · ${mm(layoutWidth(shown))} × ${mm(layoutHeight(shown))} мм`;
+    const preview = previewGroup(group, shown), selection = new Set(pending?.result?.keys ?? selected);
+    q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness, selection });
+    dialog.querySelectorAll("[data-cb-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
+    pending?.sizes.forEach((size, i) => {
+      const input = q(`[data-cb-part="${i}"]`), auto = split.fixed[i] == null;
+      q(`[data-cb-auto="${i}"]`).textContent = auto ? " · авто" : "";
+      if (input !== documentRef.activeElement) input.value = size > 0 ? size : "";
+    });
+    const text = message || errors.join(" "), error = q("[data-cb-error]");
+    error.textContent = text; error.hidden = !text;
+    const apply = q('[data-cb="split-apply"]');
+    if (apply) apply.disabled = errors.length > 0;
+    q('[data-cb="undo"]').disabled = !undo.length;
+    q('[type="submit"]').disabled = !!split || errors.length > 0 || !undo.length;
+  }
+  function render() { q("[data-cb-panel]").innerHTML = panel(); refresh(); }
+
+  const toggle = key => {
+    if (split) return;
+    selected.has(key) ? selected.delete(key) : selected.add(key);
+    selected = new Set(selected); message = "";
+    render();
+    q(`[data-block="${globalThis.CSS?.escape ? CSS.escape(key) : key}"]`)?.focus?.({ preventScroll: true });
+  };
+  const actions = {
+    close: () => dialog.close(),
+    undo() { const last = undo.pop(); if (last) { ({ blocks, selected } = last); split = null; message = ""; render(); } },
+    clear() { selected = new Set(); message = ""; render(); },
+    merge() { const result = mergeBlocks(blocks, selected); if (result) change(result.blocks, [result.key]); },
+    split() {
+      const rect = selectionRect(blocks, selected);
+      if (blocks.length >= COMBINA_BLOCKS_MAX) { message = `Не больше ${COMBINA_BLOCKS_MAX} блоков.`; return refresh(); }
+      const several = selected.size > 1 && chosen().every(b => Math.abs(b.w - rect.w) < 0.05);
+      split = { axis: several ? "y" : "x", count: 2, fixed: [] }; message = ""; render();
+    },
+    "split-cancel"() { split = null; render(); },
+    "split-apply"() { const { result } = splitResult(); if (result) change(result.blocks, result.keys); }
+  };
+  dialog.addEventListener("click", event => {
+    const block = event.target.closest("[data-block]");
+    if (block) return toggle(block.dataset.block);
+    const solid = event.target.closest("[data-combina-module]");
+    if (solid) return toggle(solid.dataset.combinaModule);
+    const target = event.target.closest("button");
+    if (!target || target.disabled) return;
+    if (target.dataset.cbView) { view = target.dataset.cbView; refresh(); }
+    else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
+    else if (target.dataset.cbAxis) { split = { ...split, axis: target.dataset.cbAxis, fixed: [] }; render(); }
+    else if (target.dataset.cbCount) { split = { ...split, count: Number(target.dataset.cbCount), fixed: [] }; render(); }
+    else actions[target.dataset.cb]?.();
+  });
+  dialog.addEventListener("keydown", event => {
+    const block = event.target.closest("[data-block], [data-combina-module]");
+    if (block && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggle(block.dataset.block ?? block.dataset.combinaModule); }
+  });
+  dialog.addEventListener("input", event => {
+    const part = event.target.dataset.cbPart;
+    if (part === undefined) return;
+    const value = event.target.valueAsNumber;
+    split.fixed[part] = Number.isFinite(value) ? round1(value) : null;
+    refresh();
+  });
+  dialog.addEventListener("change", event => {
+    const key = event.target.dataset.cbField, [one] = chosen();
+    if (event.target.hasAttribute("data-cb-empty")) return change(blocks.map(b => b === one ? { ...b, empty: event.target.checked } : b));
+    if (!key) return;
+    const value = round1(event.target.valueAsNumber);
+    if (!(value > 0 && value <= 100000)) { message = "Введите размер больше нуля."; return render(); }
+    if (key === "depth") return editCabinets({ depth: value });
+    change(key === "width" ? resizeBlock(blocks, one.key, "x", value) : key === "height" ? resizeBlock(blocks, one.key, "y", blockSlotHeight(one, value))
+      : key === "total-width" ? resizeLayoutWidth(blocks, value) : resizeLayoutHeight(blocks, value));
+  });
+  dialog.addEventListener("close", () => { dialog.remove(); if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true }); });
+  dialog.querySelector("form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (split || !undo.length || validateBlocks(blocks, thickness).length) return;
+    const saved = onSave(blocks);
+    if (saved === true) dialog.close();
+    else if (typeof saved === "string") { message = saved; refresh(); }
+  });
+  documentRef.body.append(dialog);
+  render();
+  dialog.showModal();
+  return dialog;
+}

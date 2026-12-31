@@ -1,7 +1,7 @@
 import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM } from "../../domain/combina-front-settings.js";
 import { sanitizeCombinaTrim } from "../../domain/combina.js";
 import {
-  INNER_GAPS, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
+  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
 } from "../../domain/combina-fronts.js";
 import { drawerSetOpenings, needsAxisOffset, setFrontHeight } from "../../domain/drawer-sets.js";
 import { moduleSupportsDrawers } from "../../domain/project.js";
@@ -73,12 +73,12 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     const drawersOk = moduleSupportsDrawers(module), drawers = item.kind === "drawers" || item.kind === "mixed";
     const count = drawers ? item.rows.filter(row => row.guide).length : 0;
     const leaves = item.doors ?? autoLeaves(cell.width);
-    const above = cells.find(other => other.columnIndex === cell.columnIndex && other.level === cell.level + 1);
+    const above = alignedCell(cells, cell, -1);
     const existing = innerSets(module).reduce((sum, set) => sum + set.count, 0), innerCount = item.inner?.count ?? existing;
     const openings = drawerSetOpenings(module, project), scope = item.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
     q("[data-cf-cell]").innerHTML = `<div class="cf-cell">
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="Предыдущий корпус"${index ? "" : " disabled"}>‹</button>
-        <div><strong>Колонка ${cell.columnIndex + 1} · корпус ${cell.level}</strong><small>${escapeHtml(selected)} · ${mm(cell.width)} × ${mm(module.height_mm)} мм</small></div>
+        <div><strong>${group.free ? `Блок ${index + 1} из ${cells.length}` : `Колонка ${cell.columnIndex + 1} · корпус ${cell.level}`}</strong><small>${escapeHtml(selected)} · ${mm(cell.width)} × ${mm(module.height_mm)} мм</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="Следующий корпус"${index < cells.length - 1 ? "" : " disabled"}>›</button></div>
       <div class="vc-field"><span id="cf-kind">Чем закрыть снаружи</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || above)
         .map(([kind, label]) => press("data-cf-kind", kind ?? "", label, item.kind === kind, !drawersOk && (kind === "drawers" || kind === "mixed"))).join("")}</div></div>

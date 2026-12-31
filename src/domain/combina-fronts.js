@@ -3,7 +3,7 @@
 // в схемах самих корпусов (inset) и в эту сетку не входят.
 import { round1 } from "../utils.js";
 import { FRONT_LEAF_MAX_MM, sanitizeFrontSettings, sanitizeModuleFront } from "./combina-front-settings.js";
-import { collectCombinas, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
+import { collectCombinas, combinaSetback, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
 import { buildDrawerSet, drawerSetOpenings, drawerSetScheme, relinkDrawerSet } from "./drawer-sets.js";
 import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickness, planFacades, planOpeningFacades } from "./facades.js";
 import { backDepthAllowance, moduleSupportsDrawers } from "./project.js";
@@ -52,12 +52,26 @@ const overlayOpenings = module => Object.entries(copyOpeningFacades(module.openi
 
 export const autoLeaves = width => width > FRONT_LEAF_MAX_MM ? 2 : 1;
 
+const near = (a, b) => Math.abs(a - b) < 0.05;
+const cellEnd = cell => round1(cell.y + cell.height);
+const overlapX = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.05;
+/** Корпус точно над (step −1) или под (step 1) этим и той же ширины; дверь может закрыть оба. */
+export const alignedCell = (cells, cell, step) => cells.find(other => near(other.x, cell.x) && near(other.width, cell.width)
+  && (step < 0 ? near(cellEnd(other), cell.y) : near(other.y, cellEnd(cell))));
+
 function columnFrame(group, column, settings, edges) {
-  const cells = column.cells, last = cells.at(-1);
+  const { cells } = column, from = round1(group.height - column.height);
+  const onFloor = cell => near(cellEnd(cell), group.height);
   // Фасад закрывает корпус, но не ножки и не удлинённые до пола боковины.
-  const bottom = round1(last.y + (last.bodyHeight ?? last.height) - (last.module.combina?.extension_mm || 0));
-  const underTrim = edges.top > 0 && (edges.stepped || Math.abs(column.height - group.height) < 0.05);
-  return { bottom, underTrim, axis: frontAxis(cells[0].y, bottom, underTrim ? settings.top_mm : 0, settings.bottom_mm, settings.gap_mm) };
+  const bodyEnd = cell => round1(cell.y + (cell.bodyHeight ?? cell.height) - (cell.module.combina?.extension_mm || 0));
+  const bottom = Math.max(...cells.filter(onFloor).map(bodyEnd));
+  const gapAbove = y => edges.top > 0 && (edges.stepped || near(y, 0)) ? settings.top_mm : 0;
+  const axis = frontAxis(from, bottom, gapAbove(from), settings.bottom_mm, settings.gap_mm);
+  return {
+    // Верх блока либо край изделия, либо общий стык с блоками над ним.
+    start: cell => cells.some(other => near(cellEnd(other), cell.y) && overlapX(other, cell)) ? axis.start(cell.y) : cell.y + gapAbove(cell.y),
+    end: cell => onFloor(cell) ? bodyEnd(cell) - settings.bottom_mm : axis.end(cellEnd(cell))
+  };
 }
 
 /** Высоты рядов: заданные стоят, остальные делят остаток поровну. */
@@ -82,9 +96,9 @@ export function planCombinaFronts(group) {
   const across = frontAxis(0, group.width, gaps.left, gaps.right, g);
   const fronts = [], problems = [], notes = [], schemes = new Map();
   group.columns.forEach((column, columnIndex) => {
-    const { bottom, axis } = columnFrame(group, column, settings, edges);
-    const floorOf = index => index === column.cells.length - 1 ? bottom : column.cells[index + 1].y;
-    column.cells.forEach((cell, index) => {
+    const frame = columnFrame(group, column, settings, edges);
+    const joinedCell = cell => !!cell && !cell.module.empty && moduleFront(cell.module)?.kind === "joined";
+    column.cells.forEach(cell => {
       const module = cell.module, front = module.empty ? null : moduleFront(module);
       if (!front) return;
       const x1 = across.start(cell.x), x2 = across.end(round1(cell.x + cell.width));
@@ -102,23 +116,25 @@ export function planCombinaFronts(group) {
         if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `дверь шире ${FRONT_LEAF_MAX_MM} мм, петлям будет тяжело. Лучше больше створок.` });
         if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "средним дверям не к чему крепиться, нужна перегородка." });
       };
-      const top = round1(axis.start(cell.y) - cell.y);
+      const top = round1(frame.start(cell) - cell.y);
       if (front.kind === "joined") {
-        let above = index - 1;
-        while (above >= 0 && !column.cells[above].module.empty && moduleFront(column.cells[above].module)?.kind === "joined") above -= 1;
-        const owner = column.cells[above]?.module;
+        let above = alignedCell(column.cells, cell, -1);
+        while (joinedCell(above)) above = alignedCell(column.cells, above, -1);
+        const owner = above?.module;
         if (!owner || owner.empty || moduleFront(owner)?.kind !== "doors") problems.push({ moduleId: module.id, text: "сверху нет двери, которая закрыла бы этот корпус." });
         return;
       }
       if (front.kind === "doors") {
-        let last = index;
-        while (column.cells[last + 1] && !column.cells[last + 1].module.empty && moduleFront(column.cells[last + 1].module)?.kind === "joined") last += 1;
+        const covered = [cell];
+        for (let next = alignedCell(column.cells, cell, 1); joinedCell(next); next = alignedCell(column.cells, next, 1)) covered.push(next);
+        if (covered.some(item => !near(combinaSetback(group, item.module), combinaSetback(group, module))))
+          problems.push({ moduleId: module.id, text: "дверь закрывает корпуса, лица которых стоят на разной глубине. Выровняйте их одинаково или закройте по отдельности." });
         const y = cell.y + top;
-        addDoors(y, floor01(axis.end(floorOf(last)) - y), column.cells.slice(index, last + 1).map(item => item.module.id));
+        addDoors(y, floor01(frame.end(covered.at(-1)) - y), covered.map(item => item.module.id));
         return;
       }
       const height = module.height_mm, scheme = copyFacades(module.facadeScheme);
-      const under = Math.max(0, round1(cell.y + height - axis.end(floorOf(index))));
+      const under = Math.max(0, round1(cell.y + height - frame.end(cell)));
       const left = Math.max(0, round1(x1 - cell.x)), width = floor01(x2 - x1);
       const rows = fitRows(scheme.rows, round1(height - under - top), g);
       const next = { top, bottom: under, left, right: Math.max(0, round1(cell.width - left - width)), rows };
@@ -341,15 +357,15 @@ export function combinaFrontParts(group, project, slideSettings) {
     push(`auto:${module.id}:front-inner:${front.key}`, module.id, `Внутренний фасад ящика ${index + 1}`, front.width, front.height, inner, "inner"));
   const trim = sanitizeCombinaTrim(group.trim);
   if (trim) {
-    const stepped = trim.mode === "stepped", firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
+    const stepped = trim.mode === "stepped", tops = group.skyline ?? group.columns, firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
     for (const side of ["left", "right"]) {
-      const spec = plan.edges[side], column = side === "left" ? group.columns[0] : group.columns.at(-1);
+      const spec = plan.edges[side], column = side === "left" ? tops[0] : tops.at(-1);
       if (!spec.width) continue;
       const width = spec.type === "ear" ? spec.width : spec.type === "return" ? spec.size_mm : group.depth + outer.thickness_mm;
       push(`auto:${firstCell(column)}:front-trim:${side}`, firstCell(column), `${PLANK_NAMES[spec.type]} ${spec.type === "ear" ? { left: "левое", right: "правое" }[side] : SIDE_NAMES[side]}`,
         width, (stepped ? column.height : group.height) + plan.edges.top, outer, "trim");
     }
-    if (plan.edges.top) (stepped ? group.columns : [{ width: group.width, cells: group.columns[0].cells }]).forEach((column, index) =>
+    if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) =>
       push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "Карниз, верхняя планка", column.width, plan.edges.top, outer, "trim"));
   }
   return parts;

@@ -1,6 +1,7 @@
 import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight } from "./cabinet-base.js";
 import { round1 } from "../utils.js";
 import { sanitizeFrontSettings } from "./combina-front-settings.js";
+import { blocksOverlap, isFloorBlock, layoutHeight, layoutSections, layoutSkyline, layoutWidth } from "./block-layout.js";
 
 export const COMBINA_TYPE = "combina";
 const LIMIT = 24;
@@ -11,6 +12,10 @@ export const combinaColumnBase = (draft,col)=>combinaBaseMode(col.baseMode ?? dr
 // Col.cells is ordered from top to bottom, even when the draft is bottom-up.
 export function combinaFloorModuleBase(group,moduleId) {
   if(!group||!moduleId)return null;
+  if(group.free) {
+    const floor=group.baseline.find(cell=>cell.module.id===moduleId&&!cell.module.empty);
+    return floor?{index:floor.module.combina.column,mode:combinaBaseMode(floor.module.combina.baseMode)}:null;
+  }
   const index=group.columns.findIndex(col=>{
     const bottom=col.cells.at(-1)?.module;
     return bottom&&!bottom.empty&&bottom.id===moduleId;
@@ -164,6 +169,16 @@ export function setCombinaInputHeight(draft,value) {
   }
 }
 
+// Cabinets of different depth share either the front plane (default) or the rear
+// one. The setback is the distance from the product's front to the cabinet's.
+export const combinaDepthAlign = module => module?.combina?.depthAlign==="back"?"back":"front";
+export const combinaSetback = (group,module) => combinaDepthAlign(module)==="back"&&!module.empty?round1(Math.max(0,group.depth-module.depth_mm)):0;
+
+// Position of a cabinet in a free layout: from the left edge and from the floor.
+function sanitizeBlockPosition(value) {
+  const x=value?.x_mm,y=value?.y_mm;
+  return [x,y].every(n=>Number.isFinite(n)&&n>=0&&n<=100000)?{x_mm:round1(x),y_mm:round1(y)}:null;
+}
 export function sanitizeCombinaMeta(value) {
   if (!value || typeof value.id !== "string" || !value.id || value.id.length > 100) return null;
   if (!Number.isInteger(value.column) || value.column < 0 || value.column >= LIMIT ||
@@ -172,6 +187,8 @@ export function sanitizeCombinaMeta(value) {
   const baseMode=value.baseMode==="pads"&&!value.extension_mm&&value.base_mm===7?"pads7":value.baseMode==="pads"&&!value.extension_mm&&value.base_mm===3?"pads3old":combinaBaseMode(value.baseMode);
   const base_mm = corrected?PAD_HEIGHT_MM:value.base_mm === COMBINA_BASE_HEIGHTS[baseMode] && baseMode!=="legacy" ? value.base_mm : 0;
   return { id: value.id, name: String(value.name || "Комбина").slice(0, 80), column: value.column, row: value.row,
+    ...(value.depthAlign==="back"?{depthAlign:"back"}:{}),
+    ...(sanitizeBlockPosition(value.block)?{block:sanitizeBlockPosition(value.block)}:{}),
     ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),
     ...((value.extension_mm===BASE_SIDE_EXTENSION_MM||corrected) && baseMode==="pads" && base_mm===PAD_HEIGHT_MM?{extension_mm:BASE_SIDE_EXTENSION_MM}:{}),
     ...(value.dimensionMode==="opening"||value.dimensionMode==="cabinet"?{dimensionMode:value.dimensionMode}:{}),
@@ -289,6 +306,24 @@ export function validateCombina(draft, thickness = 17) {
   return errors;
 }
 
+// Free layout: borders of neighboring levels need not coincide. Columns here are
+// parts of the product between full-height verticals; cells keep exact places.
+function collectFreeLayout(items) {
+  const blocks=items.map(module=>{
+    const meta=module.combina,base_mm=Number(meta.base_mm)||0;
+    return {module,base_mm,x:meta.block?.x_mm,y:meta.block?.y_mm,w:module.width_mm,h:round1(module.height_mm+base_mm)};
+  });
+  if(blocks.some(b=>b.x===undefined)||blocksOverlap(blocks))return null;
+  const height=layoutHeight(blocks);
+  const cells=new Map(blocks.map(b=>[b,{module:b.module,x:b.x,y:round1(height-b.y-b.h),width:b.w,height:b.h,...(b.base_mm?{bodyHeight:b.module.height_mm,base_mm:b.base_mm}:{})}]));
+  const cellsOf=list=>list.map(b=>cells.get(b)).sort((a,b)=>a.y-b.y||a.x-b.x);
+  const floorMode=list=>list.find(isFloorBlock)?.module.combina.baseMode||"legacy";
+  return {free:true,width:layoutWidth(blocks),height,
+    columns:layoutSections(blocks).map(s=>({x:s.x,width:s.width,height:layoutHeight(s.blocks),cells:cellsOf(s.blocks),baseMode:floorMode(s.blocks)})),
+    skyline:layoutSkyline(blocks).map(s=>({x:s.x,width:s.width,height:s.height,cells:cellsOf(s.blocks)})),
+    baseline:cellsOf(blocks.filter(isFloorBlock)).sort((a,b)=>a.x-b.x)};
+}
+
 export function collectCombinas(modules, voids=[]) {
   const groups = new Map();
   const physical = new Set();
@@ -307,6 +342,7 @@ export function collectCombinas(modules, voids=[]) {
     groups.get(meta.id).voids.push(v);
   }
   return [...groups.values()].map(group => {
+    const free=group.modules[0].combina.block?collectFreeLayout([...group.modules,...group.voids]):null;
     const map = new Map();
     for (const module of [...group.modules,...group.voids]) {
       const {column} = module.combina;
@@ -314,7 +350,7 @@ export function collectCombinas(modules, voids=[]) {
       map.get(column).push(module);
     }
     let x = 0;
-    const columns = [...map.entries()].sort(([a],[b])=>a-b).map(([,modules]) => {
+    const columns = free?.columns ?? [...map.entries()].sort(([a],[b])=>a-b).map(([,modules]) => {
       const sorted = [...modules].sort((a,b)=>a.combina.row-b.combina.row);
       const width = Math.max(...sorted.map(m => m.width_mm));
       let y = 0;
@@ -331,11 +367,12 @@ export function collectCombinas(modules, voids=[]) {
     });
     const height=Math.max(...columns.map(c=>c.height));
     // Column top positions are offset from the tallest column, bottoms align.
-    for(const col of columns)for(const cell of col.cells)cell.y=round1(cell.y+height-col.height);
+    if(free)x=free.width;
+    else for(const col of columns)for(const cell of col.cells)cell.y=round1(cell.y+height-col.height);
     const meta=group.modules[0].combina;
     const depth=Math.max(...group.modules.map(m=>m.depth_mm));
-    return { ...group, columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
-      baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||columns.some(c=>c.height!==height),
+    return { ...group, ...free, columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
+      baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||(free?.skyline??columns).some(c=>c.height!==height),
       ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}),
       ...(sanitizeFrontSettings(meta.fronts)?{fronts:sanitizeFrontSettings(meta.fronts)}:{}) };
   });
@@ -398,6 +435,7 @@ export function modulesFromCombina(draft, { id, previous = [], makeModule, thick
       const h=round1(draft.heightModel==="body"?slotHeight+extension_mm:slotHeight-base_mm);
       const meta={id,name:String(draft.name || "Комбина").slice(0,80),column,row:storedRow,
         ...(draft.dimensionMode?{dimensionMode:draft.dimensionMode}:{}),...(typeof col.widthLocked==="boolean"?{widthLocked:col.widthLocked}:{}),...(typeof col.widthShare==="string"&&col.widthShare.trim()?{widthShare:col.widthShare.trim()}:{}),defaultDepth_mm:round1(Number(draft.depth)),
+        ...(former&&!col.emptyRows?.[row]&&combinaDepthAlign(former)==="back"?{depthAlign:"back"}:{}),
         ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),...(extension_mm?{extension_mm}:{}),...(draft.differentHeights?{differentHeights:true}:{}),
         ...(sanitizeCombinaTrim(draft.trim)?{trim:sanitizeCombinaTrim(draft.trim)}:{}),
         ...(sanitizeFrontSettings(draft.fronts)?{fronts:sanitizeFrontSettings(draft.fronts)}:{})};

@@ -6977,6 +6977,112 @@ body:has(#batch-dialog[open]) {
   font: 16px/1.4 monospace;
   resize: vertical;
 }
+.combina-blocks-dialog {
+  width: min(940px, calc(100vw - 24px));
+}
+.combina-blocks-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+  gap: 14px;
+  padding: 12px 18px;
+  min-height: 0;
+  overflow: auto;
+}
+.combina-blocks-drawing {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.cb-depth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 7px;
+  align-items: end;
+}
+.combina-blocks-dialog .vc-toggle button[aria-pressed=false] {
+  font-weight: 500;
+}
+.combina-blocks-preview [data-combina-module] {
+  cursor: pointer;
+}
+.combina-blocks-preview {
+  min-width: 0;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+}
+.combina-blocks-preview .combina-elevation {
+  max-height: 62dvh;
+}
+.combina-blocks-preview [data-block] {
+  cursor: pointer;
+}
+.combina-blocks-preview [data-block]:focus {
+  outline: none;
+}
+.combina-blocks-preview [data-block]:focus-visible > rect {
+  stroke: #16806f;
+  stroke-dasharray: 8 5;
+}
+.combina-blocks-panel {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+.combina-blocks-panel > div {
+  display: grid;
+  gap: 10px;
+}
+.combina-blocks-panel h3,
+.combina-blocks-panel p {
+  margin: 0;
+}
+.combina-blocks-panel h3 {
+  font-size: 17px;
+}
+.combina-blocks-panel .cb-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.combina-blocks-panel .cb-sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 7px;
+}
+.cb-actions {
+  display: flex;
+  gap: 8px;
+}
+.cb-actions .button {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+.combina-blocks-dialog .button:disabled {
+  opacity: .4;
+}
+.combina-blocks-dialog .visual-create-head > .button {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 20px;
+}
+.combina-quick-blocks {
+  min-height: 44px;
+}
+@media (max-width: 700px) {
+  .combina-blocks-dialog {
+    width: calc(100vw - 16px);
+  }
+  .combina-blocks-body {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px;
+  }
+  .combina-blocks-preview .combina-elevation {
+    max-height: 42dvh;
+  }
+}
 
 /* assets/css/mobile-input.css */
 @media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {

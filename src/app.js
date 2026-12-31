@@ -16,6 +16,9 @@ import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, 
 import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
 import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
+import { blocksFromCombina, blockSlotHeight, modulesFromBlocks } from "./domain/combina-blocks.js";
+import { resizeBlock, resizeLayoutHeight, resizeLayoutWidth } from "./domain/block-layout.js";
+import { openCombinaBlocks } from "./ui/features/combina-blocks-editor.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
@@ -1207,6 +1210,7 @@ function openModuleCard(id,page="main") {
 function openCombina(groupId) {
   const group = groupId ? collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId) : null;
   if (groupId && !group) return;
+  if (group?.free) { openBlocks(groupId); return; }
   const id = group?.id || `combina:${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
   openCombinaEditor({documentRef:document,group,thickness:state.materialThickness_mm,onSave(draft,open){
     // Editing retains the module IDs at existing positions, so existing
@@ -1238,6 +1242,54 @@ function openCombina(groupId) {
     }else if(state.activePage!=="visual")browserIo.nextFrame(()=>elements.combinaOverviews?.scrollIntoView({behavior:"smooth",block:"start"}));
     return true;
   }});
+}
+function openBlocks(groupId,selectedId=null) {
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group)return;
+  openCombinaBlocks({documentRef:document,group,thickness:state.materialThickness_mm,selectedId,
+    nextId:ids=>createNextModuleId([...state.modules,...ids.map(id=>({id}))]),
+    renderIsometric:(preview,selection)=>renderCombinaIsometric(preview,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),selection,interactive:true}),
+    onSave:blocks=>applyBlocks(group,blocks,`Блоки: ${group.name}`)});
+}
+/** Сохраняет раскладку блоков. Возвращает true, false при отказе или текст ошибки. */
+function applyBlocks(group,blocks,label) {
+  if(!blocks)return "Соседнему блоку не хватает места.";
+  let result;
+  try{
+    result=modulesFromBlocks(blocks,{group,thickness:state.materialThickness_mm,makeModule(block,created){
+      return {...createDefaultModule(state.modules.length+created.length),id:block.id};
+    }});
+  }catch(error){return error.message;}
+  const {removed}=result,configured=m=>m.shelves_count||m.partitions_count||hasSectionShelves(m)||m.drawers?.length||m.shelfGuides?.length||m.facadeScheme||Object.keys(m.openingFacadeSchemes||{}).length;
+  const affected=result.modules.filter(m=>{
+    const old=group.modules.find(p=>p.id===m.id);
+    return old&&(old.height_mm!==m.height_mm||old.width_mm!==m.width_mm||old.depth_mm!==m.depth_mm)&&configured(old);
+  });
+  const plan=planModuleDeletion(state,removed.map(m=>m.id)),lines=[];
+  if(removed.length){
+    const lost=removed.filter(configured).map(m=>m.id);
+    lines.push(`Будут удалены корпуса: ${removed.map(m=>m.id).join(", ")}.${lost.length?` Вместе с ними пропадут полки, ящики и фасады: ${lost.join(", ")}.`:""}`);
+    if(plan.removedCustomCount)lines.push(`Удалятся связанные ручные детали: ${plan.removedCustomCount}.`);
+  }
+  if(affected.length)lines.push(`Изменятся размеры настроенных корпусов: ${affected.map(m=>m.id).join(", ")}. При изменении высоты зазоры полок пересчитываются; перепроверьте ящики, присадку и фасады.`);
+  if(lines.length&&!browserIo.confirm([...lines,"Сохранить?"].join("\n\n")))return false;
+  historyManager();
+  const previousIds=new Set(group.modules.map(m=>m.id)),index=state.modules.findIndex(m=>previousIds.has(m.id));
+  const rest=state.modules.filter(m=>!previousIds.has(m.id));rest.splice(Math.max(0,index),0,...result.modules);
+  state.modules=rest;
+  state.combinaVoids=[...(state.combinaVoids||[]).filter(v=>v.combina?.id!==group.id),...result.voids];
+  if(removed.length)Object.assign(state,{customDetails:plan.customDetails,detailOverrides:plan.detailOverrides,excludedDetailIds:plan.excludedDetailIds});
+  const valid=new Set(state.modules.map(m=>m.id));
+  state.selectedModuleIds=(state.selectedModuleIds||[]).filter(id=>valid.has(id));
+  if(!valid.has(state.shelfActiveModuleId))selectWorkspaceModule(state,result.modules[0].id);
+  state.cutChecklist={strips:{},cuts:{}};
+  Object.assign(visualUi,{shelfIndex:null,openingIndex:null});
+  visualCommit(label);
+  return true;
+}
+function applyBlockEdit(group,label,edit) {
+  const result=applyBlocks(group,edit(blocksFromCombina(group)),label);
+  return result===false?"Изменение отменено.":result;
 }
 function deleteProjectModules(ids=[], groupIds=[]) {
   const plan=planModuleDeletion(state,ids,groupIds);
@@ -1284,7 +1336,7 @@ function openModuleDeletionPicker(active){
 const combinaViewModes=new Map();
 function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
-    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onFronts:openCombinaFronts,
+    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onBlocks:openBlocks,onFronts:openCombinaFronts,
     renderFronts:group=>renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry}),
     renderFrontTable:group=>group.fronts?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
@@ -2171,6 +2223,8 @@ function changeCombinaFloorBase(group,module,value){
   const base=combinaFloorModuleBase(group,module?.id);
   if(!base||!["legs","pads","body"].includes(value))return "Основание доступно только нижнему шкафу.";
   if(value===base.mode)return true;
+  // Free layout keeps the outline, so the body takes the difference in base height.
+  if(group.free)return applyBlockEdit(group,`Основание · ${module.id}`,blocks=>blocks.map(b=>b.id===module.id?{...b,base:value}:b));
   const draft=draftFromCombina(group,{bottomUp:true});
   // Preserve every nominal carcass height, including in opening mode.
   draft.columns[base.index].baseMode=value;
@@ -2193,6 +2247,8 @@ function visualDimensionValue(group,module,kind,index,value){
     const key=kind==="height"?"height_mm":"width_mm", n=kind==="height"?round1(value-moduleSupportHeight(module)):value;
     return visualBodyField(module,key,n);
   }
+  if(group.free)return applyBlockEdit(group,`Изменён размер: ${group.name}`,blocks=>kind==="width"?resizeLayoutWidth(blocks,value)
+    :kind==="height"?resizeLayoutHeight(blocks,value):resizeBlock(blocks,group.baseline[index]?.module.id,"x",value));
   const draft=draftFromCombina(group,{bottomUp:true});
   if(kind==="column"){
     if(!draft.columns[index])return "Колонка не найдена.";
@@ -2233,6 +2289,10 @@ function visualBodyField(m,key,input){
   if(!["width_mm","height_mm","depth_mm"].includes(key)||value>100000||value<=(key==="depth_mm"?0:2*t))return "Размер недостаточен.";
   if(m[key]===value)return true;
   const group=getCombinaForModule(m);
+  if(group?.free)return applyBlockEdit(group,`Габариты · ${m.id}`,blocks=>{
+    const block=blocks.find(b=>b.id===m.id);
+    return key==="depth_mm"?blocks.map(b=>b===block?{...b,depth:value}:b):key==="width_mm"?resizeBlock(blocks,m.id,"x",value):resizeBlock(blocks,m.id,"y",blockSlotHeight(block,value));
+  });
   if(group){
     if(key==="width_mm")return visualDimensionValue(group,m,"column",m.combina.column,value);
     const draft=draftFromCombina(group,{bottomUp:true}),col=draft.columns[m.combina.column],row=col?.rowIds.indexOf(m.id);
@@ -2347,8 +2407,8 @@ function renderVisualPage(){
     mode(mode){if(m&&Number.isInteger(visualUi.shelfIndex)&&visualUi.shelfIndex<m.shelves_count){ensureShelfDrillingSettings(m);m.shelfHoleModes[visualUi.shelfIndex]=mode===1?1:3;visualCommit(`Отверстия полки · ${m.id}`);}},
     dimension(kind,index){
       if(!m||!group)return;
-      const v=kind==="height"?group.height:kind==="column"?group.columns[index]?.width:group.width;
-      openVisualDimension(document,{label:kind==="height"?"Высота от пола, без верхней планки":kind==="column"?`Ширина колонки ${index+1}`:"Ширина корпусов, без планок",value:v,submit:n=>visualDimensionValue(actual,m,kind,index,n)});
+      const v=kind==="height"?group.height:kind==="column"?(group.baseline||group.columns)[index]?.width:group.width;
+      openVisualDimension(document,{label:kind==="height"?"Высота от пола, без верхней планки":kind==="column"?`Ширина ${group.free?"нижнего блока":"колонки"} ${index+1}`:"Ширина корпусов, без планок",value:v,submit:n=>visualDimensionValue(actual,m,kind,index,n)});
     },
     field(key,value){
       if(!m)return;
@@ -2373,6 +2433,11 @@ function renderVisualPage(){
         if(r!==true){browserIo.alert(r);renderVisualPage();}
         return;
       }
+      if(key==="align"){
+        if(!m.combina)return;
+        if(value==="back")m.combina.depthAlign="back";else delete m.combina.depthAlign;
+        visualCommit(`Выравнивание по глубине · ${m.id}`);return;
+      }
       if(key==="back"){if(value==="inherit")delete m.backPanelEnabled;else m.backPanelEnabled=value==="on";}
       if(key==="bottom"){if(!setModuleBottomPanel(m,value)){renderVisualPage();return;}state.cutChecklist={strips:{},cuts:{}};}
       if(key==="rails"&&!hasBottomPanel(m)&&[0,1,2].includes(Number(value)))m.rearRailCount=Number(value);
@@ -2389,6 +2454,7 @@ function renderVisualPage(){
       if(action==="delete-group"&&actual){deleteProjectModules([],[actual.id]);return;}
       if(action==="delete-picker"){openModuleDeletionPicker(m);return;}
       if(action==="combina-fronts"){if(actual)openCombinaFronts(actual.id);return;}
+      if(action==="blocks"){if(actual)openBlocks(actual.id,m.id);return;}
       if(action==="drawer-set"){if(m)openDrawerSet(m,visualUi.openingIndex);return;}
       if(action==="opening-facades"){visualUi.tab="facades";renderVisualPage();return;}
       if(action==="classic-body"){openModuleCard(m.id);return;}

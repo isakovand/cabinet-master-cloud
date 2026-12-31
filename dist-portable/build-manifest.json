@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "c8b12f18064bbc7c274e31c2a2a37fd781667480c87562e7d30f3d642bf05967",
-  "outputHash": "bb24376ce20cf742597298d642360cbd1b3fd570b10515e8f279c69193d45243",
+  "sourceHash": "70fb9e22417e2d9a1d9dd0c9f4de599230b6223a2d33c2519b6843bb4b09f634",
+  "outputHash": "5f8dfe21454577cc8da42227485319feee7ae1ce46d0f00f8e954a86167775a1",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -15,7 +15,9 @@
     "src/data/project-document.js",
     "src/data/project-store.js",
     "src/domain/back-cut.js",
+    "src/domain/block-layout.js",
     "src/domain/cabinet-base.js",
+    "src/domain/combina-blocks.js",
     "src/domain/combina-front-settings.js",
     "src/domain/combina-fronts.js",
     "src/domain/combina.js",
@@ -69,6 +71,7 @@
     "src/ui/controllers/workspace-navigation-controller.js",
     "src/ui/elements.js",
     "src/ui/features/back-cut.js",
+    "src/ui/features/combina-blocks-editor.js",
     "src/ui/features/combina-editor.js",
     "src/ui/features/combina-fronts-wizard.js",
     "src/ui/features/details-table.js",
