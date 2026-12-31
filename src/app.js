@@ -1254,7 +1254,7 @@ function openPicture(groupId,view=combinaViewModes.get(groupId)||"front") {
     front:()=>({caption:"Без фасадов",svg:renderCombinaSvg(group,{thickness,geometry:combinaGeometry})}),
     fronts:()=>({caption:"С фасадами",svg:renderCombinaFrontsSvg(group,{thickness,geometry:combinaGeometry})})
   };
-  const subtitle=`${outer.width} × ${outer.height} × ${group.depth} мм${group.trim?.enabled?" с планками":""}`;
+  const subtitle=`${outer.width} × ${outer.height} × ${outer.depth} мм${group.trim?.enabled?" с планками":""}`;
   openCombinaPicture({documentRef:document,group,initial:view,
     draw:kind=>buildCombinaPicture({title:[state.projectName,group.name].filter(Boolean).join(" · "),subtitle,views:(kind==="both"?["front","fronts"]:[kind]).map(key=>views[key]())}),
     toPng:picture=>browserIo.svgToPng(picture.svg,picture.pngWidth,picture.pngHeight),

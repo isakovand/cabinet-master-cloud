@@ -6,7 +6,7 @@ import { renderDrillingAnnotations } from "./drilling-annotations.js";
 import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
-import { BOARD_PAINT } from "./module-appearance.js";
+import { boardPaint } from "./module-appearance.js";
 import { TRIM_SIDE_DEFAULTS, combinaSetback, combinaTrimEdges } from "../domain/combina.js";
 
 // Shared visual trim geometry: these are display-only face rectangles,
@@ -15,7 +15,7 @@ import { TRIM_SIDE_DEFAULTS, combinaSetback, combinaTrimEdges } from "../domain/
 export function combinaTrimGeometry(group) {
   if (!group?.trim?.enabled) return null;
   const width=Number(group.width), height=Number(group.height);
-  const {left:leftSide,right:rightSide,top,stepped}=combinaTrimEdges(group.trim);
+  const {left:leftSide,right:rightSide,top,stepped,corner_mm}=combinaTrimEdges(group.trim);
   const left=leftSide.width, right=rightSide.width, side=Math.max(left,right)||TRIM_SIDE_DEFAULTS.ear_mm;
   const columns=group.skyline || group.columns || [];
   const entries=[];
@@ -45,7 +45,7 @@ export function combinaTrimGeometry(group) {
       add("top",col.x,level(col)-top,col.width,top,corners);
     }
   }
-  return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
+  return {left,right,top,corner:corner_mm||0,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
 }
 
 // Round only the specified outward corners, not the cabinet/trim seams.
@@ -84,7 +84,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
     };
     if(m.board){
       const setback=combinaSetback(group,m);
-      lines.push(rect(x,y,w,slotH,`data-part="board"${setback?` data-setback="${setback}"`:""} fill="${drillingSheet?"#eceeee":m.id===selectedId?"#9fc7b4":BOARD_PAINT.edge}" stroke="${drillingSheet?"#a3a7aa":BOARD_PAINT.ink}" stroke-width=".7"`));
+      lines.push(rect(x,y,w,slotH,`data-part="board"${setback?` data-setback="${setback}"`:""} fill="${drillingSheet?"#eceeee":m.id===selectedId?"#9fc7b4":boardPaint(m.board).edge}" stroke="${drillingSheet?"#a3a7aa":boardPaint(m.board).ink}" stroke-width=".7"`));
       continue;
     }
     if(m.empty){
@@ -188,7 +188,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       // A board is thinner than a finger: its touch area extends to both sides.
       const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,px=Math.max(0,22-w)/2,py=Math.max(0,22-h)/2;
       lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="Щит, ${cell.width} × ${cell.height} мм">`
-        +rect(x-px,y-py,w+2*px,h+2*py,'fill="transparent" stroke="none" pointer-events="all"')+(on?rect(x-2,y-2,w+4,h+4,'fill="#16806f" stroke="#16806f" stroke-width="2" pointer-events="none"'):"")+"</g>");
+        +rect(x-px,y-py,w+2*px,h+2*py,'fill="transparent" stroke="none" pointer-events="all"')+(on?rect(x-2.5,y-2.5,w+5,h+5,'fill="none" stroke="#16806f" stroke-width="2.5" pointer-events="none"'):"")+"</g>");
       continue;
     }
     const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,r=Math.min(13,w/4,h/4);

@@ -2,7 +2,7 @@ import { renderAdjustableLegIso } from "./adjustable-leg.js";
 import { combinaSetback } from "../domain/combina.js";
 import { boardFrontThickness } from "../domain/combina-fronts.js";
 import { combinaTrimGeometry, trimOutline } from "./combina-svg.js";
-import { BOARD_PAINT, modulePaint } from "./module-appearance.js";
+import { boardPaint, modulePaint } from "./module-appearance.js";
 import { renderModuleIsometric } from "./module-isometric.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
@@ -83,7 +83,7 @@ export function renderCombinaIsometric(group, {
       const setback = combinaSetback(group, module), near = setback - (module.board.flush && !setback ? boardFrontThickness(group) : 0), far = setback + module.depth_mm;
       const at = (x, y, z) => [round1(x + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x + y - height - DEPTH_SLOPE * z)];
       const face = coords => coords.map(c => at(...c).join(",")).join(" ");
-      const { x, y } = cell, X = x + w, Y = y + h, paint = BOARD_PAINT, active = selection ? selection.has(module.id) : module.id === selectedId;
+      const { x, y } = cell, X = x + w, Y = y + h, paint = boardPaint(module.board), active = selection ? selection.has(module.id) : module.id === selectedId;
       for (const corner of [[x, y, near], [X, Y, near], [X, y, far], [x, y, far]]) {
         const [u, v] = at(...corner);
         xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v);
@@ -139,18 +139,24 @@ export function renderCombinaIsometric(group, {
     const behind=[];
     const reach=kind=>{
       const spec=trim.sides[kind];
-      return spec?.type==="panel"?depth:spec?.type==="return"?Math.min(depth,spec.size_mm):t;
+      return spec?.type==="panel"?[-(spec.over_mm??boardFrontThickness(group)),depth]:[0,spec?.type==="return"?Math.min(depth,spec.size_mm):t];
     };
-    for(const plank of trim.entries){
-      const {x,y,w,h}=plank,X=x+w,Y=y+h,t=reach(plank.kind);
-      for(const a of [[x,y,0],[X,y,0],[X,Y,0],[x,Y,0],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]]){
+    // The second strip of a corner lies on the roof behind the face strip.
+    const face=boardFrontThickness(group);
+    const planks=trim.entries.flatMap(plank=>plank.kind==="top"&&trim.corner>face
+      ?[{...plank,kind:"top-leg",y:plank.y+Math.max(0,plank.h-face),h:Math.min(plank.h,face),z:[face,trim.corner],corners:[]},{...plank,z:[0,face]}]:[plank]);
+    // The right side is nearest to the viewer and hides the end of the top strip.
+    planks.sort((a,b)=>Number(a.kind==="right")-Number(b.kind==="right"));
+    for(const plank of planks){
+      const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=plank.z??reach(plank.kind);
+      for(const a of [[x,y,n],[X,y,n],[X,Y,n],[x,Y,n],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]]){
         const [u,v]=point(...a);
         xMin=Math.min(xMin,u); xMax=Math.max(xMax,u);
         yMin=Math.min(yMin,v); yMax=Math.max(yMax,v);
       }
       // A deep left plank stands beside the first cabinet, so the cabinet covers it.
       const target=plank.kind==="left"&&trim.sides.left.type!=="ear"?behind:lines;
-      target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,0],[X,y,0],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,0],[X,Y,0],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 0 ${-height})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+      target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,n],[X,y,n],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,n],[X,Y,n],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT*n)} ${round1(-height-DEPTH_SLOPE*n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
     }
     lines.push("</g>");
     if(behind.length)lines.unshift(`<g data-combina-trim="behind" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${behind.join("")}</g>`);

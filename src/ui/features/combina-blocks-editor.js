@@ -3,11 +3,12 @@ import { blockBodyHeight, blockSlotHeight, blocksFromCombina, COMBINA_BLOCKS_MAX
 import { COMBINA_BASE_HEIGHTS, collectCombinas, splitDimension } from "../../domain/combina.js";
 import { boardFrontThickness } from "../../domain/combina-fronts.js";
 import { renderCombinaSvg } from "../../renderers/combina-svg.js";
+import { BOARD_COLORS } from "../../renderers/module-appearance.js";
+import { TRIM_THICKNESSES } from "../../config.js";
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
 
 const PARTS_MAX = 6;
-const BOARD_THICKNESSES = [16, 18, 22, 25, 38];
 const mm = value => String(round1(value)).replace(".", ",");
 const blockWord = n => n % 10 === 1 && n % 100 !== 11 ? "блок" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "блока" : "блоков";
 
@@ -132,8 +133,14 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
       <div class="cb-actions">${button("clear", "Снять выбор")}</div>`;
   }
   const usualThickness = material => material === "body" ? bodyThickness : frontThickness;
+  function colorField(b) {
+    const now = b.color || "", own = !BOARD_COLORS.some(([key]) => key === now);
+    return `<div class="vc-field"><span id="cb-color">Цвет</span><div class="cb-colors" role="group" aria-labelledby="cb-color">${BOARD_COLORS.map(([key, name, paint = key]) =>
+      `<button type="button" data-cb-color="${key}" aria-pressed="${key === now}" aria-label="${name}" title="${name}" style="--swatch:${paint}"></button>`).join("")}<label class="cb-own-color${own ? " is-on" : ""}"><input type="color" data-cb-own-color value="${escapeHtml(own ? now : BOARD_COLORS[0][2])}"><span>Свой</span></label></div></div>`;
+  }
   function boardFields(b) {
-    return `<div class="ds-counts cb-counts" role="group" aria-label="Толщина щита, мм">${BOARD_THICKNESSES.map(t => choice("data-cb-thickness", t, t, Math.abs(b.thickness - t) < 0.05)).join("")}</div>
+    return `<div class="ds-counts cf-four" role="group" aria-label="Толщина щита, мм">${TRIM_THICKNESSES.map(t => choice("data-cb-thickness", t, mm(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice("data-cb-thickness", "own", "Своя", !TRIM_THICKNESSES.some(t => Math.abs(b.thickness - t) < 0.05))}</div>
+      ${colorField(b)}
       <div class="vc-field"><span id="cb-material">Материал</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice("data-cb-material", "front", "Как фасады", b.material !== "body")}${choice("data-cb-material", "body", "Как корпус", b.material === "body")}</div></div>
       ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice("data-cb-align", "front", "По лицу", b.align !== "back")}${choice("data-cb-align", "back", "По задней", b.align === "back")}</div></div>` : ""}
       ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> Вровень с фасадами, +${mm(frontThickness)} мм к глубине</label>`}`;
@@ -142,7 +149,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   function editBoard(patch) {
     if (board) { board = { ...board, ...patch }; message = ""; return render(); }
     const [item] = chosen(), { align = item.align, depth = item.depth, thickness: size, ...rest } = patch;
-    const next = blocks.map(b => b === item ? { ...b, align, depth, board: { id: b.board.id, dir: b.board.dir, material: rest.material ?? b.board.material, ...((rest.flush ?? b.board.flush) ? { flush: true } : {}) } } : b);
+    const next = blocks.map(b => b === item ? { ...b, align, depth, board: { id: b.board.id, dir: b.board.dir, material: rest.material ?? b.board.material, ...((rest.flush ?? b.board.flush) ? { flush: true } : {}), ...((rest.color ?? b.board.color) ? { color: rest.color ?? b.board.color } : {}) } } : b);
     change(size ? resizeBlock(next, item.key, item.board.dir === "h" ? "y" : "x", size) : next);
   }
 
@@ -202,7 +209,9 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     },
     board() {
       const rect = selectionRect(blocks, selected);
-      board = { side: isFloorBlock(rect) ? "top" : "bottom", thickness: frontThickness, depth: totalDepth(), material: "front", align: "front", flush: !!group.fronts };
+      board = { side: isFloorBlock(rect) ? "top" : "bottom", thickness: frontThickness, depth: totalDepth(), material: "front", align: "front", flush: !!group.fronts,
+        // Щиты в изделии обычно из одного материала, поэтому цвет берётся у предыдущего.
+        color: blocks.filter(b => b.board).at(-1)?.board.color ?? "" };
       message = ""; render();
     },
     "board-cancel"() { board = null; message = ""; render(); },
@@ -226,6 +235,11 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
       const usual = Math.abs(now.thickness - usualThickness(now.material)) < 0.05;
       editBoard({ material, ...(usual ? { thickness: usualThickness(material) } : {}) });
     }
+    else if (target.dataset.cbColor !== undefined) editBoard({ color: target.dataset.cbColor });
+    else if (target.dataset.cbThickness === "own") {
+      const input = q('[data-cb-field="board-thickness"]') ?? q(`[data-cb-field="${chosen()[0].board.dir === "h" ? "slot-height" : "width"}"]`);
+      input.focus(); input.select();
+    }
     else if (target.dataset.cbThickness) editBoard({ thickness: Number(target.dataset.cbThickness) });
     else if (target.dataset.cbAlign && (board || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
     else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
@@ -247,6 +261,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   dialog.addEventListener("change", event => {
     const key = event.target.dataset.cbField, [one] = chosen();
     if (event.target.hasAttribute("data-cb-empty")) return change(blocks.map(b => b === one ? { ...b, empty: event.target.checked } : b));
+    if (event.target.hasAttribute("data-cb-own-color")) return editBoard({ color: event.target.value });
     if (event.target.hasAttribute("data-cb-flush")) return editBoard({ flush: event.target.checked });
     if (!key) return;
     const value = round1(event.target.valueAsNumber);

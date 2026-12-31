@@ -87,26 +87,32 @@ export function combinaDraftHeight(draft) {
 // Each side has its own treatment, seen from the front:
 //   ear    — «ушко», a strip in the facade plane, size_mm wide;
 //   return — a plank standing on edge, size_mm deep, seen as thickness_mm;
-//   panel  — a full side panel from floor to top, seen as thickness_mm;
+//   panel  — a full side panel from floor to top, seen as thickness_mm; it is
+//            over_mm deeper than the product (without over_mm, flush with facades);
 //   none   — nothing on this side.
 export const TRIM_SIDE_TYPES = Object.freeze([
-  ["ear","Ушко"],["return","Планка в глубину"],["panel","Полная боковина"],["none","Ничего"]
+  ["ear","Ушко"],["return","Планка в глубину"],["panel","Боковая стенка целиком"],["none","Ничего"]
 ]);
-export const TRIM_SIDE_DEFAULTS = Object.freeze({ear_mm:30,return_mm:70,thickness_mm:18});
+export const TRIM_SIDE_DEFAULTS = Object.freeze({ear_mm:30,return_mm:70,thickness_mm:18,over_mm:20,corner_mm:30});
 const trimSize=(v,fallback)=>v!==null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0?round1(Math.min(300,Number(v))):fallback;
 
 function sanitizeTrimSide(value) {
   if(!value||!TRIM_SIDE_TYPES.some(([type])=>type===value.type))return null;
   return {type:value.type,
     ...(value.type==="ear"||value.type==="return"?{size_mm:trimSize(value.size_mm,value.type==="ear"?TRIM_SIDE_DEFAULTS.ear_mm:TRIM_SIDE_DEFAULTS.return_mm)}:{}),
-    ...(value.type==="return"||value.type==="panel"?{thickness_mm:trimSize(value.thickness_mm,TRIM_SIDE_DEFAULTS.thickness_mm)}:{})};
+    ...(value.type==="return"||value.type==="panel"?{thickness_mm:trimSize(value.thickness_mm,TRIM_SIDE_DEFAULTS.thickness_mm)}:{}),
+    ...(value.type==="panel"&&validOver(value.over_mm)?{over_mm:round1(Number(value.over_mm))}:{})};
 }
+/** How far a full side panel may stand out in front of the cabinets. */
+const validOver=v=>v!==null&&v!==undefined&&v!==""&&Number(v)>=0&&Number(v)<=300;
 /** Projects made before the sides were separate keep a single side_mm: two equal ears. */
 export function sanitizeCombinaTrim(value) {
   if(value?.enabled!==true)return null;
   const left=sanitizeTrimSide(value.left), right=sanitizeTrimSide(value.right);
   return {enabled:true,side_mm:trimSize(value.side_mm,30),top_mm:trimSize(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight",
-    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}:{})};
+    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}
+      // «Уголок»: the top strip plus a second one lying on the roof behind it.
+      :value.topCorner?{topCorner:{depth_mm:trimSize(value.topCorner.depth_mm,TRIM_SIDE_DEFAULTS.corner_mm)}}:{})};
 }
 /** What is really mounted: visible widths of both sides and the height of the top strip. */
 export function combinaTrimEdges(value) {
@@ -116,18 +122,18 @@ export function combinaTrimEdges(value) {
     const item=saved??{type:"ear",size_mm:trim.side_mm};
     return {...item,width:item.type==="none"?0:item.type==="ear"?item.size_mm:item.thickness_mm};
   };
-  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped"};
+  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped",...(trim.topCorner?{corner_mm:trim.topCorner.depth_mm}:{})};
 }
 export function combinaOuterDimensions(group) {
   const {left,right,top}=combinaTrimEdges(group?.trim);
-  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:group.depth};
+  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:round1(group.depth+Math.max(left.over_mm||0,right.over_mm||0))};
 }
 
 // The physical cabinet width is always the sum of independent carcasses.
 // Opening measurements include only the decorative strips on the outside.
 export function combinaInputDimensions(draft) {
   const envelope=combinaOuterDimensions({width:Number(draft.width),height:combinaDraftOuterHeight(draft),depth:Number(draft.depth),trim:draft.trim});
-  return draft.dimensionMode==="opening"?envelope:{width:Number(draft.width),height:combinaDraftHeight(draft),depth:Number(draft.depth)};
+  return draft.dimensionMode==="opening"?{...envelope,depth:Number(draft.depth)}:{width:Number(draft.width),height:combinaDraftHeight(draft),depth:Number(draft.depth)};
 }
 
 export function combinaWidthWeight(value) {
@@ -247,7 +253,8 @@ export function planModuleDeletion(project, ids = [], groupIds = []) {
 // free layout. It is stored with the openings, so cabinet calculations skip it.
 export function sanitizeCombinaBoard(value) {
   if(!value||!["h","v"].includes(value.dir)||typeof value.id!=="string"||!/^[a-z0-9-]{1,20}$/i.test(value.id))return null;
-  return {id:value.id,dir:value.dir,material:value.material==="body"?"body":"front",...(value.flush===true?{flush:true}:{})};
+  return {id:value.id,dir:value.dir,material:value.material==="body"?"body":"front",...(value.flush===true?{flush:true}:{}),
+    ...(typeof value.color==="string"&&/^#[0-9a-f]{6}$/i.test(value.color)?{color:value.color.toLowerCase()}:{})};
 }
 
 // Voids live separately from the physical module list. They cannot reach
@@ -306,9 +313,10 @@ export function validateCombina(draft, thickness = 17) {
   }
   if (!draft.columns.some(col=>col.rows?.some((_,j)=>!col.emptyRows?.[j]))) errors.push("В комбине должен оставаться хотя бы один шкаф.");
   if (draft.columns.reduce((s,col)=>s+(col.rows?.length||0),0)>100) errors.push("В прототипе не более 100 корпусов в одном изделии.");
-  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm]),
+  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm,...(draft.trim.topCorner?[draft.trim.topCorner.depth_mm]:[])]),
     ...[draft.trim.left,draft.trim.right].flatMap(side=>[side?.size_mm,side?.thickness_mm].filter(v=>v!==undefined))]:[];
   if(!trimSizes.every(v=>valid(v)&&Number(v)<=300)) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
+  if([draft.trim?.left,draft.trim?.right].some(side=>draft.trim?.enabled&&side?.type==="panel"&&side.over_mm!==undefined&&!validOver(side.over_mm))) errors.push("Вынос боковой стенки должен быть от 0 до 300 мм.");
   if (Number.isFinite(depth) && depth <= 0) errors.push("Глубина должна быть больше нуля.");
   return errors;
 }

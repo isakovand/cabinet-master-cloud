@@ -1,3 +1,4 @@
+import { renderCombinaFrontsSvg } from "../src/renderers/combina-fronts-svg.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addBoard, layoutColumns, mergeBlocks, removeBoard, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../src/domain/block-layout.js";
@@ -228,6 +229,15 @@ test("планка под верхним рядом забирает толщи�
   assert.deepEqual([cut.width_mm, cut.material], [568, "ЛДСП 18 мм"]);
   assert.match(renderCombinaSvg(next), new RegExp(`data-part="board" fill="${BOARD_PAINT.edge}"`));
   assert.match(renderCombinaIsometric(next, { project: { ...project, backPanelThickness_mm: 3 }, settings: {} }), new RegExp(`data-part="board"[\\s\\S]*fill="${BOARD_PAINT.top}"`));
+});
+
+test("цвет щита сохраняется и виден на всех картинках, чужая строка в проект не попадает", () => {
+  const blocks = addBoard(blocksFromCombina(product()), keys("m4", "m7"), "bottom", board({ thickness: 16.5, color: "#4B5056" }));
+  const result = save(product(), blocks), next = regroup(JSON.parse(JSON.stringify(result))), project = { materialThickness_mm: T, backPanelThickness_mm: 3, modules: result.modules };
+  assert.deepEqual([next.boards[0].board.color, next.boards[0].height_mm], ["#4b5056", 16.5]);
+  for (const svg of [renderCombinaSvg(next), renderCombinaFrontsSvg(next), renderCombinaIsometric(next, { project, settings: {} })]) assert.match(svg, /fill="#4b5056"/);
+  result.voids[0].board.color = '#fff" onload="x';
+  assert.equal("color" in regroup(result).boards[0].board, false);
 });
 
 test("сдвиг стыка переносит планку, не меняя её толщину", () => {

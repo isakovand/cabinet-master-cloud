@@ -96,7 +96,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   function renderTrim() {
     q("[data-cf-trim]").innerHTML = opening
       ? `<p class="vc-hint">Размер изделия задан по проёму. Если поменять планки, изменится ширина корпусов, поэтому бока и карниз настраиваются в «Разбивке».</p><button type="button" class="button button-light" data-cf-breakdown>Открыть «Разбивку»</button>`
-      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные планки</label>${draft.trim ? renderTrimFields(draft.trim) : ""}`;
+      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные планки</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
   }
   function renderMaterial() {
     const { outer, inner } = draft.settings;

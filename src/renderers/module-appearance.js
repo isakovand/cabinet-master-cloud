@@ -50,3 +50,14 @@ export function modulePaint(value) {
 
 /** Щит между корпусами: древесный тон, чтобы не сливался с корпусами при любой их окраске. */
 export const BOARD_PAINT = Object.freeze({ top: "#e3c49a", side: "#b98d5a", edge: "#c99a63", ink: "#6f4e2a" });
+
+/** Готовые цвета щита. Первый стоит по умолчанию и в проект не пишется. */
+export const BOARD_COLORS = Object.freeze([["", "Дерево", BOARD_PAINT.edge], ["#f4f2ec", "Белый"], ["#a9adb0", "Серый"], ["#4b5056", "Графит"], ["#7a5232", "Орех"]]);
+
+const shade = (color, amount) => "#" + color.slice(1).match(/../g).map(hex => {
+  const n = parseInt(hex, 16), target = amount > 0 ? 255 : 0;
+  return Math.round(n + (target - n) * Math.abs(amount)).toString(16).padStart(2, "0");
+}).join("");
+/** Лицо щита ровно того цвета, что выбран; верх светлее, бок темнее. */
+export const boardPaint = board => /^#[0-9a-f]{6}$/i.test(board?.color ?? "")
+  ? { top: shade(board.color, .3), side: shade(board.color, -.2), edge: board.color, ink: shade(board.color, -.55) } : BOARD_PAINT;
