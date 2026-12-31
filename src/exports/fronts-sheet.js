@@ -2,6 +2,7 @@
 // петлями. Страница — SVG в миллиметрах формата A3, альбомная.
 import { sanitizeFrontSheet } from "../domain/combina-front-settings.js";
 import { combinaFrontParts, planCombinaFronts } from "../domain/combina-fronts.js";
+import { combinaTrimGeometry } from "../domain/combina-trim.js";
 import { hingeMeasure, summarizeHinges } from "../domain/hinges.js";
 import { escapeHtml } from "../ui/html.js";
 
@@ -13,24 +14,31 @@ const f = value => Math.round(value * 100) / 100;
 
 export const sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
 
-/** Одинаковые фасады — один чертёж с количеством. Номера сквозные по изделию. */
-export function frontSheetItems(parts) {
-  const items = new Map(), counts = { Ф: 0, П: 0 };
+const LETTERS = { trim: "П", board: "Щ" };
+/**
+ * Одинаковые детали — один чертёж с количеством. Номера сквозные по изделию и не
+ * меняются от отметок: у снятой с листа детали qty 0, а total прежний.
+ */
+export function frontSheetItems(parts, skip = []) {
+  const items = new Map(), counts = { Ф: 0, П: 0, Щ: 0 }, off = new Set(skip);
   for (const part of parts) {
-    const marks = part.hinge?.marks ?? [], plank = part.scope === "trim";
+    const marks = part.hinge?.marks ?? [], plank = part.scope in LETTERS;
     const name = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
     const key = [part.material, name, part.width_mm, part.height_mm, part.hinge?.side, ...marks].join("|");
     let item = items.get(key);
     if (!item) {
-      const letter = plank ? "П" : "Ф";
+      const letter = LETTERS[part.scope] ?? "Ф";
       item = { code: `${letter}${counts[letter] += 1}`, name, plank, material: part.material, 
         // Планки на листе лежат: так они не занимают целую страницу.
-        w: plank ? Math.max(part.width_mm, part.height_mm) : part.width_mm, h: plank ? Math.min(part.width_mm, part.height_mm) : part.height_mm, side: part.hinge?.side ?? null, marks, bad: part.hinge?.bad ?? [], qty: 0, modules: [], fronts: [] };
+        w: plank ? Math.max(part.width_mm, part.height_mm) : part.width_mm, h: plank ? Math.min(part.width_mm, part.height_mm) : part.height_mm, side: part.hinge?.side ?? null, marks, bad: part.hinge?.bad ?? [], qty: 0, total: 0, ids: [], modules: [], fronts: [], places: [] };
       items.set(key, item);
     }
+    item.total += part.qty; item.ids.push(part.id);
+    if (off.has(part.id)) continue;
     item.qty += part.qty;
     if (!item.modules.includes(part.moduleId)) item.modules.push(part.moduleId);
     if (part.front) item.fronts.push(part.front);
+    if (part.at) item.places.push(part.at);
   }
   return [...items.values()];
 }
@@ -127,13 +135,23 @@ function drawItem({ item, w, h, x0, x, y }, scale, options) {
 }
 
 /** Общий вид с номерами, чтобы найти фасад на изделии. */
-function scheme(group, items, x, y, w, h) {
-  const k = Math.min(w / group.width, h / group.height), dx = x + (w - group.width * k) / 2, out = [];
+function scheme(group, items, x, y0, w, h) {
+  // Планки стоят снаружи корпусов, поэтому под них и их номера остаётся место.
+  const trim = combinaTrimGeometry(group), left = trim?.left ?? 0, up = trim?.top ?? 0, side = trim ? 7 : 0, head = trim?.top ? 3 : 0;
+  const k = Math.min((w - 2 * side) / (trim?.width ?? group.width), (h - head) / (trim?.height ?? group.height)), y = y0 + head + up * k;
+  const dx = x + (w - (trim?.width ?? group.width) * k) / 2 + left * k, out = [];
   out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
   for (const item of items) for (const front of item.fronts) {
     const fw = front.w * k, fh = front.h * k, size = Math.min(3, fw * .4, fh * .75);
     out.push(`<rect x="${f(dx + front.x * k)}" y="${f(y + front.y * k)}" width="${f(fw)}" height="${f(fh)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
     out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * .35, item.code, { size: f(size), weight: 700 }));
+  }
+  for (const item of items) for (const { kind, ...at } of item.places) {
+    const px = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+    out.push(`<rect x="${f(px)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
+    const [tx, ty, anchor] = kind === "left" ? [px - 1, py + ph / 2, "end"] : kind === "right" ? [px + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px + pw / 2, py - 1.7, "middle"] : [px + pw / 2, py + ph / 2, "middle"];
+    if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
+    out.push(text(tx, ty + .85, item.code, { size: 2.4, weight: 700, anchor }));
   }
   return out.join("");
 }
@@ -145,10 +163,10 @@ export function buildFrontsSheet(group, project, slideSettings, options = {}) {
   const plan = planCombinaFronts(group);
   if (!plan) return { pages: [], items: [] };
   const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
-  const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts);
-  const hingeRows = summarizeHinges(new Map(parts.filter(part => part.hinge).map(part => [part.id, part.hinge])));
-  const sheets = [...new Set(items.map(item => item.material))].flatMap(material => {
-    const own = items.filter(item => item.material === material), { scale, pages } = layout(own);
+  const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
+  const hingeRows = summarizeHinges(new Map(parts.filter(part => part.hinge && !off.has(part.id)).map(part => [part.id, part.hinge])));
+  const sheets = [...new Set(items.filter(item => item.qty).map(item => item.material))].flatMap(material => {
+    const own = items.filter(item => item.qty && item.material === material), { scale, pages } = layout(own);
     return pages.map(placed => ({ material, scale, placed, own }));
   });
   const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();

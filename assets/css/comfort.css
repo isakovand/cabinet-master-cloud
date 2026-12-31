@@ -424,3 +424,11 @@
 .cb-colors button:focus-visible, .cb-own-color:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
 .cb-own-color { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px 0 6px; border: 1px solid var(--panel-border); border-radius: 10px; font-size: 15px; cursor: pointer; }
 .cb-own-color input { width: 32px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fronts-sheet-pick { min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--panel-border); border-radius: 10px; }
+.fronts-sheet-pick legend { padding: 0 4px; font-weight: 650; }
+.fronts-sheet-all { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.fronts-sheet-all .button { flex: 1 1 auto; min-height: 44px; padding: 0 10px; font-size: 14px; }
+.fronts-sheet-item { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 2px; border-top: 1px solid var(--panel-border); cursor: pointer; }
+.fronts-sheet-item input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.fronts-sheet-item b, .fronts-sheet-item small { display: block; }
+.fronts-sheet-item small { color: var(--muted); font-size: 13px; }

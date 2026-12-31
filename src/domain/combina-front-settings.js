@@ -18,7 +18,9 @@ const name = (value, fallback) => String(value ?? "").trim().slice(0, 60) || fal
 /** Настройки листа фасадов: пустые поля не записываются. */
 export function sanitizeFrontSheet(value) {
   const text = (key, limit) => { const clean = String(value?.[key] ?? "").trim().slice(0, limit); return clean ? { [key]: clean } : {}; };
-  return { ...text("title", 80), ...text("note", 160), ...text("contact", 200), ...(value?.unit === "mm" ? { unit: "mm" } : {}), ...(value?.grain === false ? { grain: false } : {}) };
+  // Детали, снятые с листа. Новые детали попадают на лист сами.
+  const skip = [...new Set(Array.isArray(value?.skip) ? value.skip : [])].filter(id => typeof id === "string" && id.startsWith("auto:") && id.length <= 160).slice(0, 1000);
+  return { ...text("title", 80), ...text("note", 160), ...text("contact", 200), ...(value?.unit === "mm" ? { unit: "mm" } : {}), ...(value?.grain === false ? { grain: false } : {}), ...(skip.length ? { skip } : {}) };
 }
 
 /** null — мастер фасадов для этого изделия ещё не запускали. */

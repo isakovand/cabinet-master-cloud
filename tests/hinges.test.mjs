@@ -125,3 +125,15 @@ test("the sheet draws every front once with its hinges, in centimetres by defaul
   assert.equal(sheetNumber(495.5, "mm"), "495,5");
   assert.equal((renderCombinaFrontsSvg(group, { project: p }).match(/data-hinge-cup/g) || []).length, [...hinges.values()].reduce((sum, hinge) => sum + hinge.marks.length, 0));
 });
+
+test("only the ticked parts go to the sheet, codes stay the same", () => {
+  const p = product([{ width: 600, rows: [2000] }, { width: 450, rows: [2000] }]);
+  apply(p, draft => { draft.trim = { enabled: true, left: { type: "panel", thickness_mm: 18, over_mm: 20 }, right: { type: "ear", size_mm: 30 }, top_mm: 30 }; });
+  const all = buildFrontsSheet(groupOf(p), p, null);
+  assert.deepEqual(all.items.map(item => [item.code, item.qty]), [["Ф1", 1], ["Ф2", 1], ["П1", 1], ["П2", 1], ["П3", 1]]);
+  const skip = [...all.items[0].ids, ...all.items[3].ids], some = buildFrontsSheet(groupOf(p), p, null, { skip }), svg = some.pages.join("");
+  assert.deepEqual([...svg.matchAll(/data-sheet-front="([^"]+)"/g)].map(match => match[1]).sort(), ["П1", "П3", "Ф2"]);
+  assert.equal(some.hingeRows[0].qty, all.items[1].marks.length);
+  assert.equal(buildFrontsSheet(groupOf(p), p, null, { skip: all.items.flatMap(item => item.ids) }).pages.length, 0);
+  assert.deepEqual(sanitizeFrontSettings({ sheet: { skip: [skip[0], skip[0], 5, "<b>"] } }).sheet, { skip: [skip[0]] });
+});

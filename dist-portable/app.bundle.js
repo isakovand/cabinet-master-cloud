@@ -1605,7 +1605,8 @@
       const clean = String(value?.[key] ?? "").trim().slice(0, limit);
       return clean ? { [key]: clean } : {};
     };
-    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {} };
+    const skip = [...new Set(Array.isArray(value?.skip) ? value.skip : [])].filter((id) => typeof id === "string" && id.startsWith("auto:") && id.length <= 160).slice(0, 1e3);
+    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {}, ...skip.length ? { skip } : {} };
   }
   function sanitizeFrontSettings(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -5684,15 +5685,16 @@
   var BLUE = "#1583b8";
   var f = (value) => Math.round(value * 100) / 100;
   var sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
-  function frontSheetItems(parts) {
-    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0 };
+  var LETTERS = { trim: "\u041F", board: "\u0429" };
+  function frontSheetItems(parts, skip = []) {
+    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0 }, off = new Set(skip);
     for (const part of parts) {
-      const marks = part.hinge?.marks ?? [], plank = part.scope === "trim";
+      const marks = part.hinge?.marks ?? [], plank = part.scope in LETTERS;
       const name2 = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
       const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks].join("|");
       let item2 = items.get(key);
       if (!item2) {
-        const letter = plank ? "\u041F" : "\u0424";
+        const letter = LETTERS[part.scope] ?? "\u0424";
         item2 = {
           code: `${letter}${counts[letter] += 1}`,
           name: name2,
@@ -5705,14 +5707,21 @@
           marks,
           bad: part.hinge?.bad ?? [],
           qty: 0,
+          total: 0,
+          ids: [],
           modules: [],
-          fronts: []
+          fronts: [],
+          places: []
         };
         items.set(key, item2);
       }
+      item2.total += part.qty;
+      item2.ids.push(part.id);
+      if (off.has(part.id)) continue;
       item2.qty += part.qty;
       if (!item2.modules.includes(part.moduleId)) item2.modules.push(part.moduleId);
       if (part.front) item2.fronts.push(part.front);
+      if (part.at) item2.places.push(part.at);
     }
     return [...items.values()];
   }
@@ -5799,13 +5808,22 @@
     }
     return out.join("");
   }
-  function scheme(group, items, x, y, w, h) {
-    const k = Math.min(w / group.width, h / group.height), dx = x + (w - group.width * k) / 2, out = [];
+  function scheme(group, items, x, y0, w, h) {
+    const trim = combinaTrimGeometry(group), left = trim?.left ?? 0, up = trim?.top ?? 0, side = trim ? 7 : 0, head = trim?.top ? 3 : 0;
+    const k = Math.min((w - 2 * side) / (trim?.width ?? group.width), (h - head) / (trim?.height ?? group.height)), y = y0 + head + up * k;
+    const dx = x + (w - (trim?.width ?? group.width) * k) / 2 + left * k, out = [];
     out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
     for (const item2 of items) for (const front of item2.fronts) {
       const fw = front.w * k, fh = front.h * k, size = Math.min(3, fw * 0.4, fh * 0.75);
       out.push(`<rect x="${f(dx + front.x * k)}" y="${f(y + front.y * k)}" width="${f(fw)}" height="${f(fh)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
       out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * 0.35, item2.code, { size: f(size), weight: 700 }));
+    }
+    for (const item2 of items) for (const { kind, ...at } of item2.places) {
+      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+      out.push(`<rect x="${f(px2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
+      const [tx, ty, anchor] = kind === "left" ? [px2 - 1, py + ph / 2, "end"] : kind === "right" ? [px2 + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px2 + pw / 2, py - 1.7, "middle"] : [px2 + pw / 2, py + ph / 2, "middle"];
+      if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
+      out.push(text(tx, ty + 0.85, item2.code, { size: 2.4, weight: 700, anchor }));
     }
     return out.join("");
   }
@@ -5814,10 +5832,10 @@
     const plan = planCombinaFronts(group);
     if (!plan) return { pages: [], items: [] };
     const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
-    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts);
-    const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge).map((part) => [part.id, part.hinge])));
-    const sheets = [...new Set(items.map((item2) => item2.material))].flatMap((material) => {
-      const own = items.filter((item2) => item2.material === material), { scale, pages: pages2 } = layout(own);
+    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
+    const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge && !off.has(part.id)).map((part) => [part.id, part.hinge])));
+    const sheets = [...new Set(items.filter((item2) => item2.qty).map((item2) => item2.material))].flatMap((material) => {
+      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layout(own);
       return pages2.map((placed) => ({ material, scale, placed, own }));
     });
     const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();
@@ -5858,6 +5876,9 @@
     <div class="fronts-sheet-body">
       <div class="fronts-sheet-pages" data-fs-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043B\u0438\u0441\u0442\u0430"></div>
       <div class="fronts-sheet-fields">
+        <fieldset class="fronts-sheet-pick"><legend>\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435</legend>
+          <div class="fronts-sheet-all"><button type="button" class="button button-light" data-fs-all="on">\u0412\u0441\u0435</button><button type="button" class="button button-light" data-fs-all="hinges">\u0422\u043E\u043B\u044C\u043A\u043E \u0441 \u043F\u0435\u0442\u043B\u044F\u043C\u0438</button><button type="button" class="button button-light" data-fs-all="off">\u0421\u043D\u044F\u0442\u044C \u0432\u0441\u0435</button></div>
+          <div data-fs-items></div></fieldset>
         <label class="vc-field"><span>\u0417\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A</span><input type="text" maxlength="80" data-fs="title" placeholder="${escapeHtml(group.name)}" value="${escapeHtml(draft.title ?? "")}"></label>
         <label class="vc-field"><span>\u041E\u0442\u0434\u0435\u043B\u043A\u0430</span><input type="text" maxlength="160" data-fs="note" placeholder="\u041D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: \u0448\u043F\u043E\u043D \u0434\u0443\u0431\u0430, \u043B\u0430\u043A 35%" value="${escapeHtml(draft.note ?? "")}"></label>
         <label class="vc-field"><span>\u041C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u0430\u044F \u0438 \u043A\u043E\u043D\u0442\u0430\u043A\u0442\u044B</span><textarea rows="2" maxlength="200" data-fs="contact">${escapeHtml(draft.contact ?? "")}</textarea></label>
@@ -5868,12 +5889,29 @@
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-fs-close>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button><button type="submit" class="button button-primary">\u041F\u0435\u0447\u0430\u0442\u044C \u0438\u043B\u0438 PDF</button></footer>
   </form>`;
     const q = (selector) => dialog.querySelector(selector);
+    const renderItems = (items2) => {
+      q("[data-fs-items]").innerHTML = items2.map((item2, index) => {
+        const size = [item2.w, item2.h].map((value) => sheetNumber(value, draft.unit === "mm" ? "mm" : "cm")).join(" \xD7 ");
+        const about = [item2.name, `${item2.total} \u0448\u0442.`, ...item2.marks.length ? [`\u043F\u0435\u0442\u0435\u043B\u044C: ${item2.marks.length * item2.total}`] : [], item2.material].join(" \xB7 ");
+        return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item2.qty ? " checked" : ""}><span><b>${item2.code} \xB7 ${size}</b><small>${escapeHtml(about)}</small></span></label>`;
+      }).join("");
+      items2.forEach((item2, index) => {
+        q(`[data-fs-item="${index}"]`).indeterminate = item2.qty > 0 && item2.qty < item2.total;
+      });
+    };
+    let items = [];
+    const pick = (keep) => {
+      draft.skip = items.filter((item2, index) => !keep(item2, index)).flatMap((item2) => item2.ids);
+      render();
+      renderItems(items);
+    };
     const render = () => {
       const sheet = buildFrontsSheet({ ...group, fronts: { ...group.fronts, sheet: sanitizeFrontSheet(draft) } }, project, settings);
       pages = sheet.pages;
+      items = sheet.items;
       const count2 = sheet.items.reduce((sum, item2) => sum + item2.qty, 0), hinges = sheet.hingeRows.reduce((sum, row) => sum + row.qty, 0);
       q("[data-fs-info]").textContent = `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${count2}${hinges ? ` \xB7 \u043F\u0435\u0442\u0435\u043B\u044C: ${hinges}` : ""} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 A3: ${pages.length}`;
-      q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : "<p>\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043D\u0435\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.</p>";
+      q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : `<p>${items.length ? "\u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u0438, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043F\u043E\u0439\u0434\u0443\u0442 \u043D\u0430 \u043B\u0438\u0441\u0442." : "\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043D\u0435\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432."}</p>`;
       q('[type="submit"]').disabled = !pages.length;
     };
     const save = () => {
@@ -5885,14 +5923,24 @@
       else dialog.remove();
     };
     dialog.addEventListener("click", (event) => {
+      const all = event.target.closest("[data-fs-all]")?.dataset.fsAll;
+      if (all) return pick((item2) => all === "on" || all === "hinges" && item2.marks.length > 0);
       if (event.target === dialog || event.target.closest("[data-fs-close]")) close();
     });
     dialog.addEventListener("input", (event) => {
+      if (event.target.dataset?.fsItem !== void 0) {
+        const { ids } = items[event.target.dataset.fsItem], rest = (draft.skip ?? []).filter((id) => !ids.includes(id));
+        draft.skip = event.target.checked ? rest : [...rest, ...ids];
+        return render();
+      }
       const key = event.target.dataset?.fs;
       if (!key) return;
       draft[key] = key === "grain" ? event.target.checked : event.target.value;
       clearTimeout(timer);
-      timer = setTimeout(render, 150);
+      timer = setTimeout(() => {
+        render();
+        if (key === "unit") renderItems(items);
+      }, 150);
     });
     dialog.addEventListener("close", () => {
       clearTimeout(timer);
@@ -5908,6 +5956,7 @@
     });
     documentRef.body.append(dialog);
     render();
+    renderItems(items);
     dialog.showModal();
     return dialog;
   }
