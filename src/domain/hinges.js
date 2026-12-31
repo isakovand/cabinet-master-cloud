@@ -126,18 +126,25 @@ export function planHinges(plan, group, project, insets = new Set()) {
     const note = text => notes.push({ moduleId: front.moduleId, text });
     const wall = hingeWall(front, owner, t);
     if (!wall && sectionCount(owner.module)) note(`дверь ${front.leaf + 1} не попадает петлями на перегородку, проверьте ширину частей.`);
-    const obstacles = covered.flatMap(cell => {
-      const at = hingeWall(front, cell, t);
-      return wallObstacles(cell.module, project, at?.section ?? null).map(item => ({ ...item, start: round1(cell.y + item.start - front.y), end: round1(cell.y + item.end - front.y) }));
+    // Each hinge must have an actual side or partition behind it, including
+    // doors spanning several cabinets. Mark unsupported holes on the same
+    // manufacturing sheet as shelf collisions; a module-level note is not enough.
+    const supports = covered.map(cell => ({ cell, wall: hingeWall(front, cell, t) }));
+    const hasSupportAt = mark => supports.some(({ cell, wall }) => {
+      const y = front.y + mark;
+      return Boolean(wall) && y >= cell.y - EPS && y <= cell.y + (cell.bodyHeight ?? cell.height) + EPS;
     });
+    const obstacles = supports.flatMap(({ cell, wall }) =>
+      wallObstacles(cell.module, project, wall?.section ?? null).map(item => ({ ...item, start: round1(cell.y + item.start - front.y), end: round1(cell.y + item.end - front.y) })));
+
     const manual = front.hinges?.marks_mm, autoCount = hingeCount(front.w, front.h, thickness);
     const marks = manual ? manual.map(value => markOf(value, front.h)).sort((a, b) => a - b) : placeHinges(front.h, front.hinges?.count ?? autoCount, obstacles);
     const problems = marks.map((mark, index) => mark < HINGE_CLEARANCE_MM - 10 || mark > front.h - HINGE_CLEARANCE_MM + 10 ? "выходит к самому краю двери или за него"
-      : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS ? "стоит вплотную к соседней" : blockedAt(mark, obstacles) ? `попадает на ${blockedAt(mark, obstacles).kind}` : "");
+      : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS ? "стоит вплотную к соседней" : !hasSupportAt(mark) ? "не имеет опоры на боковину или перегородку" : blockedAt(mark, obstacles) ? `попадает на ${blockedAt(mark, obstacles).kind}` : "");
     problems.forEach((text, index) => {
       if (!text) return;
       const { from, offset } = hingeMeasure(marks[index], front.h);
-      note(`петля ${String(offset).replace(".", ",")} мм от ${from === "top" ? "верха" : "низа"} двери ${text}. ${manual ? "Передвиньте её или верните авторасстановку." : "Поставьте её вручную или передвиньте полку."}`);
+      note(`петля ${String(offset).replace(".", ",")} мм от ${from === "top" ? "верха" : "низа"} двери ${text}. ${text.includes("не имеет опоры") ? "Проверьте расположение перегородок и дверей." : manual ? "Передвиньте её или верните авторасстановку." : "Поставьте её вручную или передвиньте полку."}`);
     });
     if (marks.length < 2) note("по высоте двери помещается только одна петля, такой фасад лучше сделать откидным или глухим.");
     if (marks.length < autoCount && marks.length > 1) note(`для этой двери (около ${Math.round(doorWeight(front.w, front.h, thickness))} кг) нужно петель: ${autoCount}.`);

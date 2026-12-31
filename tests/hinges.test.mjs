@@ -181,3 +181,55 @@ test("the fronts tab offers doors before anything is set up", () => {
   assert.match(host.innerHTML, /3 фасада ящиков/);
   assert.match(host.innerHTML, /Лист фасадов/);
 });
+
+test("unsupported middle door has its own flagged sheet entry and cannot hide among healthy doors", () => {
+  for (const partitions of [0, 2]) {
+    const p = product([{ width: 1200, rows: [800] }], modules => {
+      modules[0].partitions_count = partitions;
+      if (partitions) modules[0].sectionWidths_mm = [275, 450, null];
+    });
+    const { hinges } = apply(p, draft => { draft.cells.m1.doors = 3; });
+    const values = [...hinges.values()];
+    assert.ok(values[0].bad.every(v => !v));
+    assert.ok(values[1].bad.every(Boolean));
+    assert.ok(values[2].bad.every(v => !v));
+    const sheet = buildFrontsSheet(groupOf(p), p, null, { unit: "mm" });
+    const doors = sheet.items.filter(item => item.marks.length);
+    assert.equal(doors.length, 3);
+    const wrong = doors.find(item => item.bad.some(Boolean));
+    assert.equal(wrong.qty, 1);
+    assert.match(sheet.pages.join(""), /не имеет опоры на боковину или перегородку/);
+    assert.match(sheet.pages.join(""), new RegExp(`Не сверлить, проверьте петли: ${wrong.code}`));
+    assert.doesNotMatch(buildFrontsSheet(groupOf(p), p, null, {skip: wrong.ids}).pages.join(""), /Не сверлить/);
+  }
+});
+
+test("correctly aligned partitions and ordinary one or two leaves have no support warnings", () => {
+  for (const doors of [1, 2, 3]) {
+    const p = product([{ width: 1200, rows: [800] }], modules => { modules[0].partitions_count = doors === 3 ? 2 : 0; });
+    const { hinges } = apply(p, draft => { draft.cells.m1.doors = doors; });
+    assert.ok([...hinges.values()].flatMap(h => h.issues).every(issue => !issue.includes("не имеет опоры")));
+    assert.doesNotMatch(buildFrontsSheet(groupOf(p), p, null).pages.join(""), /Не сверлить/);
+  }
+});
+
+test("new standalone door wizard leaves the original cabinet and other project modules unchanged and flags unsupported doors", () => {
+  const own = {...makeModule(), id:"solo", width_mm:1200,height_mm:800,depth_mm:580,bottomModule:true,partitions_count:0};
+  const p = product([{width:500,rows:[900]}]);
+  p.modules.push(own);
+  const snapshot=structuredClone(p);
+  const virtual={...p,modules:p.modules.map(m=>m.id==="solo"?combinaFromModule(m,"one"):m)};
+  const group=collectCombinas(virtual.modules,virtual.combinaVoids).find(g=>g.id==="one");
+  const draft=draftCombinaFronts(group);
+  draft.trim=null;
+  draft.cells.solo.doors=3;
+  const result=buildCombinaFronts(virtual,"one",draft,null);
+  assert.deepEqual(result.errors,[]);
+  assert.deepEqual(p,snapshot);
+  assert.deepEqual(result.modules[0],snapshot.modules[0]);
+  assert.equal(result.group.height,900);
+  const updated={...virtual,modules:result.modules,combinaVoids:result.voids};
+  const {hinges}=combinaHinges(result.group,updated);
+  assert.ok([...hinges.values()][1].bad.every(Boolean));
+  assert.match(buildFrontsSheet(result.group,updated,null).pages.join(""),/Не сверлить/);
+});
