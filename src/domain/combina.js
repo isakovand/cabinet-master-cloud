@@ -85,15 +85,15 @@ export function combinaDraftHeight(draft) {
 // Closing strips around the product. They are not cabinet panels: calculations
 // see them only through the facade specification (combina-fronts.js).
 // Each side has its own treatment, seen from the front:
-//   ear    — «ушко», a strip in the facade plane, size_mm wide;
+//   ear    — a strip on angle brackets, flush with the facades, size_mm wide;
 //   return — a plank standing on edge, size_mm deep, seen as thickness_mm;
 //   panel  — a full side panel from floor to top, seen as thickness_mm; it is
 //            over_mm deeper than the product (without over_mm, flush with facades);
 //   none   — nothing on this side.
 export const TRIM_SIDE_TYPES = Object.freeze([
-  ["ear","Ушко"],["return","Планка в глубину"],["panel","Боковая стенка целиком"],["none","Ничего"]
+  ["ear","Планка на уголке"],["return","Планка в глубину"],["panel","Боковая стенка целиком"],["none","Ничего"]
 ]);
-export const TRIM_SIDE_DEFAULTS = Object.freeze({ear_mm:30,return_mm:70,thickness_mm:18,over_mm:20,corner_mm:30});
+export const TRIM_SIDE_DEFAULTS = Object.freeze({ear_mm:30,return_mm:70,thickness_mm:18,over_mm:20});
 const trimSize=(v,fallback)=>v!==null&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0?round1(Math.min(300,Number(v))):fallback;
 
 function sanitizeTrimSide(value) {
@@ -110,9 +110,7 @@ export function sanitizeCombinaTrim(value) {
   if(value?.enabled!==true)return null;
   const left=sanitizeTrimSide(value.left), right=sanitizeTrimSide(value.right);
   return {enabled:true,side_mm:trimSize(value.side_mm,30),top_mm:trimSize(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight",
-    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}
-      // «Уголок»: the top strip plus a second one lying on the roof behind it.
-      :value.topCorner?{topCorner:{depth_mm:trimSize(value.topCorner.depth_mm,TRIM_SIDE_DEFAULTS.corner_mm)}}:{})};
+    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}:{})};
 }
 /** What is really mounted: visible widths of both sides and the height of the top strip. */
 export function combinaTrimEdges(value) {
@@ -122,7 +120,7 @@ export function combinaTrimEdges(value) {
     const item=saved??{type:"ear",size_mm:trim.side_mm};
     return {...item,width:item.type==="none"?0:item.type==="ear"?item.size_mm:item.thickness_mm};
   };
-  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped",...(trim.topCorner?{corner_mm:trim.topCorner.depth_mm}:{})};
+  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped"};
 }
 export function combinaOuterDimensions(group) {
   const {left,right,top}=combinaTrimEdges(group?.trim);
@@ -313,7 +311,7 @@ export function validateCombina(draft, thickness = 17) {
   }
   if (!draft.columns.some(col=>col.rows?.some((_,j)=>!col.emptyRows?.[j]))) errors.push("В комбине должен оставаться хотя бы один шкаф.");
   if (draft.columns.reduce((s,col)=>s+(col.rows?.length||0),0)>100) errors.push("В прототипе не более 100 корпусов в одном изделии.");
-  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm,...(draft.trim.topCorner?[draft.trim.topCorner.depth_mm]:[])]),
+  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm]),
     ...[draft.trim.left,draft.trim.right].flatMap(side=>[side?.size_mm,side?.thickness_mm].filter(v=>v!==undefined))]:[];
   if(!trimSizes.every(v=>valid(v)&&Number(v)<=300)) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
   if([draft.trim?.left,draft.trim?.right].some(side=>draft.trim?.enabled&&side?.type==="panel"&&side.over_mm!==undefined&&!validOver(side.over_mm))) errors.push("Вынос боковой стенки должен быть от 0 до 300 мм.");

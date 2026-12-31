@@ -131,24 +131,21 @@ export function renderCombinaIsometric(group, {
 
   const trim=combinaTrimGeometry(group);
   if(trim){
-    const t=Math.max(0,Number(project.materialThickness_mm)||17);
     const paint=modulePaint(project.moduleAppearance);
     const point=(x,y,z=0)=>[round1(x+DEPTH_SHIFT*z),round1(FRONT_SLOPE*x+y-height-DEPTH_SLOPE*z)];
     const pts=coords=>coords.map(a=>point(...a).join(",")).join(" ");
     lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
     const behind=[];
+    // Every strip starts in the facade plane, in front of the cabinets.
+    const face=boardFrontThickness(group);
     const reach=kind=>{
       const spec=trim.sides[kind];
-      return spec?.type==="panel"?[-(spec.over_mm??boardFrontThickness(group)),depth]:[0,spec?.type==="return"?Math.min(depth,spec.size_mm):t];
+      return spec?.type==="panel"?[-(spec.over_mm??face),depth]:[-face,spec?.type==="return"?Math.min(depth,spec.size_mm-face):0];
     };
-    // The second strip of a corner lies on the roof behind the face strip.
-    const face=boardFrontThickness(group);
-    const planks=trim.entries.flatMap(plank=>plank.kind==="top"&&trim.corner>face
-      ?[{...plank,kind:"top-leg",y:plank.y+Math.max(0,plank.h-face),h:Math.min(plank.h,face),z:[face,trim.corner],corners:[]},{...plank,z:[0,face]}]:[plank]);
     // The right side is nearest to the viewer and hides the end of the top strip.
-    planks.sort((a,b)=>Number(a.kind==="right")-Number(b.kind==="right"));
+    const planks=[...trim.entries].sort((a,b)=>Number(a.kind==="right")-Number(b.kind==="right"));
     for(const plank of planks){
-      const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=plank.z??reach(plank.kind);
+      const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=reach(plank.kind);
       for(const a of [[x,y,n],[X,y,n],[X,Y,n],[x,Y,n],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]]){
         const [u,v]=point(...a);
         xMin=Math.min(xMin,u); xMax=Math.max(xMax,u);

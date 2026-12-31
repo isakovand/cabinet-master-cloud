@@ -1882,12 +1882,12 @@
     return draft.differentHeights ? Math.max(0, ...draft.columns.map(combinaColumnHeight)) : Number(draft.height);
   }
   var TRIM_SIDE_TYPES = Object.freeze([
-    ["ear", "\u0423\u0448\u043A\u043E"],
+    ["ear", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435"],
     ["return", "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443"],
     ["panel", "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430 \u0446\u0435\u043B\u0438\u043A\u043E\u043C"],
     ["none", "\u041D\u0438\u0447\u0435\u0433\u043E"]
   ]);
-  var TRIM_SIDE_DEFAULTS = Object.freeze({ ear_mm: 30, return_mm: 70, thickness_mm: 18, over_mm: 20, corner_mm: 30 });
+  var TRIM_SIDE_DEFAULTS = Object.freeze({ ear_mm: 30, return_mm: 70, thickness_mm: 18, over_mm: 20 });
   var trimSize = (v, fallback) => v !== null && v !== "" && Number.isFinite(Number(v)) && Number(v) > 0 ? round1(Math.min(300, Number(v))) : fallback;
   function sanitizeTrimSide(value) {
     if (!value || !TRIM_SIDE_TYPES.some(([type]) => type === value.type)) return null;
@@ -1909,7 +1909,7 @@
       mode: value.mode === "stepped" ? "stepped" : "straight",
       ...left ? { left } : {},
       ...right2 ? { right: right2 } : {},
-      ...value.top === false ? { top: false } : value.topCorner ? { topCorner: { depth_mm: trimSize(value.topCorner.depth_mm, TRIM_SIDE_DEFAULTS.corner_mm) } } : {}
+      ...value.top === false ? { top: false } : {}
     };
   }
   function combinaTrimEdges(value) {
@@ -1919,7 +1919,7 @@
       const item2 = saved ?? { type: "ear", size_mm: trim.side_mm };
       return { ...item2, width: item2.type === "none" ? 0 : item2.type === "ear" ? item2.size_mm : item2.thickness_mm };
     };
-    return { left: side(trim.left), right: side(trim.right), top: trim.top === false ? 0 : trim.top_mm, stepped: trim.mode === "stepped", ...trim.topCorner ? { corner_mm: trim.topCorner.depth_mm } : {} };
+    return { left: side(trim.left), right: side(trim.right), top: trim.top === false ? 0 : trim.top_mm, stepped: trim.mode === "stepped" };
   }
   function combinaOuterDimensions(group) {
     const { left, right: right2, top: top2 } = combinaTrimEdges(group?.trim);
@@ -2095,7 +2095,7 @@
     if (draft.columns.reduce((s, col) => s + (col.rows?.length || 0), 0) > 100) errors.push("\u0412 \u043F\u0440\u043E\u0442\u043E\u0442\u0438\u043F\u0435 \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 100 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u0432 \u043E\u0434\u043D\u043E\u043C \u0438\u0437\u0434\u0435\u043B\u0438\u0438.");
     const trimSizes = draft.trim?.enabled ? [
       ...draft.trim.left && draft.trim.right ? [] : [draft.trim.side_mm],
-      ...draft.trim.top === false ? [] : [draft.trim.top_mm, ...draft.trim.topCorner ? [draft.trim.topCorner.depth_mm] : []],
+      ...draft.trim.top === false ? [] : [draft.trim.top_mm],
       ...[draft.trim.left, draft.trim.right].flatMap((side) => [side?.size_mm, side?.thickness_mm].filter((v) => v !== void 0))
     ] : [];
     if (!trimSizes.every((v) => valid(v) && Number(v) <= 300)) errors.push("\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A \u0434\u043E\u043B\u0436\u043D\u044B \u0431\u044B\u0442\u044C \u043E\u0442 0,1 \u0434\u043E 300 \u043C\u043C.");
@@ -2789,7 +2789,7 @@
   function combinaTrimGeometry(group) {
     if (!group?.trim?.enabled) return null;
     const width = Number(group.width), height = Number(group.height);
-    const { left: leftSide, right: rightSide, top: top2, stepped, corner_mm } = combinaTrimEdges(group.trim);
+    const { left: leftSide, right: rightSide, top: top2, stepped } = combinaTrimEdges(group.trim);
     const left = leftSide.width, right2 = rightSide.width, side = Math.max(left, right2) || TRIM_SIDE_DEFAULTS.ear_mm;
     const columns = group.skyline || group.columns || [];
     const entries = [];
@@ -2819,7 +2819,7 @@
         add("top", col.x, level(col) - top2, col.width, top2, corners2);
       }
     }
-    return { left, right: right2, top: top2, corner: corner_mm || 0, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
+    return { left, right: right2, top: top2, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
   }
   function trimOutline(rect) {
     const { x, y, w, h, corners: corners2 } = rect, X = x + w, Y = y + h;
@@ -3886,7 +3886,7 @@
     });
   }
   var SIDE_NAMES = { left: "\u043B\u0435\u0432\u0430\u044F", right: "\u043F\u0440\u0430\u0432\u0430\u044F" };
-  var PLANK_NAMES = { ear: "\u0423\u0448\u043A\u043E", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
+  var PLANK_NAMES = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
   function combinaFrontParts(group, project, slideSettings) {
     const plan = planCombinaFronts(group);
     if (!plan) return combinaBoardParts(group, project);
@@ -3911,19 +3911,14 @@
         push(
           `auto:${firstCell(column)}:front-trim:${side}`,
           firstCell(column),
-          `${PLANK_NAMES[spec.type]} ${spec.type === "ear" ? { left: "\u043B\u0435\u0432\u043E\u0435", right: "\u043F\u0440\u0430\u0432\u043E\u0435" }[side] : SIDE_NAMES[side]}`,
+          `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[side]}`,
           width,
           (stepped ? column.height : group.height) + plan.edges.top,
           sheet,
           "trim"
         );
       }
-      const corner = plan.edges.corner_mm ?? 0, leg = round1(corner - outer.thickness_mm);
-      if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) => {
-        const owner = firstCell(column), tail = stepped ? index + 1 : "";
-        push(`auto:${owner}:front-trim:top${tail}`, owner, corner ? "\u0423\u0433\u043E\u043B\u043E\u043A \u0441\u0432\u0435\u0440\u0445\u0443, \u043B\u0438\u0446\u0435\u0432\u0430\u044F \u043F\u043B\u0430\u043D\u043A\u0430" : "\u041A\u0430\u0440\u043D\u0438\u0437, \u0432\u0435\u0440\u0445\u043D\u044F\u044F \u043F\u043B\u0430\u043D\u043A\u0430", column.width, plan.edges.top, outer, "trim");
-        if (leg > 0) push(`auto:${owner}:front-trim:top-leg${tail}`, owner, "\u0423\u0433\u043E\u043B\u043E\u043A \u0441\u0432\u0435\u0440\u0445\u0443, \u043F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u043A\u0440\u044B\u0448\u0435", column.width, leg, outer, "trim");
-      });
+      if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) => push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0432\u0435\u0440\u0445\u043D\u044F\u044F", column.width, plan.edges.top, outer, "trim"));
     }
     return [...parts, ...combinaBoardParts(group, project)];
   }
@@ -4340,22 +4335,20 @@
     }
     const trim = combinaTrimGeometry(group);
     if (trim) {
-      const t = Math.max(0, Number(project.materialThickness_mm) || 17);
       const paint = modulePaint(project.moduleAppearance);
       const point = (x, y, z = 0) => [round1(x + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x + y - height - DEPTH_SLOPE * z)];
       const pts = (coords) => coords.map((a) => point(...a).join(",")).join(" ");
       lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
       const behind = [];
+      const face = boardFrontThickness(group);
       const reach = (kind) => {
         const spec = trim.sides[kind];
-        return spec?.type === "panel" ? [-(spec.over_mm ?? boardFrontThickness(group)), depth] : [0, spec?.type === "return" ? Math.min(depth, spec.size_mm) : t];
+        return spec?.type === "panel" ? [-(spec.over_mm ?? face), depth] : [-face, spec?.type === "return" ? Math.min(depth, spec.size_mm - face) : 0];
       };
-      const face = boardFrontThickness(group);
-      const planks = trim.entries.flatMap((plank) => plank.kind === "top" && trim.corner > face ? [{ ...plank, kind: "top-leg", y: plank.y + Math.max(0, plank.h - face), h: Math.min(plank.h, face), z: [face, trim.corner], corners: [] }, { ...plank, z: [0, face] }] : [plank]);
-      planks.sort((a, b) => Number(a.kind === "right") - Number(b.kind === "right"));
+      const planks = [...trim.entries].sort((a, b) => Number(a.kind === "right") - Number(b.kind === "right"));
       for (const plank of planks) {
-        const { x, y, w, h } = plank, X = x + w, Y = y + h, [n, t2] = plank.z ?? reach(plank.kind);
-        for (const a of [[x, y, n], [X, y, n], [X, Y, n], [x, Y, n], [x, y, t2], [X, y, t2], [X, Y, t2], [x, Y, t2]]) {
+        const { x, y, w, h } = plank, X = x + w, Y = y + h, [n, t] = reach(plank.kind);
+        for (const a of [[x, y, n], [X, y, n], [X, Y, n], [x, Y, n], [x, y, t], [X, y, t], [X, Y, t], [x, Y, t]]) {
           const [u, v] = point(...a);
           xMin = Math.min(xMin, u);
           xMax = Math.max(xMax, u);
@@ -4363,7 +4356,7 @@
           yMax = Math.max(yMax, v);
         }
         const target = plank.kind === "left" && trim.sides.left.type !== "ear" ? behind : lines;
-        target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x, y, n], [X, y, n], [X, y, t2], [x, y, t2]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X, y, n], [X, Y, n], [X, Y, t2], [X, y, t2]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT * n)} ${round1(-height - DEPTH_SLOPE * n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+        target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x, y, n], [X, y, n], [X, y, t], [x, y, t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT * n)} ${round1(-height - DEPTH_SLOPE * n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
       }
       lines.push("</g>");
       if (behind.length) lines.unshift(`<g data-combina-trim="behind" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${behind.join("")}</g>`);
@@ -5162,15 +5155,15 @@
       const item2 = trimSide(trim, side);
       return `<fieldset class="trim-side"><legend>${label}</legend>
       <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A</span><select data-trim-type="${side}">${TRIM_SIDE_TYPES.map(([type, name2]) => `<option value="${type}"${type === item2.type ? " selected" : ""}>${name2}</option>`).join("")}</select></label>
-      ${item2.type === "ear" ? input("\u0428\u0438\u0440\u0438\u043D\u0430 \u0443\u0448\u043A\u0430, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
+      ${item2.type === "ear" ? input("\u0428\u0438\u0440\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
       ${item2.type === "return" ? input("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
       ${item2.type === "panel" ? input("\u0413\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0430, \u043C\u043C", item2.over_mm ?? facadeThickness, `data-trim-size="${side}:over_mm"`, 0) : ""}
       ${item2.type === "return" || item2.type === "panel" ? thicknessFields(side, item2.thickness_mm) : ""}</fieldset>`;
     }).join("")}</div>
   <fieldset class="trim-side"><legend>\u0421\u0432\u0435\u0440\u0445\u0443</legend>
-    <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0445</span><select data-trim-top>${option2("strip", "\u041F\u043B\u0430\u043D\u043A\u0430", trim.top !== false && !trim.topCorner)}${option2("corner", "\u0423\u0433\u043E\u043B\u043E\u043A", trim.top !== false && !!trim.topCorner)}${option2("none", "\u041D\u0438\u0447\u0435\u0433\u043E", trim.top === false)}</select></label>
-    ${trim.top === false ? "" : input(trim.topCorner ? "\u0412\u044B\u0441\u043E\u0442\u0430 \u0443\u0433\u043E\u043B\u043A\u0430, \u043C\u043C" : "\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", trim.top_mm, "data-trim-top-size")}
-    ${trim.top === false || !trim.topCorner ? "" : input("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0430, \u043C\u043C", trim.topCorner.depth_mm, "data-trim-corner-depth")}</fieldset>`;
+    <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0445</span><select data-trim-top>${option2("strip", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", trim.top !== false)}${option2("none", "\u041D\u0438\u0447\u0435\u0433\u043E", trim.top === false)}</select></label>
+    ${trim.top === false ? "" : input("\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", trim.top_mm, "data-trim-top-size")}</fieldset>
+  <p class="vc-hint">\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0441\u0442\u043E\u0438\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438.</p>`;
   }
   function applyTrimField(trim, el, thickness2) {
     for (const side of ["left", "right"]) if (!trim[side]) trim[side] = trimSide(trim, side);
@@ -5189,15 +5182,9 @@
     }
     if (el.hasAttribute("data-trim-top")) {
       delete trim.top;
-      delete trim.topCorner;
       if (el.value === "none") trim.top = false;
       else if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
-      if (el.value === "corner") trim.topCorner = { depth_mm: TRIM_SIDE_DEFAULTS.corner_mm };
       return true;
-    }
-    if (el.hasAttribute("data-trim-corner-depth")) {
-      trim.topCorner.depth_mm = el.value === "" ? "" : Number(el.value);
-      return false;
     }
     if (el.hasAttribute("data-trim-top-size")) {
       trim.top_mm = el.value === "" ? "" : Number(el.value);
@@ -5245,11 +5232,11 @@
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
         <div data-cf-cell></div>
-        <details class="vc-advanced"><summary>\u0411\u043E\u043A\u0430 \u0438 \u043A\u0430\u0440\u043D\u0438\u0437</summary><div data-cf-trim></div></details>
+        <details class="vc-advanced"><summary>\u0411\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445</summary><div data-cf-trim></div></details>
         <details class="vc-advanced"><summary>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \u0438 \u0442\u043E\u043B\u0449\u0438\u043D\u0430 \xB7 <span data-cf-material-title></span></summary><div data-cf-material></div></details>
         <details class="vc-advanced"><summary>\u0417\u0430\u0437\u043E\u0440\u044B \xB7 <span data-cf-gap-title></span></summary><div class="ds-offsets">
-          ${[["gap_mm", "\u041C\u0435\u0436\u0434\u0443 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"], ["side_mm", "\u041E\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A"], ["top_mm", "\u041E\u0442 \u043A\u0430\u0440\u043D\u0438\u0437\u0430"], ["bottom_mm", "\u0421\u043D\u0438\u0437\u0443"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
-          <p class="vc-hint">\u0413\u0434\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \u0438\u043B\u0438 \u043A\u0430\u0440\u043D\u0438\u0437\u0430 \u043D\u0435\u0442, \u0444\u0430\u0441\u0430\u0434 \u0438\u0434\u0451\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p></div></details>
+          ${[["gap_mm", "\u041C\u0435\u0436\u0434\u0443 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"], ["side_mm", "\u041E\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A"], ["top_mm", "\u041E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u043B\u0430\u043D\u043A\u0438"], ["bottom_mm", "\u0421\u043D\u0438\u0437\u0443"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
+          <p class="vc-hint">\u0413\u0434\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \u043D\u0435\u0442, \u0444\u0430\u0441\u0430\u0434 \u0438\u0434\u0451\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p></div></details>
       </div>
       <div class="drawer-set-preview" data-cf-preview></div>
       <div class="drawer-set-result" role="status"><div class="vc-errors" data-cf-error hidden></div><div data-cf-note></div></div>
@@ -5283,7 +5270,7 @@
     </div>`;
     }
     function renderTrim() {
-      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u043A\u0430\u0440\u043D\u0438\u0437 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
+      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
     }
     function renderMaterial() {
       const { outer, inner } = draft.settings;

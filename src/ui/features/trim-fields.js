@@ -17,7 +17,7 @@ function thicknessFields(side, value) {
   return `<label class="field"><span>Толщина</span><select data-trim-thickness="${side}">${TRIM_THICKNESSES.map(t => option(t, `${String(t).replace(".", ",")} мм`, t === value)).join("")}${option("", "Своя", own)}</select></label>
       ${own ? input("Своя толщина, мм", value, `data-trim-size="${side}:thickness_mm"`) : ""}`;
 }
-/** До раздельных боков обе планки были ушками одной ширины. */
+/** До раздельных боков обе планки были планками на уголке одной ширины. */
 export const trimSide = (trim, side) => trim[side] ?? { type: "ear", size_mm: trim.side_mm };
 
 /** Общие поля планок для «Разбивки» и мастера фасадов. */
@@ -26,15 +26,15 @@ export function renderTrimFields(trim, facadeThickness = TRIM_SIDE_DEFAULTS.thic
     const item = trimSide(trim, side);
     return `<fieldset class="trim-side"><legend>${label}</legend>
       <label class="field"><span>Что закрывает бок</span><select data-trim-type="${side}">${TRIM_SIDE_TYPES.map(([type, name]) => `<option value="${type}"${type === item.type ? " selected" : ""}>${name}</option>`).join("")}</select></label>
-      ${item.type === "ear" ? input("Ширина ушка, мм", item.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
+      ${item.type === "ear" ? input("Ширина планки, мм", item.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
       ${item.type === "return" ? input("Глубина планки, мм", item.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
       ${item.type === "panel" ? input("Глубже корпуса на, мм", item.over_mm ?? facadeThickness, `data-trim-size="${side}:over_mm"`, 0) : ""}
       ${item.type === "return" || item.type === "panel" ? thicknessFields(side, item.thickness_mm) : ""}</fieldset>`;
   }).join("")}</div>
   <fieldset class="trim-side"><legend>Сверху</legend>
-    <label class="field"><span>Что закрывает верх</span><select data-trim-top>${option("strip", "Планка", trim.top !== false && !trim.topCorner)}${option("corner", "Уголок", trim.top !== false && !!trim.topCorner)}${option("none", "Ничего", trim.top === false)}</select></label>
-    ${trim.top === false ? "" : input(trim.topCorner ? "Высота уголка, мм" : "Высота планки, мм", trim.top_mm, "data-trim-top-size")}
-    ${trim.top === false || !trim.topCorner ? "" : input("Глубина уголка, мм", trim.topCorner.depth_mm, "data-trim-corner-depth")}</fieldset>`;
+    <label class="field"><span>Что закрывает верх</span><select data-trim-top>${option("strip", "Планка на уголке", trim.top !== false)}${option("none", "Ничего", trim.top === false)}</select></label>
+    ${trim.top === false ? "" : input("Высота планки, мм", trim.top_mm, "data-trim-top-size")}</fieldset>
+  <p class="vc-hint">Планка на уголке стоит вровень с фасадами.</p>`;
 }
 
 /** true — изменился состав полей, их нужно перерисовать; false — только размер; null — не наше поле. */
@@ -48,13 +48,11 @@ export function applyTrimField(trim, el, thickness) {
     return false;
   }
   if (el.hasAttribute("data-trim-top")) {
-    delete trim.top; delete trim.topCorner;
+    delete trim.top;
     if (el.value === "none") trim.top = false;
     else if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
-    if (el.value === "corner") trim.topCorner = { depth_mm: TRIM_SIDE_DEFAULTS.corner_mm };
     return true;
   }
-  if (el.hasAttribute("data-trim-corner-depth")) { trim.topCorner.depth_mm = el.value === "" ? "" : Number(el.value); return false; }
   if (el.hasAttribute("data-trim-top-size")) { trim.top_mm = el.value === "" ? "" : Number(el.value); return false; }
   return null;
 }

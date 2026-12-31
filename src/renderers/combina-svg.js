@@ -15,7 +15,7 @@ import { TRIM_SIDE_DEFAULTS, combinaSetback, combinaTrimEdges } from "../domain/
 export function combinaTrimGeometry(group) {
   if (!group?.trim?.enabled) return null;
   const width=Number(group.width), height=Number(group.height);
-  const {left:leftSide,right:rightSide,top,stepped,corner_mm}=combinaTrimEdges(group.trim);
+  const {left:leftSide,right:rightSide,top,stepped}=combinaTrimEdges(group.trim);
   const left=leftSide.width, right=rightSide.width, side=Math.max(left,right)||TRIM_SIDE_DEFAULTS.ear_mm;
   const columns=group.skyline || group.columns || [];
   const entries=[];
@@ -45,7 +45,7 @@ export function combinaTrimGeometry(group) {
       add("top",col.x,level(col)-top,col.width,top,corners);
     }
   }
-  return {left,right,top,corner:corner_mm||0,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
+  return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
 }
 
 // Round only the specified outward corners, not the cabinet/trim seams.

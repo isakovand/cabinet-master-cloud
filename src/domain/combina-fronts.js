@@ -336,7 +336,7 @@ function innerFronts(module, project, slideSettings) {
 }
 
 const SIDE_NAMES = { left: "левая", right: "правая" };
-const PLANK_NAMES = { ear: "Ушко", return: "Планка в глубину", panel: "Боковая стенка" };
+const PLANK_NAMES = { ear: "Планка на уголке", return: "Планка в глубину", panel: "Боковая стенка" };
 
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
 export function combinaFrontParts(group, project, slideSettings) {
@@ -364,16 +364,11 @@ export function combinaFrontParts(group, project, slideSettings) {
       const width = spec.type === "ear" ? spec.width : spec.type === "return" ? spec.size_mm : group.depth + (spec.over_mm ?? outer.thickness_mm);
       // Стенка или планка другой толщины режется из другого листа.
       const sheet = spec.type === "ear" || near(spec.thickness_mm, outer.thickness_mm) ? outer : { ...outer, thickness_mm: spec.thickness_mm, label: `${plan.settings.outer.name} ${round1(spec.thickness_mm)} мм` };
-      push(`auto:${firstCell(column)}:front-trim:${side}`, firstCell(column), `${PLANK_NAMES[spec.type]} ${spec.type === "ear" ? { left: "левое", right: "правое" }[side] : SIDE_NAMES[side]}`,
+      push(`auto:${firstCell(column)}:front-trim:${side}`, firstCell(column), `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[side]}`,
         width, (stepped ? column.height : group.height) + plan.edges.top, sheet, "trim");
     }
-    const corner = plan.edges.corner_mm ?? 0, leg = round1(corner - outer.thickness_mm);
-    if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) => {
-      const owner = firstCell(column), tail = stepped ? index + 1 : "";
-      push(`auto:${owner}:front-trim:top${tail}`, owner, corner ? "Уголок сверху, лицевая планка" : "Карниз, верхняя планка", column.width, plan.edges.top, outer, "trim");
-      // Вторая планка лежит на крыше за лицевой, вместе они дают глубину уголка.
-      if (leg > 0) push(`auto:${owner}:front-trim:top-leg${tail}`, owner, "Уголок сверху, планка на крыше", column.width, leg, outer, "trim");
-    });
+    if (plan.edges.top) (stepped ? tops : [{ width: group.width, cells: tops[0].cells }]).forEach((column, index) =>
+      push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "Планка на уголке верхняя", column.width, plan.edges.top, outer, "trim"));
   }
   return [...parts, ...combinaBoardParts(group, project)];
 }
