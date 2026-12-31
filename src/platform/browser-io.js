@@ -48,6 +48,28 @@ export function createBrowserIo({ windowRef, documentRef }) {
       link.remove();
       later(() => windowRef.URL.revokeObjectURL(url), 1000);
     },
+    /** SVG → PNG в размере width × height точек. */
+    svgToPng(svg, width, height) {
+      return new Promise((resolve, reject) => {
+        const image = new windowRef.Image();
+        image.onerror = () => reject(new Error("SVG image failed to load."));
+        image.onload = () => {
+          try {
+            const canvas = this.createCanvas(width, height);
+            canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+            canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG is empty.")), "image/png");
+          } catch (error) { reject(error); }
+        };
+        image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      });
+    },
+    /** Отправка файла через системное окно; null, если браузер так не умеет. */
+    fileSharer(type) {
+      const { navigator, File } = windowRef;
+      const pack = (blob, name) => ({ files: [new File([blob], name, { type })] });
+      try { if (!navigator?.share || !navigator.canShare?.(pack(new windowRef.Blob(["x"]), "x.png"))) return null; } catch { return null; }
+      return (blob, name) => navigator.share(pack(blob, name));
+    },
     readFileAsText(file) {
       if (typeof file.text === "function") return file.text();
       return new Promise((resolve, reject) => {

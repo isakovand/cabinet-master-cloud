@@ -142,7 +142,7 @@ export function planHinges(plan, group, project, insets = new Set()) {
     if (marks.length < 2) note("по высоте двери помещается только одна петля, такой фасад лучше сделать откидным или глухим.");
     if (marks.length < autoCount && marks.length > 1) note(`для этой двери (около ${Math.round(doorWeight(front.w, front.h, thickness))} кг) нужно петель: ${autoCount}.`);
     if (marks.length > 1 && marks.at(-1) - marks[0] < front.w - EPS) note("дверь шире, чем расстояние между крайними петлями, она может провисать.");
-    hinges.set(front, { side: front.hinge, marks, signed: marks.map(mark => signedMark(mark, front.h)), bad: problems.map(Boolean), manual: Boolean(manual), autoCount,
+    hinges.set(front, { side: front.hinge, marks, signed: marks.map(mark => signedMark(mark, front.h)), bad: problems.map(Boolean), issues: problems, manual: Boolean(manual), autoCount,
       half: Boolean(wall) && wall.overlay < t * .65, wide: front.modules.some(id => insets.has(id)) });
   }
   return { hinges, notes };

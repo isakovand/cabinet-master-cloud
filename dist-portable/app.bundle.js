@@ -1,15 +1,15 @@
 (() => {
   // src/ui/mobile-input.js
   var editableSelector = 'input:not([type]),input[type="text"],input[type="number"],input[type="search"],input[type="tel"],input[type="email"],input[type="url"],input[type="password"],textarea,[contenteditable="true"]';
-  function mobileInputViewport(layoutHeight, visualHeight, offsetTop = 0) {
-    const height = Math.max(1, Number(visualHeight) || Number(layoutHeight) || 1);
-    const top = Math.max(0, Number(offsetTop) || 0);
-    return { height, top, bottom: top + height, keyboardInset: Math.max(0, (Number(layoutHeight) || height) - (top + height)) };
+  function mobileInputViewport(layoutHeight2, visualHeight, offsetTop = 0) {
+    const height = Math.max(1, Number(visualHeight) || Number(layoutHeight2) || 1);
+    const top2 = Math.max(0, Number(offsetTop) || 0);
+    return { height, top: top2, bottom: top2 + height, keyboardInset: Math.max(0, (Number(layoutHeight2) || height) - (top2 + height)) };
   }
   function focusScrollDelta(rect, viewport, margin = 12) {
-    const top = viewport.top + margin, bottom = viewport.bottom - margin;
-    if (rect.top >= top && rect.bottom <= bottom) return 0;
-    const middle = (top + bottom) / 2;
+    const top2 = viewport.top + margin, bottom = viewport.bottom - margin;
+    if (rect.top >= top2 && rect.bottom <= bottom) return 0;
+    const middle = (top2 + bottom) / 2;
     return Math.round((rect.top + rect.bottom) / 2 - middle);
   }
   function bindMobileInputVisibility({ windowRef = window, documentRef = document } = {}) {
@@ -544,6 +544,7 @@
     height: 780,
     depth: 580
   };
+  var TRIM_THICKNESSES = Object.freeze([16.5, 17, 18]);
 
   // src/utils.js
   function displayMaterial(value) {
@@ -721,8 +722,8 @@
     if (scheme2.inset === true) return drawerSpace(module, materialThickness_mm);
     const t = Number(materialThickness_mm), { x, width } = moduleSections(module, t)[index];
     const left = index ? x - t / 2 : 0;
-    const right = index === sectionCount(module) - 1 ? Number(module.width_mm) : x + width + t / 2;
-    return { x: round1(left), width: round1(right - left) };
+    const right2 = index === sectionCount(module) - 1 ? Number(module.width_mm) : x + width + t / 2;
+    return { x: round1(left), width: round1(right2 - left) };
   }
   var hasGuides = (module) => Boolean(module.shelfGuidesEnabled && module.shelfGuides?.length);
   function drawerSectionProblem(module) {
@@ -735,7 +736,7 @@
   // src/domain/facades.js
   function copyFacades(value) {
     if (!Array.isArray(value?.rows) || !value.rows.length) return null;
-    const { top, bottom, left, right } = value;
+    const { top: top2, bottom, left, right: right2 } = value;
     const rows = value.rows.map((r) => ({
       height: r?.height,
       locked: r?.locked !== false,
@@ -744,10 +745,10 @@
       guide: r?.guide !== false
     }));
     return {
-      top,
+      top: top2,
       bottom,
       left,
-      right,
+      right: right2,
       rows,
       ...value.inset === true ? { inset: true } : {},
       ...value.referenceEdge === "top" || value.referenceEdge === "bottom" ? { referenceEdge: value.referenceEdge } : {},
@@ -816,15 +817,15 @@
   }
   var FACADE_GAP_MM = 3;
   function presetFacades(height, weights, { inset = false, thickness: thickness2 = DEFAULTS.materialThickness_mm, bottomThickness = thickness2 } = {}) {
-    const top = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right = inset ? 2 : 0;
-    const available = height - top - bottom - (inset ? thickness2 + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
+    const top2 = 4, bottom = inset ? 2 : 0, left = inset ? 2 : 0, right2 = inset ? 2 : 0;
+    const available = height - top2 - bottom - (inset ? thickness2 + bottomThickness : 0) - (weights.length - 1) * FACADE_GAP_MM;
     const total = weights.reduce((a, b) => a + b, 0);
     const largest = Math.max(...weights);
     return distributeFacades({
-      top,
+      top: top2,
       bottom,
       left,
-      right,
+      right: right2,
       ...inset ? { inset: true } : {},
       rows: weights.map((weight) => ({
         height: round1(available * weight / total),
@@ -851,13 +852,13 @@
     if (auto && remainder === null) return { error: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043D\u0435\u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B." };
     if (auto && remainder < 0) return { error: `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u043D\u0430 ${-remainder} \u043C\u043C.` };
     const resolved = auto ? { ...scheme2, [auto]: remainder } : scheme2;
-    const { top, bottom, left, right } = facadeInsets(resolved, thickness2, bottomThickness);
+    const { top: top2, bottom, left, right: right2 } = facadeInsets(resolved, thickness2, bottomThickness);
     const valid = validDimension;
     const space = facadeSpace(m, scheme2, thickness2);
-    const width = round1(space.width - left - right);
-    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top, bottom, left, right].every(valid) || width <= 0)
+    const width = round1(space.width - left - right2);
+    if (![resolved.top, resolved.bottom, resolved.left, resolved.right, top2, bottom, left, right2].every(valid) || width <= 0)
       return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0437\u0430\u0437\u043E\u0440\u044B \u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u0441\u043D\u0438\u0437\u0443." };
-    let cursor = top;
+    let cursor = top2;
     const fronts = [];
     for (const [index, r] of rows.entries()) {
       const gap2 = index === rows.length - 1 ? 0 : r.gap;
@@ -879,7 +880,7 @@
       axisOffset_mm: row.axis,
       order: selected.length - i
     }));
-    return { width, left: round1(space.x + left), top, bottom, right, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
+    return { width, left: round1(space.x + left), top: top2, bottom, right: right2, fronts, guides, ready: !!guides.length && selected.every((row) => row.axis !== null) };
   }
   function copyOpeningFacades(value, shelfCount = 100) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -1427,12 +1428,12 @@
   }
   var pointsKey = (points) => points.map((point) => `${point.x}:${point.y}`).sort().join("|");
   function partitionMachining(module, project, partitionIndex) {
-    const [left, right] = drillingFaces(module, project).filter((face2) => face2.partitionIndex === partitionIndex);
+    const [left, right2] = drillingFaces(module, project).filter((face2) => face2.partitionIndex === partitionIndex);
     if (!left) return { points: [], mirrored: false, note: "" };
-    const face = right.points.length ? right : left;
-    const other = face === right ? left : right;
+    const face = right2.points.length ? right2 : left;
+    const other = face === right2 ? left : right2;
     const name2 = left.title.split(",")[0];
-    const note = !other.points.length ? "" : pointsKey(left.points) === pointsKey(right.points) ? `${module.id}: ${name2}, \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0442. \u0412 \u0444\u0430\u0439\u043B \u0427\u041F\u0423 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u043E\u0434\u0438\u043D \u0440\u0430\u0437: \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043D\u0430\u0441\u043A\u0432\u043E\u0437\u044C \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0432\u0435\u0440\u043D\u0438\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u044C.` : `${module.id}: ${name2}, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0440\u0430\u0437\u043D\u0430\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D. \u0412 \u0444\u0430\u0439\u043B\u0435 \u0427\u041F\u0423 \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${partitionIndex + 1}, \u0432\u0442\u043E\u0440\u0443\u044E \u0441\u0442\u043E\u0440\u043E\u043D\u0443 \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043F\u043E \xABSVG \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438\xBB \u0438\u043B\u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043E\u0447\u043D\u043E\u043C\u0443 \u043B\u0438\u0441\u0442\u0443.`;
+    const note = !other.points.length ? "" : pointsKey(left.points) === pointsKey(right2.points) ? `${module.id}: ${name2}, \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0442. \u0412 \u0444\u0430\u0439\u043B \u0427\u041F\u0423 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u043E\u0434\u0438\u043D \u0440\u0430\u0437: \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043D\u0430\u0441\u043A\u0432\u043E\u0437\u044C \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0432\u0435\u0440\u043D\u0438\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u044C.` : `${module.id}: ${name2}, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u0440\u0430\u0437\u043D\u0430\u044F \u0441 \u0434\u0432\u0443\u0445 \u0441\u0442\u043E\u0440\u043E\u043D. \u0412 \u0444\u0430\u0439\u043B\u0435 \u0427\u041F\u0423 \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0447\u0430\u0441\u0442\u0438 ${partitionIndex + 1}, \u0432\u0442\u043E\u0440\u0443\u044E \u0441\u0442\u043E\u0440\u043E\u043D\u0443 \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u0435 \u043F\u043E \xABSVG \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0438\xBB \u0438\u043B\u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043E\u0447\u043D\u043E\u043C\u0443 \u043B\u0438\u0441\u0442\u0443.`;
     return { points: face.points, mirrored: face.mirrored, note };
   }
   function sectionShelfProblems(module, project) {
@@ -1604,7 +1605,8 @@
       const clean = String(value?.[key] ?? "").trim().slice(0, limit);
       return clean ? { [key]: clean } : {};
     };
-    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {} };
+    const skip = [...new Set(Array.isArray(value?.skip) ? value.skip : [])].filter((id) => typeof id === "string" && id.startsWith("auto:") && id.length <= 160).slice(0, 1e3);
+    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {}, ...skip.length ? { skip } : {} };
   }
   function sanitizeFrontSettings(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -1643,6 +1645,186 @@
     };
   }
 
+  // src/domain/block-layout.js
+  var EPS = 0.05;
+  var right = (b) => round1(b.x + b.w);
+  var top = (b) => round1(b.y + b.h);
+  var same = (a, b) => Math.abs(a - b) < EPS;
+  var crosses = (a1, a2, b1, b2) => Math.min(a2, b2) - Math.max(a1, b1) > EPS;
+  var crossX = (a, b) => crosses(a.x, right(a), b.x, right(b));
+  var crossY = (a, b) => crosses(a.y, top(a), b.y, top(b));
+  var isFloorBlock = (block) => Math.abs(block.y) < EPS;
+  var blocksAbove = (blocks, block) => blocks.filter((b) => b !== block && same(b.y, top(block)) && crossX(b, block));
+  var layoutWidth = (blocks) => Math.max(0, ...blocks.map(right));
+  var layoutHeight = (blocks) => Math.max(0, ...blocks.map(top));
+  function blocksOverlap(blocks) {
+    return blocks.some((a, i) => blocks.slice(i + 1).some((b) => crossX(a, b) && crossY(a, b)));
+  }
+  function layoutSections(blocks) {
+    const sections = [];
+    for (const block of [...blocks].sort((a, b) => a.x - b.x || b.y - a.y)) {
+      const last = sections.at(-1);
+      if (last && block.x < last.x + last.width - EPS) {
+        last.blocks.push(block);
+        last.width = round1(Math.max(last.x + last.width, right(block)) - last.x);
+      } else sections.push({ x: block.x, width: block.w, blocks: [block] });
+    }
+    return sections;
+  }
+  function layoutSkyline(blocks) {
+    const edges = [...new Set(blocks.flatMap((b) => [b.x, right(b)]))].sort((a, b) => a - b), line2 = [];
+    for (let i = 0; i < edges.length - 1; i += 1) {
+      const x = edges[i], end = edges[i + 1];
+      if (end - x < EPS) continue;
+      const over = blocks.filter((b) => crosses(b.x, right(b), x, end));
+      const height = Math.max(0, ...over.map(top)), roof = over.filter((b) => same(top(b), height)), last = line2.at(-1);
+      if (last && same(last.height, height)) {
+        last.width = round1(end - last.x);
+        roof.forEach((b) => {
+          if (!last.blocks.includes(b)) last.blocks.push(b);
+        });
+      } else line2.push({ x, width: round1(end - x), height, blocks: roof });
+    }
+    return line2;
+  }
+  function layoutColumns(blocks) {
+    const columns = layoutSections(blocks);
+    for (const column of columns) {
+      column.blocks.sort((a, b) => b.y - a.y);
+      let at = 0;
+      for (const block of [...column.blocks].reverse()) {
+        if (!same(block.x, column.x) || !same(block.w, column.width) || !same(block.y, at)) return null;
+        at = top(block);
+      }
+    }
+    return columns;
+  }
+  function selectionRect(blocks, keys) {
+    const chosen = blocks.filter((b) => keys.has(b.key));
+    if (!chosen.length) return null;
+    const x = Math.min(...chosen.map((b) => b.x)), y = Math.min(...chosen.map((b) => b.y));
+    const w = round1(Math.max(...chosen.map(right)) - x), h = round1(Math.max(...chosen.map(top)) - y);
+    const area2 = chosen.reduce((sum, b) => sum + b.w * b.h, 0);
+    return Math.abs(area2 - w * h) <= EPS * (w + h) ? { x, y, w, h } : null;
+  }
+  var floorBase = (chosen) => chosen.filter(isFloorBlock).sort((a, b) => a.x - b.x)[0]?.base;
+  function mergeBlocks(blocks, keys) {
+    const rect = selectionRect(blocks, keys), chosen = blocks.filter((b) => keys.has(b.key));
+    if (!rect || chosen.length < 2) return null;
+    const main = [...chosen].sort((a, b) => Number(!!a.empty) - Number(!!b.empty) || Number(!!a.board) - Number(!!b.board) || a.x - b.x || top(b) - top(a))[0];
+    const merged = { ...main, ...rect, base: floorBase(chosen), board: void 0 };
+    return { blocks: [...blocks.filter((b) => !keys.has(b.key)), merged], key: merged.key };
+  }
+  function splitBlocks(blocks, keys, axis, sizes, newBlock) {
+    const rect = selectionRect(blocks, keys), chosen = blocks.filter((b) => keys.has(b.key));
+    const total = axis === "x" ? rect?.w : rect?.h;
+    if (!rect || !sizes.length || sizes.some((s) => !(s > 0)) || !same(sizes.reduce((sum, s) => sum + s, 0), total)) return null;
+    const order = (a, b) => axis === "x" ? a.x - b.x || b.y - a.y : a.y - b.y || a.x - b.x;
+    const cabinets = chosen.filter((b) => !b.empty).sort(order), empty = !cabinets.length;
+    const sources = empty ? [...chosen].sort(order) : cabinets, base = floorBase(chosen);
+    const made = [];
+    let at = axis === "x" ? rect.x : rect.y;
+    for (const [i, size] of sizes.entries()) {
+      const place = axis === "x" ? { x: at, y: rect.y, w: round1(size), h: rect.h } : { x: rect.x, y: at, w: rect.w, h: round1(size) };
+      const source = sources[i] ?? { ...newBlock(made), depth: sources[0].depth, align: sources[0].align, empty };
+      made.push({ ...source, ...place, board: void 0, base: isFloorBlock(place) ? base : void 0 });
+      at = round1(at + size);
+    }
+    return { blocks: [...blocks.filter((b) => !keys.has(b.key)), ...made], keys: made.map((b) => b.key) };
+  }
+  var isRigid = (block, axis) => !!block.board && block.board.dir === "v" === (axis === "x");
+  function moveEdges(blocks, seeds, axis, delta) {
+    const across = axis === "x", start = (b) => across ? b.x : b.y, end = (b) => across ? right(b) : top(b), touch = across ? crossY : crossX;
+    const moved = { start: /* @__PURE__ */ new Set(), end: /* @__PURE__ */ new Set() }, queue = [...seeds], fixed = seeds.length === 1 ? seeds[0][0] : null;
+    while (queue.length) {
+      const [block, side] = queue.pop(), other = side === "end" ? "start" : "end";
+      if (moved[side].has(block)) continue;
+      moved[side].add(block);
+      const line2 = side === "end" ? end(block) : start(block);
+      for (const b of blocks) if (b !== block && touch(b, block) && same(side === "end" ? start(b) : end(b), line2)) queue.push([b, other]);
+      if (block !== fixed && isRigid(block, axis)) queue.push([block, other]);
+    }
+    const outer = across ? layoutWidth(blocks) : 0, seeded = new Set(seeds.map(([b]) => b));
+    if (blocks.some((b) => !seeded.has(b) && (moved.start.has(b) && same(start(b), 0) || across && moved.end.has(b) && same(end(b), outer)))) return void 0;
+    const next = blocks.map((b) => {
+      const from = moved.start.has(b) ? delta : 0, size = (moved.end.has(b) ? delta : 0) - from;
+      if (!from && !size) return b;
+      return across ? { ...b, x: round1(b.x + from), w: round1(b.w + size) } : { ...b, y: round1(b.y + from), h: round1(b.h + size) };
+    });
+    return next.some((b) => !(b.w > 0 && b.h > 0)) || blocksOverlap(next) ? null : next;
+  }
+  function resizeBlock(blocks, key, axis, size) {
+    const across = axis === "x", block = blocks.find((b) => b.key === key);
+    if (!block) return null;
+    const delta = round1(size - (across ? block.w : block.h));
+    if (!delta) return blocks;
+    const touch = across ? crossY : crossX, start = (b) => across ? b.x : b.y, end = (b) => across ? right(b) : top(b);
+    const after = blocks.some((b) => b !== block && same(start(b), end(block)) && touch(b, block));
+    const before = blocks.some((b) => b !== block && same(end(b), start(block)) && touch(b, block));
+    if (after) {
+      const next = moveEdges(blocks, [[block, "end"]], axis, delta);
+      if (next !== void 0 || !before) return next ?? null;
+    }
+    if (before) return moveEdges(blocks, [[block, "start"]], axis, -delta) ?? null;
+    return across ? resizeLayoutWidth(blocks, round1(layoutWidth(blocks) + delta)) : blocks.map((b) => b === block ? { ...b, h: round1(b.h + delta) } : b);
+  }
+  function resizeLayoutWidth(blocks, width) {
+    const total = layoutWidth(blocks), rigid = [];
+    for (const b of blocks.filter((b2) => isRigid(b2, "x")).sort((a, b2) => a.x - b2.x)) {
+      const last = rigid.at(-1);
+      if (last && b.x < last[1] + EPS) last[1] = Math.max(last[1], right(b));
+      else rigid.push([b.x, right(b)]);
+    }
+    const rigidTo = (x) => rigid.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(x, to) - from), 0);
+    const scale = (width - rigidTo(total)) / (total - rigidTo(total));
+    if (!(width > 0 && total > 0 && scale > 0)) return null;
+    const at = (x) => same(x, total) ? round1(width) : round1((x - rigidTo(x)) * scale + rigidTo(x));
+    return blocks.map((b) => ({ ...b, x: at(b.x), w: isRigid(b, "x") ? b.w : round1(at(right(b)) - at(b.x)) }));
+  }
+  function resizeLayoutHeight(blocks, height) {
+    const roof = blocks.filter((b) => !blocksAbove(blocks, b).length), delta = round1(height - layoutHeight(blocks));
+    if (!delta) return blocks;
+    if (!roof.some((b) => isRigid(b, "y"))) {
+      const next = blocks.map((b) => roof.includes(b) ? { ...b, h: round1(b.h + delta) } : b);
+      return next.some((b) => !(b.h > 0)) || blocksOverlap(next) ? null : next;
+    }
+    return moveEdges(blocks, roof.flatMap((b) => isRigid(b, "y") ? [[b, "end"], [b, "start"]] : [[b, "end"]]), "y", delta) ?? null;
+  }
+  var BOARD_SIDES = Object.freeze(["top", "bottom", "left", "right"]);
+  function addBoard(blocks, keys, side, board2) {
+    const rect = selectionRect(blocks, keys), t = round1(board2.thickness);
+    if (!rect || !BOARD_SIDES.includes(side) || !(t > 0)) return null;
+    const flat = side === "top" || side === "bottom", near2 = side === "bottom" || side === "left";
+    if (side === "bottom" && isFloorBlock(rect)) return null;
+    const place = flat ? { x: rect.x, y: near2 ? rect.y : round1(rect.y + rect.h - t), w: rect.w, h: t } : { x: near2 ? rect.x : round1(rect.x + rect.w - t), y: rect.y, w: t, h: rect.h };
+    const atSide = (b) => side === "top" ? same(top(b), top(rect)) : side === "bottom" ? same(b.y, rect.y) : side === "left" ? same(b.x, rect.x) : same(right(b), right(rect));
+    const next = blocks.map((b) => !keys.has(b.key) || !atSide(b) ? b : flat ? { ...b, y: near2 ? round1(b.y + t) : b.y, h: round1(b.h - t) } : { ...b, x: near2 ? round1(b.x + t) : b.x, w: round1(b.w - t) });
+    if (next.some((b) => !(b.w > 0 && b.h > 0)) || next.some((b, i) => b !== blocks[i] && b.board)) return null;
+    return [...next, {
+      key: board2.key,
+      id: board2.key,
+      empty: true,
+      ...place,
+      depth: board2.depth,
+      align: board2.align,
+      base: isFloorBlock(place) ? "body" : void 0,
+      board: { id: board2.id, dir: flat ? "h" : "v", material: board2.material, ...board2.flush ? { flush: true } : {}, ...board2.color ? { color: board2.color } : {} }
+    }];
+  }
+  function removeBoard(blocks, key) {
+    const board2 = blocks.find((b) => b.key === key && b.board);
+    if (!board2) return null;
+    const rest = blocks.filter((b) => b !== board2), flat = board2.board.dir === "h";
+    const sides = flat ? [[(b) => same(b.y, top(board2)) && crossX(b, board2), (b) => ({ ...b, y: board2.y, h: round1(b.h + board2.h) })], [(b) => same(top(b), board2.y) && crossX(b, board2), (b) => ({ ...b, h: round1(b.h + board2.h) })]] : [[(b) => same(b.x, right(board2)) && crossY(b, board2), (b) => ({ ...b, x: board2.x, w: round1(b.w + board2.w) })], [(b) => same(right(b), board2.x) && crossY(b, board2), (b) => ({ ...b, w: round1(b.w + board2.w) })]];
+    const area2 = (list) => list.reduce((sum, b) => sum + b.w * b.h, 0), wanted = area2(blocks);
+    for (const [touches, grow] of sides) {
+      if (rest.some((b) => touches(b) && b.board)) continue;
+      const next = rest.map((b) => touches(b) ? grow(b) : b);
+      if (!blocksOverlap(next) && Math.abs(area2(next) - wanted) < 1) return next;
+    }
+    return null;
+  }
+
   // src/domain/combina.js
   var LIMIT = 24;
   var COMBINA_BASE_HEIGHTS = Object.freeze({ legs: 100, pads: PAD_HEIGHT_MM, body: 0, pads7: 7, pads3old: 3, legacy: 0 });
@@ -1650,6 +1832,10 @@
   var combinaColumnBase = (draft, col) => combinaBaseMode(col.baseMode ?? draft.baseMode);
   function combinaFloorModuleBase(group, moduleId) {
     if (!group || !moduleId) return null;
+    if (group.free) {
+      const floor = group.baseline.find((cell) => cell.module.id === moduleId && !cell.module.empty);
+      return floor ? { index: floor.module.combina.column, mode: combinaBaseMode(floor.module.combina.baseMode) } : null;
+    }
     const index = group.columns.findIndex((col) => {
       const bottom = col.cells.at(-1)?.module;
       return bottom && !bottom.empty && bottom.id === moduleId;
@@ -1715,31 +1901,33 @@
     return draft.differentHeights ? Math.max(0, ...draft.columns.map(combinaColumnHeight)) : Number(draft.height);
   }
   var TRIM_SIDE_TYPES = Object.freeze([
-    ["ear", "\u0423\u0448\u043A\u043E"],
+    ["ear", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435"],
     ["return", "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443"],
-    ["panel", "\u041F\u043E\u043B\u043D\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430"],
+    ["panel", "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430 \u0446\u0435\u043B\u0438\u043A\u043E\u043C"],
     ["none", "\u041D\u0438\u0447\u0435\u0433\u043E"]
   ]);
-  var TRIM_SIDE_DEFAULTS = Object.freeze({ ear_mm: 30, return_mm: 70, thickness_mm: 18 });
+  var TRIM_SIDE_DEFAULTS = Object.freeze({ ear_mm: 30, return_mm: 70, thickness_mm: 18, over_mm: 20 });
   var trimSize = (v, fallback) => v !== null && v !== "" && Number.isFinite(Number(v)) && Number(v) > 0 ? round1(Math.min(300, Number(v))) : fallback;
   function sanitizeTrimSide(value) {
     if (!value || !TRIM_SIDE_TYPES.some(([type]) => type === value.type)) return null;
     return {
       type: value.type,
       ...value.type === "ear" || value.type === "return" ? { size_mm: trimSize(value.size_mm, value.type === "ear" ? TRIM_SIDE_DEFAULTS.ear_mm : TRIM_SIDE_DEFAULTS.return_mm) } : {},
-      ...value.type === "return" || value.type === "panel" ? { thickness_mm: trimSize(value.thickness_mm, TRIM_SIDE_DEFAULTS.thickness_mm) } : {}
+      ...value.type === "return" || value.type === "panel" ? { thickness_mm: trimSize(value.thickness_mm, TRIM_SIDE_DEFAULTS.thickness_mm) } : {},
+      ...value.type === "panel" && validOver(value.over_mm) ? { over_mm: round1(Number(value.over_mm)) } : {}
     };
   }
+  var validOver = (v) => v !== null && v !== void 0 && v !== "" && Number(v) >= 0 && Number(v) <= 300;
   function sanitizeCombinaTrim(value) {
     if (value?.enabled !== true) return null;
-    const left = sanitizeTrimSide(value.left), right = sanitizeTrimSide(value.right);
+    const left = sanitizeTrimSide(value.left), right2 = sanitizeTrimSide(value.right);
     return {
       enabled: true,
       side_mm: trimSize(value.side_mm, 30),
       top_mm: trimSize(value.top_mm, 30),
       mode: value.mode === "stepped" ? "stepped" : "straight",
       ...left ? { left } : {},
-      ...right ? { right } : {},
+      ...right2 ? { right: right2 } : {},
       ...value.top === false ? { top: false } : {}
     };
   }
@@ -1753,12 +1941,21 @@
     return { left: side(trim.left), right: side(trim.right), top: trim.top === false ? 0 : trim.top_mm, stepped: trim.mode === "stepped" };
   }
   function combinaOuterDimensions(group) {
-    const { left, right, top } = combinaTrimEdges(group?.trim);
-    return { width: round1(group.width + left.width + right.width), height: round1(group.height + top), depth: group.depth };
+    const { left, right: right2, top: top2 } = combinaTrimEdges(group?.trim);
+    return { width: round1(group.width + left.width + right2.width), height: round1(group.height + top2), depth: combinaDepth(group, Math.max(left.over_mm || 0, right2.over_mm || 0)) };
+  }
+  function combinaDepth(group, over = 0) {
+    let near2 = -over, far = Number(group.depth);
+    for (const board2 of group.boards || []) {
+      const at = combinaSetback(group, board2);
+      near2 = Math.min(near2, at);
+      far = Math.max(far, at + Number(board2.depth_mm));
+    }
+    return round1(far - near2);
   }
   function combinaInputDimensions(draft) {
     const envelope = combinaOuterDimensions({ width: Number(draft.width), height: combinaDraftOuterHeight(draft), depth: Number(draft.depth), trim: draft.trim });
-    return draft.dimensionMode === "opening" ? envelope : { width: Number(draft.width), height: combinaDraftHeight(draft), depth: Number(draft.depth) };
+    return draft.dimensionMode === "opening" ? { ...envelope, depth: Number(draft.depth) } : { width: Number(draft.width), height: combinaDraftHeight(draft), depth: Number(draft.depth) };
   }
   function combinaWidthWeight(value) {
     const raw = String(value ?? "").trim().replace(",", ".");
@@ -1779,8 +1976,8 @@
     });
   }
   function setCombinaInputWidth(draft, value) {
-    const { left, right } = combinaTrimEdges(draft.dimensionMode === "opening" ? draft.trim : null);
-    draft.width = value === "" ? "" : round1(Number(value) - left.width - right.width);
+    const { left, right: right2 } = combinaTrimEdges(draft.dimensionMode === "opening" ? draft.trim : null);
+    draft.width = value === "" ? "" : round1(Number(value) - left.width - right2.width);
     distributeCombinaWidths(draft);
   }
   function setCombinaInputHeight(draft, value) {
@@ -1798,6 +1995,12 @@
       draft.columns.forEach((c) => setCombinaColumnHeight(c, n));
     }
   }
+  var combinaDepthAlign = (module) => module?.combina?.depthAlign === "back" ? "back" : "front";
+  var combinaSetback = (group, module) => combinaDepthAlign(module) === "back" && (!module.empty || module.board) ? round1(Math.max(module.board ? -Infinity : 0, group.depth - module.depth_mm)) : 0;
+  function sanitizeBlockPosition(value) {
+    const x = value?.x_mm, y = value?.y_mm;
+    return [x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1e5) ? { x_mm: round1(x), y_mm: round1(y) } : null;
+  }
   function sanitizeCombinaMeta(value) {
     if (!value || typeof value.id !== "string" || !value.id || value.id.length > 100) return null;
     if (!Number.isInteger(value.column) || value.column < 0 || value.column >= LIMIT || !Number.isInteger(value.row) || value.row < 0 || value.row >= LIMIT) return null;
@@ -1809,6 +2012,8 @@
       name: String(value.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430").slice(0, 80),
       column: value.column,
       row: value.row,
+      ...value.depthAlign === "back" ? { depthAlign: "back" } : {},
+      ...sanitizeBlockPosition(value.block) ? { block: sanitizeBlockPosition(value.block) } : {},
       ...baseMode !== "legacy" ? { baseMode, base_mm } : {},
       ...(value.extension_mm === BASE_SIDE_EXTENSION_MM || corrected) && baseMode === "pads" && base_mm === PAD_HEIGHT_MM ? { extension_mm: BASE_SIDE_EXTENSION_MM } : {},
       ...value.dimensionMode === "opening" || value.dimensionMode === "cabinet" ? { dimensionMode: value.dimensionMode } : {},
@@ -1852,6 +2057,16 @@
     const excludedDetailIds = (project.excludedDetailIds || []).filter((id) => !isDeletedDetail(id));
     return { removed, removedGroups, openings, modules, voids, customDetails, detailOverrides, excludedDetailIds, removedCustomCount: (project.customDetails || []).length - customDetails.length };
   }
+  function sanitizeCombinaBoard(value) {
+    if (!value || !["h", "v"].includes(value.dir) || typeof value.id !== "string" || !/^[a-z0-9-]{1,20}$/i.test(value.id)) return null;
+    return {
+      id: value.id,
+      dir: value.dir,
+      material: value.material === "body" ? "body" : "front",
+      ...value.flush === true ? { flush: true } : {},
+      ...typeof value.color === "string" && /^#[0-9a-f]{6}$/i.test(value.color) ? { color: value.color.toLowerCase() } : {}
+    };
+  }
   function sanitizeCombinaVoids(value) {
     const seen = /* @__PURE__ */ new Set();
     return (Array.isArray(value) ? value : []).flatMap((raw) => {
@@ -1862,7 +2077,7 @@
       const key = `${meta.id}:${meta.column}:${meta.row}`;
       if (seen.has(key)) return [];
       seen.add(key);
-      return [{ id: `void:${key}`, empty: true, width_mm: round1(dimensions[0]), height_mm: round1(dimensions[1]), depth_mm: round1(dimensions[2]), combina: meta }];
+      return [{ id: `void:${key}`, empty: true, width_mm: round1(dimensions[0]), height_mm: round1(dimensions[1]), depth_mm: round1(dimensions[2]), ...meta.block && sanitizeCombinaBoard(v.board) ? { board: sanitizeCombinaBoard(v.board) } : {}, combina: meta }];
     });
   }
   function splitDimension(total, count2) {
@@ -1912,8 +2127,28 @@
       ...[draft.trim.left, draft.trim.right].flatMap((side) => [side?.size_mm, side?.thickness_mm].filter((v) => v !== void 0))
     ] : [];
     if (!trimSizes.every((v) => valid(v) && Number(v) <= 300)) errors.push("\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A \u0434\u043E\u043B\u0436\u043D\u044B \u0431\u044B\u0442\u044C \u043E\u0442 0,1 \u0434\u043E 300 \u043C\u043C.");
+    if ([draft.trim?.left, draft.trim?.right].some((side) => draft.trim?.enabled && side?.type === "panel" && side.over_mm !== void 0 && !validOver(side.over_mm))) errors.push("\u0412\u044B\u043D\u043E\u0441 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u0441\u0442\u0435\u043D\u043A\u0438 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u043E\u0442 0 \u0434\u043E 300 \u043C\u043C.");
     if (Number.isFinite(depth) && depth <= 0) errors.push("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F.");
     return errors;
+  }
+  function collectFreeLayout(items) {
+    const blocks = items.map((module) => {
+      const meta = module.combina, base_mm = Number(meta.base_mm) || 0;
+      return { module, base_mm, x: meta.block?.x_mm, y: meta.block?.y_mm, w: module.width_mm, h: round1(module.height_mm + base_mm) };
+    });
+    if (blocks.some((b) => b.x === void 0) || blocksOverlap(blocks)) return null;
+    const height = layoutHeight(blocks);
+    const cells = new Map(blocks.map((b) => [b, { module: b.module, x: b.x, y: round1(height - b.y - b.h), width: b.w, height: b.h, ...b.base_mm ? { bodyHeight: b.module.height_mm, base_mm: b.base_mm } : {} }]));
+    const cellsOf = (list) => list.map((b) => cells.get(b)).sort((a, b) => a.y - b.y || a.x - b.x);
+    const floorMode = (list) => list.find((b) => isFloorBlock(b) && !b.module.board)?.module.combina.baseMode || "legacy";
+    return {
+      free: true,
+      width: layoutWidth(blocks),
+      height,
+      columns: layoutSections(blocks).map((s) => ({ x: s.x, width: s.width, height: layoutHeight(s.blocks), cells: cellsOf(s.blocks), baseMode: floorMode(s.blocks) })),
+      skyline: layoutSkyline(blocks).map((s) => ({ x: s.x, width: s.width, height: s.height, cells: cellsOf(s.blocks) })),
+      baseline: cellsOf(blocks.filter((b) => isFloorBlock(b) && !b.module.board)).sort((a, b) => a.x - b.x)
+    };
   }
   function collectCombinas(modules, voids = []) {
     const groups2 = /* @__PURE__ */ new Map();
@@ -1933,6 +2168,7 @@
       groups2.get(meta.id).voids.push(v);
     }
     return [...groups2.values()].map((group) => {
+      const free = group.modules[0].combina.block ? collectFreeLayout([...group.modules, ...group.voids]) : null;
       const map = /* @__PURE__ */ new Map();
       for (const module of [...group.modules, ...group.voids]) {
         const { column } = module.combina;
@@ -1940,7 +2176,7 @@
         map.get(column).push(module);
       }
       let x = 0;
-      const columns = [...map.entries()].sort(([a], [b]) => a - b).map(([, modules2]) => {
+      const columns = free?.columns ?? [...map.entries()].sort(([a], [b]) => a - b).map(([, modules2]) => {
         const sorted = [...modules2].sort((a, b) => a.combina.row - b.combina.row);
         const width = Math.max(...sorted.map((m) => m.width_mm));
         let y = 0;
@@ -1956,11 +2192,15 @@
         return col;
       });
       const height = Math.max(...columns.map((c) => c.height));
-      for (const col of columns) for (const cell of col.cells) cell.y = round1(cell.y + height - col.height);
+      if (free) x = free.width;
+      else for (const col of columns) for (const cell of col.cells) cell.y = round1(cell.y + height - col.height);
       const meta = group.modules[0].combina;
-      const depth = Math.max(...group.modules.map((m) => m.depth_mm));
+      const depth = Math.max(...group.modules.filter((m) => !m.empty).map((m) => m.depth_mm));
+      const boards = [...group.modules, ...group.voids].filter((m) => m.board);
       return {
         ...group,
+        ...free,
+        ...boards.length ? { boards, voids: group.voids.filter((v) => !v.board) } : {},
         columns,
         width: x,
         height,
@@ -1968,7 +2208,7 @@
         defaultDepth: meta.defaultDepth_mm ?? depth,
         baseMode: columns[0].baseMode,
         ...meta.dimensionMode ? { dimensionMode: meta.dimensionMode } : {},
-        differentHeights: meta.differentHeights === true || columns.some((c) => c.height !== height),
+        differentHeights: meta.differentHeights === true || (free?.skyline ?? columns).some((c) => c.height !== height),
         ...sanitizeCombinaTrim(meta.trim) ? { trim: sanitizeCombinaTrim(meta.trim) } : {},
         ...sanitizeFrontSettings(meta.fronts) ? { fronts: sanitizeFrontSettings(meta.fronts) } : {}
       };
@@ -2060,6 +2300,7 @@
           ...typeof col.widthLocked === "boolean" ? { widthLocked: col.widthLocked } : {},
           ...typeof col.widthShare === "string" && col.widthShare.trim() ? { widthShare: col.widthShare.trim() } : {},
           defaultDepth_mm: round1(Number(draft.depth)),
+          ...former && !col.emptyRows?.[row] && combinaDepthAlign(former) === "back" ? { depthAlign: "back" } : {},
           ...baseMode !== "legacy" ? { baseMode, base_mm } : {},
           ...extension_mm ? { extension_mm } : {},
           ...draft.differentHeights ? { differentHeights: true } : {},
@@ -2419,10 +2660,10 @@
       const r = diameter * k / 2, z0 = floor + from * height, z1 = floor + to * height;
       const front = angles.slice(0, n / 2 + 1);
       const side = [...ring(r, z0, front), ...ring(r, z1, [...front].reverse())].join(" ");
-      const top = ring(r, z1).join(" ");
+      const top2 = ring(r, z1).join(" ");
       const highlight = ring(r, z1, front).join(" ");
       const threads = part === "thread" ? [0.25, 0.5, 0.75].map((t) => `<polyline points="${ring(r + 0.25, z0 + (z1 - z0) * t, front).join(" ")}" fill="none" stroke="#585e62" stroke-width=".45" vector-effect="non-scaling-stroke"/>`).join("") : "";
-      return `<g data-leg-piece="${part}"><polygon points="${side}" fill="${fill}" stroke="#4c5155" vector-effect="non-scaling-stroke"/><polygon points="${top}" fill="#aeb3b6" stroke="#4c5155" vector-effect="non-scaling-stroke"/><polyline points="${highlight}" fill="none" stroke="#b6bbbe" stroke-width=".5" vector-effect="non-scaling-stroke"/>${threads}</g>`;
+      return `<g data-leg-piece="${part}"><polygon points="${side}" fill="${fill}" stroke="#4c5155" vector-effect="non-scaling-stroke"/><polygon points="${top2}" fill="#aeb3b6" stroke="#4c5155" vector-effect="non-scaling-stroke"/><polyline points="${highlight}" fill="none" stroke="#b6bbbe" stroke-width=".5" vector-effect="non-scaling-stroke"/>${threads}</g>`;
     });
     return `<g data-part="leg" data-leg-height="${height}">${parts.join("")}</g>`;
   }
@@ -2509,30 +2750,93 @@
     return lines.join("");
   }
 
-  // src/renderers/combina-svg.js
+  // src/renderers/module-appearance.js
+  var palettes = [
+    ["gray", "\u0421\u0435\u0440\u044B\u0439", "#b4b6b8", "#69717a", "#ced3d8", "#eff1f3"],
+    ["graphite", "\u0413\u0440\u0430\u0444\u0438\u0442", "#646970", "#39404a", "#acb1bb", "#e2e5eb"],
+    ["ivory", "\u0421\u043B\u043E\u043D\u043E\u0432\u0430\u044F \u043A\u043E\u0441\u0442\u044C", "#e3dac6", "#9b8058", "#e6dac5", "#faf4e9"]
+  ];
+  function moduleAppearance(value) {
+    const style = value?.style === "matte" ? "matte" : "drawing";
+    const palette2 = palettes.some(([key]) => key === value?.palette) ? value.palette : "gray";
+    return { style, palette: palette2 };
+  }
+  var sequence = 0;
+  function modulePaint(value) {
+    const { style, palette: palette2 } = moduleAppearance(value);
+    const matte = style === "matte";
+    const [, , base, edge, side, top2] = palettes.find(([name2]) => name2 === palette2);
+    if (!matte) return {
+      ink: "#242d34",
+      edge,
+      side,
+      top: top2,
+      paper: "#fff",
+      back: top2,
+      rear: side,
+      defs: ""
+    };
+    const prefix = "cm-mat-" + ++sequence + "-";
+    const defs = [];
+    const tone = (amount) => {
+      const target = amount > 0 ? 255 : 0;
+      return "rgb(" + base.slice(1).match(/../g).map((hex) => {
+        const n = parseInt(hex, 16);
+        return Math.round(n + (target - n) * Math.abs(amount));
+      }).join(",") + ")";
+    };
+    function gradient(name2, stops, x = 1, y = 0) {
+      const id = prefix + name2;
+      defs.push(`<linearGradient id="${id}" x2="${x}" y2="${y}">${stops.map(([at, v]) => `<stop offset="${at}" stop-color="${tone(v)}"/>`).join("")}</linearGradient>`);
+      return "url(#" + id + ")";
+    }
+    const front = gradient("front", [[0, 0.35], [1, 0.08]], 0.7, 1);
+    return {
+      ink: "#242b31",
+      outline: tone(-0.56),
+      paper: front,
+      edge: front,
+      side: gradient("side", [[0, -0.14], [1, -0.29]]),
+      inner: gradient("inner", [[0, -0.08], [0.84, -0.28], [1, -0.51]]),
+      top: gradient("top", [[0, 0.34], [1, 0.12]], 0.5, 1),
+      back: gradient("back", [[0, -0.57], [0.44, -0.26], [1, -0.16]], 0, 1),
+      rear: gradient("rear", [[0, -0.42], [1, -0.1]], 0, 1),
+      floor: gradient("floor", [[0, -0.49], [0.48, -0.06], [1, 0.21]], -0.08, 1),
+      defs: "<defs>" + defs.join("") + "</defs>"
+    };
+  }
+  var BOARD_PAINT = Object.freeze({ top: "#e3c49a", side: "#b98d5a", edge: "#c99a63", ink: "#6f4e2a" });
+  var BOARD_COLORS = Object.freeze([["", "\u0414\u0435\u0440\u0435\u0432\u043E", BOARD_PAINT.edge], ["#f4f2ec", "\u0411\u0435\u043B\u044B\u0439"], ["#a9adb0", "\u0421\u0435\u0440\u044B\u0439"], ["#4b5056", "\u0413\u0440\u0430\u0444\u0438\u0442"], ["#7a5232", "\u041E\u0440\u0435\u0445"]]);
+  var shade = (color2, amount) => "#" + color2.slice(1).match(/../g).map((hex) => {
+    const n = parseInt(hex, 16), target = amount > 0 ? 255 : 0;
+    return Math.round(n + (target - n) * Math.abs(amount)).toString(16).padStart(2, "0");
+  }).join("");
+  var boardPaint = (board2) => /^#[0-9a-f]{6}$/i.test(board2?.color ?? "") ? { top: shade(board2.color, 0.3), side: shade(board2.color, -0.2), edge: board2.color, ink: shade(board2.color, -0.55) } : BOARD_PAINT;
+
+  // src/domain/combina-trim.js
   function combinaTrimGeometry(group) {
     if (!group?.trim?.enabled) return null;
     const width = Number(group.width), height = Number(group.height);
-    const { left: leftSide, right: rightSide, top, stepped } = combinaTrimEdges(group.trim);
-    const left = leftSide.width, right = rightSide.width, side = Math.max(left, right) || TRIM_SIDE_DEFAULTS.ear_mm;
-    const columns = group.columns || [];
+    const { left: leftSide, right: rightSide, top: top2, stepped } = combinaTrimEdges(group.trim);
+    const left = leftSide.width, right2 = rightSide.width, side = Math.max(left, right2) || TRIM_SIDE_DEFAULTS.ear_mm;
+    const columns = group.skyline || group.columns || [];
     const entries = [];
-    const add = (kind, x, y, w, h, corners2 = []) => {
-      if (w > 0 && h > 0) entries.push({ kind, x, y, w, h, corners: corners2 });
+    const add = (kind, x, y, w, h, corners2 = [], at) => {
+      if (w > 0 && h > 0) entries.push({ kind, x, y, w, h, corners: corners2, ...at === void 0 ? {} : { at } });
     };
     const level = (col) => stepped ? Math.max(0, height - (Number(col?.height) || height)) : 0;
     const first = level(columns[0]), last = level(columns.at(-1));
-    add("left", -left, first - top, left, height - first + top, ["bl", "tl"]);
-    add("right", width, last - top, right, height - last + top, ["br", "tr"]);
+    add("left", -left, first - top2, left, height - first + top2, ["bl", "tl"]);
+    add("right", width, last - top2, right2, height - last + top2, ["br", "tr"]);
     if (!stepped || !columns.length) {
-      add("top", 0, -top, width, top, []);
+      add("top", 0, -top2, width, top2, []);
     } else {
       for (let i = 1; i < columns.length; i++) {
         const before = columns[i - 1], after = columns[i], a = level(before), b = level(after);
         if (a === b) continue;
         const w = Math.min(side, a < b ? after.width : before.width);
         const x = a < b ? after.x : after.x - w;
-        add("riser", x, Math.min(a, b) - top, w, Math.abs(a - b), a < b ? ["tr"] : ["tl"]);
+        add("riser", x, Math.min(a, b) - top2, w, Math.abs(a - b), a < b ? ["tr"] : ["tl"], a < b ? i - 1 : i);
       }
       for (const [i, col] of columns.entries()) {
         const isFirst = i === 0, isLast = i === columns.length - 1;
@@ -2540,25 +2844,27 @@
           ...!isFirst && level(columns[i - 1]) > level(col) ? ["tl"] : [],
           ...!isLast && level(columns[i + 1]) > level(col) ? ["tr"] : []
         ];
-        add("top", col.x, level(col) - top, col.width, top, corners2);
+        add("top", col.x, level(col) - top2, col.width, top2, corners2, i);
       }
     }
-    return { left, right, top, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right), height: round1(height + top), entries };
+    return { left, right: right2, top: top2, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
   }
+
+  // src/renderers/combina-svg.js
   function trimOutline(rect) {
     const { x, y, w, h, corners: corners2 } = rect, X = x + w, Y = y + h;
     const r = (c) => corners2.includes(c) ? Math.min(3, w / 2, h / 2) : 0;
     const tl = r("tl"), tr = r("tr"), br = r("br"), bl = r("bl");
     return `M${x + tl} ${y}H${X - tr}Q${X} ${y} ${X} ${y + tr}V${Y - br}Q${X} ${Y} ${X - br} ${Y}H${x + bl}Q${x} ${Y} ${x} ${Y - bl}V${y + tl}Q${x} ${y} ${x + tl} ${y}Z`;
   }
-  function renderCombinaSvg(group, { thickness: thickness2 = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null } = {}) {
+  function renderCombinaSvg(group, { thickness: thickness2 = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
     const W2 = Number(group.width), H2 = Number(group.height);
     if (!(W2 > 0 && H2 > 0)) return "";
     const trim = compact ? null : combinaTrimGeometry(group);
     const scale = Math.min(700 / (trim?.width || W2), 670 / (trim?.height || H2)), width = round1(W2 * scale), height = round1(H2 * scale);
     const pad = compact ? 4 : 26, bottom = compact ? 4 : trim ? 57 : 43;
     const sidePad = (trim?.left || 0) * scale, rightPad = (trim?.right || 0) * scale, topPad = (trim?.top || 0) * scale;
-    const varied = group.columns.some((col) => Number.isFinite(col.height) && Math.abs(col.height - H2) > 0.05);
+    const tops = group.skyline || group.columns, varied = tops.some((col) => Number.isFinite(col.height) && Math.abs(col.height - H2) > 0.05);
     const rect = (x, y, w, h, extra = "") => `<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0, w))}" height="${round1(Math.max(0, h))}" ${extra}/>`;
     const lines = [], drillLabels = [];
     const dimInk = drillingSheet ? "#a3a7aa" : "#263435", sizeInk = drillingSheet ? "#a3a7aa" : "#253236", dimLine = drillingSheet ? "#b8bbbd" : "#4a5050";
@@ -2582,6 +2888,11 @@
           ));
         }
       };
+      if (m.board) {
+        const setback = combinaSetback(group, m);
+        lines.push(rect(x, y, w, slotH, `data-part="board"${setback ? ` data-setback="${setback}"` : ""} fill="${drillingSheet ? "#eceeee" : m.id === selectedId ? "#9fc7b4" : boardPaint(m.board).edge}" stroke="${drillingSheet ? "#a3a7aa" : boardPaint(m.board).ink}" stroke-width=".7"`));
+        continue;
+      }
       if (m.empty) {
         if (m.id === selectedId) lines.push(rect(x, y, w, slotH, 'data-selected-opening="true" fill="#deebe6" stroke="#16806f" stroke-width="2" stroke-dasharray="4 2"'));
         support();
@@ -2647,6 +2958,8 @@
           const label = `${cell.width} \xD7 ${bodyHeight}${depth}`;
           const font = Math.min(14, w / (label.length * 0.6 + 1), h * 0.3);
           lines.push(`<text data-cabinet-size="true" x="${round1(x + w / 2)}" y="${round1(y + Math.min(h * 0.82, 15 + font + 3))}" text-anchor="middle" font-size="${round1(font)}" font-weight="700" fill="${sizeInk}" paint-order="stroke" stroke="#fff" stroke-width="2">${label}</text>`);
+          const setback = combinaSetback(group, m), note = `\u043E\u0442 \u043B\u0438\u0446\u0430 ${setback} \u043C\u043C`;
+          if (setback && h > 58) lines.push(`<text data-setback="${setback}" x="${round1(x + w / 2)}" y="${round1(y + 15 + font + 17)}" text-anchor="middle" font-size="${round1(Math.min(11, w / (note.length * 0.6 + 1)))}" fill="${sizeInk}" paint-order="stroke" stroke="#fff" stroke-width="2">${note}</text>`);
         }
       }
       if (active) lines.push(rect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2), 'fill="none" stroke="#16806f" stroke-width="2.2"' + (visualEditor ? ' pointer-events="none"' : "")));
@@ -2658,115 +2971,33 @@
       lines.push("</g>");
     }
     if (!compact) {
-      for (const [ci, col] of group.columns.entries()) {
+      for (const col of tops) {
         const x = col.x * scale, w = col.width * scale;
         if (varied && Number.isFinite(col.height)) {
-          const top = (H2 - col.height) * scale;
-          lines.push(`<text x="${round1(x + w / 2)}" y="${round1(top - 6 - topPad)}" data-column-height="${col.height}" text-anchor="middle" font-size="11" font-weight="700" fill="${dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.height} \u043C\u043C</text>`);
+          const top2 = (H2 - col.height) * scale;
+          lines.push(`<text x="${round1(x + w / 2)}" y="${round1(top2 - 6 - topPad)}" data-column-height="${col.height}" text-anchor="middle" font-size="11" font-weight="700" fill="${dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.height} \u043C\u043C</text>`);
         }
+      }
+      for (const [ci, col] of (group.baseline || group.columns).entries()) {
+        const x = col.x * scale, w = col.width * scale;
         lines.push(`<path d="M${x} ${height + 3}v17 M${x + w} ${height + 3}v17 M${x} ${height + 12}H${x + w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
-        lines.push(`<text x="${x + w / 2}" y="${height + 10}" text-anchor="middle" font-size="${visualEditor ? 18 : 11}"${visualEditor ? ` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0448\u0438\u0440\u0438\u043D\u0443 \u043A\u043E\u043B\u043E\u043D\u043A\u0438 ${ci + 1}"` : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
+        lines.push(`<text x="${x + w / 2}" y="${height + 10}" text-anchor="middle" font-size="${visualEditor ? 18 : 11}"${visualEditor ? ` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0448\u0438\u0440\u0438\u043D\u0443 ${group.free ? "\u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0431\u043B\u043E\u043A\u0430" : "\u043A\u043E\u043B\u043E\u043D\u043A\u0438"} ${ci + 1}"` : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
       }
       lines.push(`<path d="M0 ${height + 25}v12 M${width} ${height + 25}v12 M0 ${height + 31}H${width} M${-20 - sidePad} 0h16 M${-20 - sidePad} ${height}h16 M${-14 - sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width / 2}" y="${height + 28}" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="width" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0448\u0438\u0440\u0438\u043D\u0443"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W2} \u043C\u043C</text><text transform="translate(${-17 - sidePad} ${height / 2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="height" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u044B\u0441\u043E\u0442\u0443 \u043E\u0442 \u043F\u043E\u043B\u0430"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H2} \u043C\u043C</text>`);
     }
     if (trim) lines.push(`<text x="${width / 2}" y="${height + 46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">\u0421 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438: ${trim.width} \xD7 ${trim.height} \u043C\u043C</text>`);
     lines.push(...drillLabels);
-    return `<svg class="${compact ? "combina-mini" : "combina-elevation"}" viewBox="${-pad - sidePad} ${-pad - topPad} ${width + 2 * pad + sidePad + rightPad} ${height + pad + bottom + topPad}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 ${W2} \xD7 ${H2} \u043C\u043C${trim ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${trim.width} \xD7 ${trim.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
-  }
-
-  // src/renderers/module-appearance.js
-  var palettes = [
-    ["gray", "\u0421\u0435\u0440\u044B\u0439", "#b4b6b8", "#69717a", "#ced3d8", "#eff1f3"],
-    ["graphite", "\u0413\u0440\u0430\u0444\u0438\u0442", "#646970", "#39404a", "#acb1bb", "#e2e5eb"],
-    ["ivory", "\u0421\u043B\u043E\u043D\u043E\u0432\u0430\u044F \u043A\u043E\u0441\u0442\u044C", "#e3dac6", "#9b8058", "#e6dac5", "#faf4e9"]
-  ];
-  function moduleAppearance(value) {
-    const style = value?.style === "matte" ? "matte" : "drawing";
-    const palette2 = palettes.some(([key]) => key === value?.palette) ? value.palette : "gray";
-    return { style, palette: palette2 };
-  }
-  var sequence = 0;
-  function modulePaint(value) {
-    const { style, palette: palette2 } = moduleAppearance(value);
-    const matte = style === "matte";
-    const [, , base, edge, side, top] = palettes.find(([name2]) => name2 === palette2);
-    if (!matte) return {
-      ink: "#242d34",
-      edge,
-      side,
-      top,
-      paper: "#fff",
-      back: top,
-      rear: side,
-      defs: ""
-    };
-    const prefix = "cm-mat-" + ++sequence + "-";
-    const defs = [];
-    const tone = (amount) => {
-      const target = amount > 0 ? 255 : 0;
-      return "rgb(" + base.slice(1).match(/../g).map((hex) => {
-        const n = parseInt(hex, 16);
-        return Math.round(n + (target - n) * Math.abs(amount));
-      }).join(",") + ")";
-    };
-    function gradient(name2, stops, x = 1, y = 0) {
-      const id = prefix + name2;
-      defs.push(`<linearGradient id="${id}" x2="${x}" y2="${y}">${stops.map(([at, v]) => `<stop offset="${at}" stop-color="${tone(v)}"/>`).join("")}</linearGradient>`);
-      return "url(#" + id + ")";
-    }
-    const front = gradient("front", [[0, 0.35], [1, 0.08]], 0.7, 1);
-    return {
-      ink: "#242b31",
-      outline: tone(-0.56),
-      paper: front,
-      edge: front,
-      side: gradient("side", [[0, -0.14], [1, -0.29]]),
-      inner: gradient("inner", [[0, -0.08], [0.84, -0.28], [1, -0.51]]),
-      top: gradient("top", [[0, 0.34], [1, 0.12]], 0.5, 1),
-      back: gradient("back", [[0, -0.57], [0.44, -0.26], [1, -0.16]], 0, 1),
-      rear: gradient("rear", [[0, -0.42], [1, -0.1]], 0, 1),
-      floor: gradient("floor", [[0, -0.49], [0.48, -0.06], [1, 0.21]], -0.08, 1),
-      defs: "<defs>" + defs.join("") + "</defs>"
-    };
-  }
-
-  // src/domain/drawer-guides.js
-  function drawerFloorOffset(system, settings) {
-    if (system?.startsWith("custom:") && Number.isFinite(settings?.floorOffsetMm)) return settings.floorOffsetMm;
-    if (system === "grass") return 42.5;
-    const rule = facadeAxisRule(system);
-    return rule ? rule.next - 10 : 0;
-  }
-  function guideAxes(points) {
-    return [...new Map(points.filter((p) => p.kind === "guide").map((p) => [p.guideIndex, round1(p.y)])).values()].sort((a, b) => a - b);
-  }
-  function drawerGuideSlots(module, project, settings) {
-    const { points, marksTop, height, guidePatternError } = calculateShelfDrilling(module, project);
-    if (guidePatternError) return { error: guidePatternError };
-    const holes = points.filter((p) => p.kind === "guide");
-    if (!holes.length) return { error: "\u0412 \u0440\u0430\u0437\u0434\u0435\u043B\u0435 \xAB\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430\xBB \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0438\u0445 \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u043C\u043E\u0434\u0443\u043B\u044F." };
-    if (holes.some((p) => p.invalid)) return { error: "\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0432\u044B\u0445\u043E\u0434\u044F\u0442 \u0437\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
-    const axes = guideAxes(holes);
-    const t = project.materialThickness_mm;
-    const rule = facadeAxisRule(project.drawerSlideSystem, settings);
-    const sectionMarks = sectionLayout(module, t)[drawerSectionIndex(module)]?.marks || [];
-    const shelves2 = [...marksTop, ...sectionMarks].sort((a, b) => a - b).map((y) => round1(y - 5));
-    let limit = MODULE_TYPE_RAIL_HEIGHTS_MM[module.type] || t;
-    const slots = [];
-    for (const y of axes) {
-      const base = round1(y + drawerFloorOffset(project.drawerSlideSystem, settings));
-      for (const shelf of shelves2) {
-        if (shelf <= y) limit = Math.max(limit, shelf);
-        else if (base > shelf - t) return { error: "\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u043F\u0435\u0440\u0435\u0441\u0435\u043A\u0430\u0435\u0442\u0441\u044F \u0441 \u043F\u043E\u043B\u043A\u043E\u0439. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
+    if (selection) for (const cell of group.columns.flatMap((col) => col.cells).sort((a, b) => Number(!!a.module.board) - Number(!!b.module.board))) {
+      const on = selection.has(cell.module.id);
+      if (cell.module.board) {
+        const x2 = cell.x * scale, y2 = cell.y * scale, w2 = cell.width * scale, h2 = cell.height * scale, px2 = Math.max(0, 22 - w2) / 2, py = Math.max(0, 22 - h2) / 2;
+        lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="\u0429\u0438\u0442, ${cell.width} \xD7 ${cell.height} \u043C\u043C">` + rect(x2 - px2, y2 - py, w2 + 2 * px2, h2 + 2 * py, 'fill="transparent" stroke="none" pointer-events="all"') + (on ? rect(x2 - 2.5, y2 - 2.5, w2 + 5, h2 + 5, 'fill="none" stroke="#16806f" stroke-width="2.5" pointer-events="none"') : "") + "</g>");
+        continue;
       }
-      if (base <= limit || y < limit || base > height - t)
-        return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u044F \u043C\u0435\u0436\u0434\u0443 \u043E\u0441\u044F\u043C\u0438, \u043F\u043E\u043B\u043A\u0430\u043C\u0438 \u0438 \u043A\u0440\u0430\u044F\u043C\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430." };
-      const floorGap = (project.drawerSlideSystem === "grass" || Number.isFinite(settings?.floorOffsetMm)) && y === axes.at(-1) && !shelves2.some((s) => s > y) ? round1(height - t - base) : null;
-      const pushClearanceLow = (project.drawerSlideSystem === "grass" || settings?.builtin === "grass") && floorGap != null && round1(height - t - y) < 58;
-      slots.push({ floorGap, pushClearanceLow, axis: round1(height - y), available: round1(base - limit), estimated: !!rule });
-      limit = base;
+      const x = cell.x * scale, y = cell.y * scale, w = cell.width * scale, h = cell.height * scale, r = Math.min(13, w / 4, h / 4);
+      lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="${cell.module.empty ? "\u041F\u0440\u043E\u0451\u043C" : escapeHtml(cell.module.id)}, ${cell.width} \xD7 ${cell.height} \u043C\u043C">` + rect(x + 1.5, y + 1.5, w - 3, h - 3, `fill="${on ? "#16806f" : "transparent"}" fill-opacity="${on ? 0.14 : 0}" stroke="${on ? "#16806f" : "none"}" stroke-width="4" pointer-events="all"`) + (on ? `<circle cx="${round1(x + w - r - 7)}" cy="${round1(y + h - r - 7)}" r="${round1(r)}" fill="#16806f"/><path d="M${round1(x + w - r * 1.5 - 7)} ${round1(y + h - r - 7)}l${round1(r * 0.38)} ${round1(r * 0.38)}l${round1(r * 0.65)} ${round1(-r * 0.75)}" fill="none" stroke="#fff" stroke-width="2.5"/>` : "") + "</g>");
     }
-    return { slots };
+    return `<svg class="${compact ? "combina-mini" : "combina-elevation"}" viewBox="${-pad - sidePad} ${-pad - topPad} ${width + 2 * pad + sidePad + rightPad} ${height + pad + bottom + topPad}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 ${W2} \xD7 ${H2} \u043C\u043C${trim ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${trim.width} \xD7 ${trim.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
   }
 
   // src/domain/details.js
@@ -2921,516 +3152,43 @@
     return { items, warnings };
   }
 
-  // src/renderers/module-isometric.js
-  var previewClearance = 10;
-  function placeDrawers(drawers, openings, clearance, depth = Infinity) {
-    let next = 0;
-    const placed = [];
-    for (const [start, end] of openings) {
-      const first = next;
-      let free = end - start;
-      while (next < drawers.length && drawers[next].height <= free && drawers[next].parts.bottomDepth <= depth) {
-        free -= drawers[next++].height;
-      }
-      if (next === first) continue;
-      const lowerGap = Math.min(clearance, free);
-      const gap2 = (free - lowerGap) / (next - first);
-      let cursor = start;
-      for (let i = first; i < next; i++) {
-        cursor += gap2 + drawers[i].height;
-        placed.push({ ...drawers[i], bottom: cursor });
-      }
-    }
-    return placed;
+  // src/domain/drawer-guides.js
+  function drawerFloorOffset(system, settings) {
+    if (system?.startsWith("custom:") && Number.isFinite(settings?.floorOffsetMm)) return settings.floorOffsetMm;
+    if (system === "grass") return 42.5;
+    const rule = facadeAxisRule(system);
+    return rule ? rule.next - 10 : 0;
   }
-  function moduleGeometry(raw, project, drawerSlideSettings) {
-    const m = normalizeModule(raw, 0, project.drawerSlideSystem);
+  function guideAxes(points) {
+    return [...new Map(points.filter((p) => p.kind === "guide").map((p) => [p.guideIndex, round1(p.y)])).values()].sort((a, b) => a - b);
+  }
+  function drawerGuideSlots(module, project, settings) {
+    const { points, marksTop, height, guidePatternError } = calculateShelfDrilling(module, project);
+    if (guidePatternError) return { error: guidePatternError };
+    const holes = points.filter((p) => p.kind === "guide");
+    if (!holes.length) return { error: "\u0412 \u0440\u0430\u0437\u0434\u0435\u043B\u0435 \xAB\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430\xBB \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0438\u0445 \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u043C\u043E\u0434\u0443\u043B\u044F." };
+    if (holes.some((p) => p.invalid)) return { error: "\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0432\u044B\u0445\u043E\u0434\u044F\u0442 \u0437\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
+    const axes = guideAxes(holes);
     const t = project.materialThickness_mm;
-    const { width_mm: w, height_mm: h } = m;
-    const { items } = calculateBaseDetails({ ...project, modules: [{ ...m, qty: 1 }], customDetails: [] }, { drawerSlideSettings });
-    const part = (name2) => items.find((item2) => item2.partName === name2);
-    const bottom = part("\u0414\u043D\u043E");
-    const rearBaseRail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0438\u0436\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F");
-    const rearTopRail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F");
-    const roof = part("\u041A\u0440\u044B\u0448\u0430");
-    const d = bottom?.height_mm ?? part("\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430")?.width_mm ?? 0;
-    const rail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F");
-    const shelf = part("\u041F\u043E\u043B\u043A\u0430");
-    const drilling = calculateShelfDrilling(m, project);
-    const shelves2 = drilling.marksTop.map((mark) => round1(mark - 5));
-    const openings = [];
-    let start = rail?.height_mm ?? t;
-    for (const offset2 of shelves2) {
-      openings.push([start, offset2 - t]);
-      start = offset2;
-    }
-    openings.push([start, h - moduleLowerClearance(m, t)]);
-    const space = drawerSpace(m, t), section = sectionLayout(m, t)[drawerSectionIndex(m)];
-    const drawerOpenings = section?.marks.length && !section.error && !shelves2.length ? shelfOpeningsFromMarks(m, t, section.marks).map((o) => [o.start, o.end]) : openings;
-    const drawers = [];
-    let total = 0;
-    for (const drawer of m.drawers) {
-      const parts = calculateDrawerParts(space.width, drawer, project.drawerSlideSystem, drawerSlideSettings);
-      const customSide = drawerSlideSettings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
-      const sideHeight = !parts.isBlumTandem && Number.isFinite(customSide) ? customSide : !parts.isBlumTandem && (drawer.type === DRAWER_TYPE_REAR_300 || drawer.rearHeight_mm) ? calculateDrawerParts(space.width, { ...drawer, rearHeight_mm: void 0, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + t : parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + t;
-      const height = parts.isBlumTandem ? sideHeight : Math.max(sideHeight, parts.rearHeight + t);
-      total += drawer.qty;
-      const count2 = Math.min(drawer.qty, Math.floor(h / Math.max(1, height)), 500);
-      for (let i = 0; i < count2; i++) drawers.push({ parts, height, sideHeight });
-    }
-    const rule = facadeAxisRule(project.drawerSlideSystem, drawerSlideSettings);
-    const axes = guideAxes(drilling.points);
-    const offset = drawerFloorOffset(project.drawerSlideSystem, drawerSlideSettings);
-    const grass = project.drawerSlideSystem === "grass";
-    const clearance = rule && (grass || Number.isFinite(drawerSlideSettings?.floorOffsetMm)) && !drawers.at(-1)?.parts.isBlumTandem ? Math.max(0, rule.first - offset - t) : previewClearance;
-    const scheme2 = copyFacades(m.facadeScheme);
-    const scoped = copyOpeningFacades(m.openingFacadeSchemes, m.shelves_count);
-    const scopedPlans = Object.entries(scoped).map(([i, s]) => {
-      const o = openings[Number(i)];
-      return o ? planOpeningFacades(m, s, { index: Number(i), start: o[0], end: o[1], clearance: round1(o[1] - o[0]) }, project.drawerSlideSystem, drawerSlideSettings, t) : null;
-    }).filter((p) => p && !p.error);
-    const facadePlan = Object.keys(scoped).length ? { fronts: scopedPlans.flatMap((p) => p.fronts).sort((a, b) => a.top - b.top) } : scheme2 && planFacades(m, distributeFacades(scheme2, h, t, facadeBottomThickness(m, t)), project.drawerSlideSystem, drawerSlideSettings, t);
-    const fronts = facadePlan?.fronts?.filter((front) => front.guide);
-    function fit(bottoms, keepValid = false) {
-      if (bottoms?.length !== total || drawers.length !== total) return null;
-      let previous = 0;
-      const placed2 = [];
-      for (const [i, drawer] of drawers.entries()) {
-        const bottom2 = round1(bottoms[i]);
-        const top = round1(bottom2 - drawer.height);
-        if (top < previous || drawer.parts.bottomDepth > d || !drawerOpenings.some(([a, b]) => top >= a && bottom2 <= b)) {
-          if (keepValid) continue;
-          return null;
-        }
-        placed2.push({ ...drawer, bottom: bottom2 });
-        previous = bottom2;
+    const rule = facadeAxisRule(project.drawerSlideSystem, settings);
+    const sectionMarks = sectionLayout(module, t)[drawerSectionIndex(module)]?.marks || [];
+    const shelves2 = [...marksTop, ...sectionMarks].sort((a, b) => a - b).map((y) => round1(y - 5));
+    let limit = MODULE_TYPE_RAIL_HEIGHTS_MM[module.type] || t;
+    const slots = [];
+    for (const y of axes) {
+      const base = round1(y + drawerFloorOffset(project.drawerSlideSystem, settings));
+      for (const shelf of shelves2) {
+        if (shelf <= y) limit = Math.max(limit, shelf);
+        else if (base > shelf - t) return { error: "\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u043F\u0435\u0440\u0435\u0441\u0435\u043A\u0430\u0435\u0442\u0441\u044F \u0441 \u043F\u043E\u043B\u043A\u043E\u0439. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
       }
-      return placed2;
+      if (base <= limit || y < limit || base > height - t)
+        return { error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u044F \u043C\u0435\u0436\u0434\u0443 \u043E\u0441\u044F\u043C\u0438, \u043F\u043E\u043B\u043A\u0430\u043C\u0438 \u0438 \u043A\u0440\u0430\u044F\u043C\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430." };
+      const floorGap = (project.drawerSlideSystem === "grass" || Number.isFinite(settings?.floorOffsetMm)) && y === axes.at(-1) && !shelves2.some((s) => s > y) ? round1(height - t - base) : null;
+      const pushClearanceLow = (project.drawerSlideSystem === "grass" || settings?.builtin === "grass") && floorGap != null && round1(height - t - y) < 58;
+      slots.push({ floorGap, pushClearanceLow, axis: round1(height - y), available: round1(base - limit), estimated: !!rule });
+      limit = base;
     }
-    const useAxes = rule && drawers.every((d2) => !d2.parts.isBlumTandem);
-    const fromAxis = (y) => round1(y + offset);
-    const guided = useAxes && axes.length && total;
-    let placed = guided ? fit(axes.map(fromAxis), true) : null;
-    let warning = placed && placed.length < total ? "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445." : "";
-    if (guided && axes.length !== total) warning = "\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0435\u0439 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u043F\u0440\u0438\u043C\u0435\u0440\u043D\u0430\u044F \u0441\u0445\u0435\u043C\u0430.";
-    placed ??= (!guided ? fit(fronts?.map((front) => {
-      const end = front.top + front.height;
-      if (useAxes && front.axis != null) return fromAxis(h - front.axis);
-      return Math.min(end, h - t) - previewClearance;
-    })) : null) ?? placeDrawers(drawers, drawerOpenings, clearance, d);
-    return {
-      m,
-      w,
-      h,
-      t,
-      d,
-      bottom,
-      roof,
-      rearBaseRail,
-      ...rearTopRail ? { rearTopRail } : {},
-      rail,
-      shelf,
-      shelves: shelves2,
-      shelfOpenings: openings,
-      facadePlan,
-      drilling,
-      drawers: placed,
-      space,
-      drawerSection: section?.index ?? null,
-      warning,
-      missing: total - placed.length,
-      back: part("\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430"),
-      legs: countModuleLegs({ ...m, qty: 1 })
-    };
-  }
-  function renderModuleIsometric(raw, project, settings, detailed = false, { overview = false, showDepth = false } = {}) {
-    const g = moduleGeometry(raw, project, settings);
-    const { m, w, h, t, d, bottom, rail, shelves: shelves2, drawers, legs } = g;
-    const paint = modulePaint(project.moduleAppearance);
-    const { ink, edge, paper, side, top } = paint;
-    const ear = m.type === MODULE_TYPE_CHEBURASHKA ? m.cheburashkaEar_mm : 0;
-    const left = m.type === MODULE_TYPE_CHEBURASHKA && m.cheburashkaDirection === "left";
-    const right = m.type === MODULE_TYPE_CHEBURASHKA && !left;
-    const x0 = left ? -ear : t;
-    const padHeight = modulePadHeight(m);
-    const leg = legs ? LEG_HEIGHT_MM : padHeight;
-    const depthShift = 0.45;
-    const frontSlope = 0.15;
-    const depthSlope = 0.24;
-    const projectPoint = (x, y, z) => [round1(x + depthShift * y), round1(frontSlope * x - depthSlope * y - z)];
-    const point = (xyz) => projectPoint(...xyz).join(",");
-    const lines = [paint.defs];
-    function face(points, fill, stroke = paint.outline ?? ink) {
-      lines.push(`<polygon points="${points.map(point).join(" ")}" fill="${fill}" stroke="${stroke}" vector-effect="non-scaling-stroke"/>`);
-    }
-    function box2(name2, x, y, z, a, b, c, front = paper, cap = top) {
-      if (!(a > 0 && b > 0 && c > 0)) return;
-      const X = x + a, Y = y + b, Z = z + c;
-      lines.push(`<g data-part="${name2}">`);
-      face([[x, y, z], [X, y, z], [X, y, Z], [x, y, Z]], front);
-      const inner = name2 === "left" || name2 === "drawer-side" && x < g.space.x + g.space.width / 2;
-      face([[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]], name2 === "foot" ? "#303536" : inner ? paint.inner ?? side : side);
-      const floor = ["shelf", "section-shelf", "bottom", "drawer-bottom"].includes(name2);
-      face([[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], floor ? paint.floor ?? cap : cap);
-      lines.push("</g>");
-    }
-    face([[0, 0, -leg - 10], [w + 40, 0, -leg - 10], [w + 40, d, -leg - 10], [0, d, -leg - 10]], paint.defs ? "#e5e5e5" : "#e7efec", "none");
-    if (legs) {
-      const ix = Math.min(60, w / 3), iy = Math.min(40, d / 3), rear = Math.min(80, d / 3);
-      const xs = legs === 6 ? [ix, w / 2, w - ix] : [ix, w - ix];
-      for (const y of [d - rear, iy]) for (const x of xs) lines.push(renderAdjustableLegIso({ x, y, floor: -leg, height: leg, maxDiameter: Math.min(55, w / 3, d / 3), projectPoint }));
-    }
-    if (padHeight && !legs) {
-      const a = Math.min(hasOpenBottom(m) ? t : 36, w / 3, d / 3), insetX = Math.min(60, w / 3), insetY = Math.min(40, d / 3);
-      const xs = hasOpenBottom(m) ? [t / 2, w - t / 2] : w >= 700 ? [insetX, w / 2, w - insetX] : [insetX, w - insetX];
-      for (const y of [d - insetY, insetY]) for (const x of xs) box2("foot", x - a / 2, y - a / 2, -padHeight, a, a, padHeight, "#303536", "#414748");
-    }
-    if (g.back) {
-      const dx = (w - g.back.width_mm) / 2, dz = (h - g.back.height_mm) / 2;
-      face([[dx, d, dz], [w - dx, d, dz], [w - dx, d, h - dz], [dx, d, h - dz]], paint.back);
-    }
-    if (left && bottom) box2("bottom", x0, 0, 0, bottom.width_mm, d, t, edge);
-    box2("left", 0, 0, left ? moduleLowerClearance(m, t) : 0, t, d, left ? h - t - moduleLowerClearance(m, t) : h, paper, edge);
-    if (!left && bottom) box2("bottom", x0, 0, 0, bottom.width_mm, d, t, edge);
-    if (g.rearBaseRail) box2("rear-base-rail", t, Math.max(0, d - t), 0, g.rearBaseRail.width_mm, t, g.rearBaseRail.height_mm, paper, edge);
-    if (g.rearTopRail) box2("rear-top-rail", t, Math.max(0, d - t), Math.max(0, h - t - g.rearTopRail.height_mm), g.rearTopRail.width_mm, t, g.rearTopRail.height_mm, paper, edge);
-    if (rail) {
-      box2("rail", t, d - t, h - rail.height_mm, rail.width_mm, t, rail.height_mm, paper, edge);
-      for (const hole of bottom ? calculateBottomDrillShapes(m, bottom) : []) {
-        const x = t + hole.y, y = hole.x, X = x + hole.height, Y = y + hole.width;
-        face([[x, y, t], [X, y, t], [X, Y, t], [x, Y, t]], "#729c95", "none");
-      }
-    }
-    if (detailed) for (const p of drillingFaces(m, project)[0].points) {
-      const [cx, cy] = projectPoint(t, p.x, h - p.y);
-      lines.push(`<circle cx="${cx}" cy="${cy}" r="4" fill="${p.invalid ? "#ba3434" : ink}"/>`);
-    }
-    const layers = shelves2.map((offset) => ({ offset, draw: () => box2("shelf", t, 0, h - offset, g.shelf.width_mm, g.shelf.height_mm, t, edge, paper) }));
-    for (const rod of g.drilling.points.filter((p) => p.kind === "hanger" && !p.invalid)) {
-      layers.push({ offset: rod.y, draw: () => {
-        const [x, y] = projectPoint(t, rod.x, h - rod.y), [X, Y] = projectPoint(w - t, rod.x, h - rod.y);
-        lines.push(`<g data-part="hanger-rod"><line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="#545b5e" stroke-width="20" stroke-linecap="round"/><line x1="${x}" y1="${y - 3}" x2="${X}" y2="${Y - 3}" stroke="#a4abad" stroke-width="5" stroke-linecap="round"/></g>`);
-      } });
-    }
-    const { x: ox, width: cw } = g.space;
-    const drawerLayers = g.drawerSection === null ? layers : [];
-    drawers.forEach(({ parts: p, bottom: offset, sideHeight }) => {
-      drawerLayers.push({ offset, draw: () => {
-        const a = p.bottomWidth, b = p.bottomDepth, x = ox + (cw - a) / 2, y = 0, z = h - offset;
-        const rear = p.rearWidth ?? p.frontBackWidth;
-        const wall = p.isBlumTandem ? t : Math.max(2, Math.min(14, (cw - 2 * t - a) / 2));
-        const sx = p.isBlumTandem ? ox + (cw - rear) / 2 - wall : x - wall;
-        const inside = cw - 2 * (sx - ox + wall);
-        box2("drawer-side", sx, y, z, wall, b, sideHeight, paper, edge);
-        box2("drawer-bottom", sx + wall, y, z + (p.isBlumTandem ? 12 : 0), inside, b, t, edge);
-        box2("drawer-back", ox + (cw - rear) / 2, y + b - t, z + (p.isBlumTandem ? 29 : t), rear, t, p.rearHeight ?? p.frontBackHeight, paint.rear, edge);
-        box2("drawer-side", 2 * ox + cw - sx - wall, y, z, wall, b, sideHeight, paper, edge);
-      } });
-    });
-    layers.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
-    const parts = partitionLayout(m, t, w - 2 * t, t), sections = sectionLayout(m, t);
-    for (let i = 0; i <= parts.partitions.length; i++) {
-      const section = sections[i];
-      const own = i === g.drawerSection ? drawerLayers : [];
-      if (section && !section.error) for (const mark of section.marks) own.push({ offset: mark - 5, draw: () => box2("section-shelf", section.x, 0, h - (mark - 5), section.width, Math.max(0, d - 5), t, edge, paper) });
-      own.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
-      if (i < parts.partitions.length) {
-        const lower = moduleLowerClearance(m, t);
-        box2("partition", parts.partitions[i], 0, lower, t, d, h - t - lower, edge, paper);
-      }
-    }
-    if (right) box2("right", w - t, 0, moduleLowerClearance(m, t), t, d, h - t - moduleLowerClearance(m, t), paper, edge);
-    if (rail) box2("rail", t, 0, h - rail.height_mm, rail.width_mm, t, rail.height_mm, paper, edge);
-    else if (g.roof) box2("roof", x0, 0, h - t, g.roof.width_mm, d, t, edge);
-    if (!right) box2("right", w - t, 0, 0, t, d, h, paper, edge);
-    const size = Math.max(100, w + depthShift * d, h + depthSlope * d + frontSlope * w + leg);
-    lines.push(renderFrontAnnotations(g, (x, y) => projectPoint(x, 0, h - y), { overview, fontSize: Math.min(size * (overview ? 0.033 : 0.047), w * (overview ? 0.075 : 0.1)) }));
-    if (overview) {
-      const label = `${w} \xD7 ${h}${showDepth ? ` \xD7 ${m.depth_mm}` : ""}`;
-      const font = Math.min(size * 0.046, w / (label.length * 0.61 + 1), h * 0.16);
-      const [x, y] = projectPoint(w / 2, 0, h - Math.max(t + font * 0.8, h * 0.075));
-      lines.push(`<text data-cabinet-size="true" x="${x}" y="${y}" font-size="${round1(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#253236" stroke="#fff" stroke-width="${round1(font * 0.13)}" paint-order="stroke fill" pointer-events="none">${label}</text>`);
-    }
-    const margin = detailed ? size * 0.15 : size * 0.045;
-    const shift = left ? ear : 0;
-    if (detailed) {
-      const dim2 = (a, b, dx, dy, value) => {
-        const [x, y] = projectPoint(...a), [X, Y] = projectPoint(...b);
-        const angle = Math.atan2(Y - y, X - x) * 180 / Math.PI;
-        lines.push(`<path d="M${x} ${y}l${dx} ${dy}L${X + dx} ${Y + dy}L${X} ${Y}" fill="none" stroke="#648681" vector-effect="non-scaling-stroke"/>`);
-        for (const [u, v] of [[x + dx, y + dy], [X + dx, Y + dy]]) lines.push(`<circle cx="${u}" cy="${v}" r="${size * 5e-3}" fill="#f17e4f"/>`);
-        lines.push(`<text transform="translate(${(x + X) / 2 + dx} ${(y + Y) / 2 + dy}) rotate(${angle})" y="${-size * 9e-3}" text-anchor="middle" fill="${ink}" font-size="${size * 0.041}" font-weight="600">${value}</text>`);
-      };
-      const off = size * 0.084;
-      if (rail && rail.height_mm > size * 0.075) dim2([w, 0, h - rail.height_mm], [w, 0, h], -off, 0, rail.height_mm);
-      dim2([0, 0, 0], [w, 0, 0], 0, leg + off, w);
-      dim2([w, 0, 0], [w, d, 0], 0, leg + off, m.depth_mm);
-      dim2([0, 0, 0], [0, 0, h], -off - shift, 0, h);
-    }
-    const pad = size * 0.04;
-    const bounds = [-shift - margin, -h - depthSlope * d - pad, w + depthShift * d + shift + margin + pad + (right ? ear : 0), h + depthSlope * d + frontSlope * w + leg + margin + pad];
-    const note = [g.warning, g.missing ? "\u041D\u0435 \u043F\u043E\u043C\u0435\u0441\u0442\u0438\u043B\u043E\u0441\u044C \u044F\u0449\u0438\u043A\u043E\u0432 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435: " + g.missing : ""].filter(Boolean).join(" ");
-    const warning = note ? `<span class="iso-warning">${note}</span>` : "";
-    return `<svg class="module-iso" role="img" aria-label="${escapeHtml(m.id)} \xB7 ${w} \xD7 ${h} \xD7 ${m.depth_mm} \u043C\u043C" viewBox="${bounds.join(" ")}" stroke-linejoin="round" stroke-width="${paint.defs ? detailed ? 0.85 : 0.6 : detailed ? 1.4 : 0.95}">${lines.join("")}</svg>${warning}`;
-  }
-
-  // src/renderers/combina-isometric.js
-  var FRONT_SLOPE = 0.15;
-  var DEPTH_SHIFT = 0.45;
-  var DEPTH_SLOPE = 0.24;
-  function combinaModuleTranslation(groupHeight, cell) {
-    return [round1(cell.x), round1(FRONT_SLOPE * cell.x + cell.y + (cell.bodyHeight ?? cell.module?.height_mm ?? cell.height) - groupHeight)];
-  }
-  function readModuleDrawing(module, project, settings, defaultDepth) {
-    const source = renderModuleIsometric(module, project, settings, false, { overview: true, showDepth: defaultDepth != null && module.depth_mm !== defaultDepth });
-    const start = source.indexOf(">");
-    const end = source.lastIndexOf("</svg>");
-    if (start < 0 || end < start) return null;
-    const header = source.slice(0, start);
-    const bounds = header.match(/\bviewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
-    if (!bounds || bounds.length !== 4 || bounds.some((n) => !Number.isFinite(n))) return null;
-    const stroke = header.match(/\bstroke-width="([^"]+)"/)?.[1] || ".95";
-    const body = source.slice(start + 1, end).replace(/^(\s*(?:<defs>[\s\S]*?<\/defs>)?\s*)<polygon\b[^>]*stroke="none"[^>]*\/>/, "$1");
-    return { body, bounds, stroke };
-  }
-  function frontPolygon(w, h) {
-    return `0,0 ${w},${round1(FRONT_SLOPE * w)} ${w},${round1(FRONT_SLOPE * w - h)} 0,${-h}`;
-  }
-  function renderCombinaIsometric(group, {
-    project,
-    settings,
-    selectedId = "",
-    interactive = false
-  } = {}) {
-    const width = Number(group?.width);
-    const height = Number(group?.height);
-    const depth = Math.max(0, Number(group?.depth) || 0);
-    if (!(width > 0 && height > 0) || !project) return "";
-    let xMin = 0, yMin = -height - DEPTH_SLOPE * depth;
-    let xMax = width + DEPTH_SHIFT * depth, yMax = FRONT_SLOPE * width;
-    const lines = [];
-    const cells = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell?.module);
-    cells.sort((a, b) => a.x - b.x || b.y - a.y);
-    for (const cell of cells) {
-      const module = cell.module;
-      const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
-      if (!(w > 0 && h > 0)) continue;
-      if (module.empty) {
-        const base = Number(cell.base_mm) || 0, d = Number(module.depth_mm) || depth;
-        if (![3, 7, 100].includes(base)) continue;
-        const a = Math.min(36, w / 3, d / 3), ix = Math.min(60, w / 3), iy = Math.min(40, d / 3);
-        const xs = w >= 700 ? [ix, w / 2, w - ix] : [ix, w - ix];
-        const projectPoint = (x, y, z) => [round1(cell.x + x + DEPTH_SHIFT * y), round1(FRONT_SLOPE * (cell.x + x) - DEPTH_SLOPE * y - z)];
-        const point = (x, y, z) => projectPoint(x, y, z).join(",");
-        const face = (coords) => coords.map((c) => point(...c)).join(" ");
-        const fill = "#303536", part = "foot";
-        for (const y of [d - iy, iy]) for (const x of xs) {
-          if (base === 100) {
-            lines.push(renderAdjustableLegIso({ x, y, floor: 0, height: base, maxDiameter: Math.min(55, w / 3, d / 3), projectPoint }));
-            continue;
-          }
-          const l = x - a / 2, r = x + a / 2, Y = y + a;
-          lines.push(`<g data-part="${part}" stroke="#303536" stroke-width=".8"><polygon points="${face([[l, y, 0], [r, y, 0], [r, y, base], [l, y, base]])}" fill="${fill}"/><polygon points="${face([[r, y, 0], [r, Y, 0], [r, Y, base], [r, y, base]])}" fill="${fill}"/><polygon points="${face([[l, y, base], [r, y, base], [r, Y, base], [l, Y, base]])}" fill="${fill}"/></g>`);
-        }
-        continue;
-      }
-      let drawing;
-      try {
-        drawing = readModuleDrawing(module, project, settings, group.defaultDepth);
-      } catch {
-        continue;
-      }
-      if (!drawing) continue;
-      const [tx, ty] = combinaModuleTranslation(height, cell);
-      const [bx, by, bw, bh] = drawing.bounds;
-      xMin = Math.min(xMin, tx + bx);
-      yMin = Math.min(yMin, ty + by);
-      xMax = Math.max(xMax, tx + bx + bw);
-      yMax = Math.max(yMax, ty + by + bh);
-      const active = module.id === selectedId;
-      const attrs = interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u041E\u0442\u043A\u0440\u044B\u0442\u044C ${escapeHtml(module.id)}"` : "";
-      const points = frontPolygon(w, h);
-      const hit = interactive ? `<polygon points="${points}" fill="transparent" stroke="none"/>` : "";
-      const highlight = active ? `<polygon points="${points}" fill="none" stroke="#16806f" stroke-width="2" vector-effect="non-scaling-stroke"/>` : "";
-      lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`);
-    }
-    const trim = combinaTrimGeometry(group);
-    if (trim) {
-      const t = Math.max(0, Number(project.materialThickness_mm) || 17);
-      const paint = modulePaint(project.moduleAppearance);
-      const point = (x, y, z = 0) => [round1(x + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x + y - height - DEPTH_SLOPE * z)];
-      const pts = (coords) => coords.map((a) => point(...a).join(",")).join(" ");
-      lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
-      const behind = [];
-      const reach = (kind) => {
-        const spec = trim.sides[kind];
-        return spec?.type === "panel" ? depth : spec?.type === "return" ? Math.min(depth, spec.size_mm) : t;
-      };
-      for (const plank of trim.entries) {
-        const { x, y, w, h } = plank, X = x + w, Y = y + h, t2 = reach(plank.kind);
-        for (const a of [[x, y, 0], [X, y, 0], [X, Y, 0], [x, Y, 0], [x, y, t2], [X, y, t2], [X, Y, t2], [x, Y, t2]]) {
-          const [u, v] = point(...a);
-          xMin = Math.min(xMin, u);
-          xMax = Math.max(xMax, u);
-          yMin = Math.min(yMin, v);
-          yMax = Math.max(yMax, v);
-        }
-        const target = plank.kind === "left" && trim.sides.left.type !== "ear" ? behind : lines;
-        target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x, y, 0], [X, y, 0], [X, y, t2], [x, y, t2]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X, y, 0], [X, Y, 0], [X, Y, t2], [X, y, t2]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 0 ${-height})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
-      }
-      lines.push("</g>");
-      if (behind.length) lines.unshift(`<g data-combina-trim="behind" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${behind.join("")}</g>`);
-    }
-    const margin = Math.max(12, Math.max(width, height, depth) * 0.014);
-    const bounds = [xMin - margin, yMin - margin, xMax - xMin + 2 * margin, yMax - yMin + 2 * margin].map(round1);
-    return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 3D \xB7 ${width} \xD7 ${height} \u043C\u043C${trim ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${trim.width} \xD7 ${trim.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
-  }
-
-  // src/ui/features/visual-workspace.js
-  var VISUAL_TABS = [["body", "\u041A\u043E\u0440\u043F\u0443\u0441"], ["shelves", "\u041F\u043E\u043B\u043A\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["facades", "\u0424\u0430\u0441\u0430\u0434\u044B"], ["guides", "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430"]];
-  var esc = escapeHtml;
-  var button = (text3, attrs = "", active = false, primary = false) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}${active ? " is-selected" : ""}" ${attrs}>${esc(text3)}</button>`;
-  var numberField = (label, key, value) => `<label class="field"><span>${esc(label)}</span><input type="number" inputmode="decimal" step="0.1" min="${["shelfCount", "partitions_count"].includes(key) ? 0 : 0.1}" data-visual-field="${key}" value="${esc(value)}"></label>`;
-  var option = (v, l, selected) => `<option value="${v}"${selected ? " selected" : ""}>${l}</option>`;
-  var dims = (m) => `${m.width_mm} \xD7 ${m.height_mm} \xD7 ${m.depth_mm} \u043C\u043C`;
-  function standaloneVisualGroup(module) {
-    if (!module) return null;
-    const base = moduleSupportHeight(module);
-    const height = round1(module.height_mm + base);
-    return { id: "standalone:" + module.id, name: module.id, width: module.width_mm, height, depth: module.depth_mm, defaultDepth: module.depth_mm, modules: [module], columns: [{ x: 0, width: module.width_mm, height, cells: [{ module, x: 0, y: 0, width: module.width_mm, height, bodyHeight: module.height_mm, base_mm: base }] }] };
-  }
-  function visualWorkspaceDrawing(group, module, project, ui, geometry, settings) {
-    if (!group) return "";
-    if (ui.view === "3d") return renderCombinaIsometric(group, { project, settings, selectedId: module?.id, interactive: true });
-    return renderCombinaSvg(group, { thickness: project.materialThickness_mm, selectedId: module?.id, interactive: true, geometry, visualEditor: ui });
-  }
-  function tree(groups2, standalone, module) {
-    const item2 = (m, label) => button(label, `data-visual-select="${esc(m.id)}" aria-pressed="${m.id === module?.id}"`, m.id === module?.id);
-    return groups2.map((g) => `<details class="visual-tree-group" ${g.modules.some((m) => m.id === module?.id) ? "open" : ""}><summary><strong>${esc(g.name)}</strong><small>${g.width} \xD7 ${g.height} \u043C\u043C \xB7 ${g.modules.length} \u043A\u043E\u0440\u043F.</small></summary>${g.columns.map((col, i) => `<div class="visual-tree-column"><small>\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${i + 1}</small>${col.cells.filter((c) => !c.module.empty).map((c) => item2(c.module, `\u041A${i + 1} \xB7 ${c.module.id} \xB7 ${c.module.height_mm} \u043C\u043C`)).join("")}</div>`).join("")}</details>`).join("") + (standalone.length ? `<details class="visual-tree-group" ${standalone.some((m) => m.id === module?.id) ? "open" : ""}><summary><strong>\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u0448\u043A\u0430\u0444\u044B</strong><small>${standalone.length} \u043A\u043E\u0440\u043F.</small></summary>${standalone.map((m) => item2(m, `${m.id} \xB7 ${m.width_mm} \xD7 ${m.height_mm}`)).join("")}</details>` : "");
-  }
-  function bodyPanel(m, group, project) {
-    const combo = Boolean(m.combina), hasBottom = hasBottomPanel(m), base = combo ? combinaFloorModuleBase(group, m.id) : { mode: standaloneBaseMode(m) };
-    return `<div class="visual-panel-fields">
-   ${numberField("\u0428\u0438\u0440\u0438\u043D\u0430, \u043C\u043C", "width_mm", m.width_mm)}${numberField("\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043C\u043C", "height_mm", m.height_mm)}${numberField("\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", "depth_mm", m.depth_mm)}
-   ${combo ? "" : numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E", "qty", m.qty || 1)}
-   <label class="field"><span>\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430</span><select data-visual-construction="back">${option("inherit", "\u041F\u043E \u043F\u0440\u043E\u0435\u043A\u0442\u0443", typeof m.backPanelEnabled !== "boolean")}${option("on", "\u0415\u0441\u0442\u044C", m.backPanelEnabled === true)}${option("off", "\u0411\u0435\u0437 \u0437\u0430\u0434\u043D\u0438\u043A\u0430", m.backPanelEnabled === false)}</select></label>
-   <section class="visual-foundation"><h3>${base ? "\u0414\u043D\u043E \u0438 \u043E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435" : "\u0414\u043D\u043E \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"}</h3><label class="field"><span>\u0414\u043D\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><select data-visual-construction="bottom" ${!canEditBottomPanel(m) ? "disabled" : ""}>${option("on", "\u0415\u0441\u0442\u044C", hasBottom)}${option("off", "\u0411\u0435\u0437 \u0434\u043D\u0430", !hasBottom)}</select>${!canEditBottomPanel(m) ? "<small>\u041F\u043E\u0434\u043F\u044F\u0442\u043D\u0438\u043A: \u0434\u043D\u043E \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442.</small>" : m.bottomModule && !hasBottom ? "<small>\u041F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0435 \u043A\u0440\u0435\u043F\u043B\u0435\u043D\u0438\u0435 \u043D\u043E\u0436\u0435\u043A.</small>" : ""}</label>
-   ${base ? `<label class="field visual-base-field"><span>\u0422\u0438\u043F \u043E\u043F\u043E\u0440\u044B</span><select data-visual-construction="base">${combinaBaseOptions(base.mode).map(([v, l]) => option(v, l, v === base.mode)).join("")}</select><small>\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430: ${round1(m.height_mm + (combo ? m.combina.base_mm || 0 : moduleSupportHeight(m)))} \u043C\u043C</small></label>` : ""}
-   ${!hasBottom ? `<label class="field"><span>\u0417\u0430\u0434\u043D\u0438\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 100 \u043C\u043C</span><select data-visual-construction="rails">${[0, 1, 2].map((v) => option(v, String(v), rearRailCount(m) === v)).join("")}</select></label>` : ""}
-   </section>
-   ${m.type === "cabinet" ? numberField("\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438", "partitions_count", m.partitions_count || 0) : ""}</div>
-   <div class="visual-panel-actions">${combo ? button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0448\u043A\u0430\u0444 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", 'data-visual-action="split-row"') + button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u043A\u043E\u043B\u043E\u043D\u043A\u0443", 'data-visual-action="split-column"') + button("\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430 \u0438 \u043F\u0440\u043E\u0451\u043C\u044B", 'data-visual-action="breakdown"') + button("\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F", 'data-visual-action="combina-fronts"') : ""}${button("\u0412\u0441\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430", 'data-visual-action="classic-body"')}</div>`;
-  }
-  function shelfPanel(m, project, ui) {
-    const marks = calculateShelfDrilling(m, project).marksTop, openings = visualShelfOpenings(m, project);
-    const index = Number.isInteger(ui.shelfIndex) && ui.shelfIndex >= 0 && ui.shelfIndex < marks.length ? ui.shelfIndex : null;
-    const gap2 = Number.isInteger(ui.openingIndex) ? openings[ui.openingIndex] : null;
-    const rodOption = (o) => {
-      const checked = hangerOpeningIndices(m).includes(o.index);
-      return `<label class="hanger-option"><input type="checkbox" data-visual-hanger="${o.index}" ${checked ? "checked" : ""} ${!checked && !canFitHanger(o) ? "disabled" : ""}><span>\u0428\u0442\u0430\u043D\u0433\u0430 \xB7 \u043F\u0440\u043E\u0451\u043C ${o.index + 1}<small>${o.clearance} \u043C\u043C${canFitHanger(o) ? " \xB7 100 \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430" : " \xB7 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430"}</small></span></label>`;
-    };
-    const field2 = index !== null ? `<div class="visual-shelf-title"><h3>\u041F\u043E\u043B\u043A\u0430 ${index + 1}</h3><span class="visual-tag">\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435</span></div><div class="visual-two-fields">${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u0432\u0435\u0440\u0445\u0430, \u043C\u043C", "markTop", marks[index])}${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u043D\u0438\u0437\u0430, \u043C\u043C", "markBottom", round1(m.height_mm - marks[index]))}</div>
- <p class="visual-subhead">\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043A\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u0435\u043B\u0435\u0439</p><div class="visual-two-fields">${button("1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0435", 'data-visual-mode="1"', m.shelfHoleModes?.[index] === 1)}${button("3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F", 'data-visual-mode="3"', m.shelfHoleModes?.[index] !== 1)}</div>${button("\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0431\u0435\u0437 \u0441\u043C\u0435\u0449\u0435\u043D\u0438\u044F", 'data-visual-action="remove-shelf"')}` : gap2 ? `<div class="visual-shelf-title"><h3>\u041F\u0440\u043E\u0451\u043C ${gap2.index + 1}</h3><span class="visual-tag">${gap2.clearance} \u043C\u043C</span></div>${rodOption(gap2)}${["cabinet", "sink", "induction"].includes(m.type) ? button("\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438", 'data-visual-action="drawer-set"', false, true) : ""}${button("\u0424\u0430\u0441\u0430\u0434\u044B \u044D\u0442\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430", 'data-visual-action="opening-facades"')}<p>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0441\u0435\u0440\u0435\u0434\u0438\u043D\u0435 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430.</p>` : `<p>\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u0443\u044E \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u043F\u0440\u043E\u0451\u043C \u043D\u0430 \u0441\u0445\u0435\u043C\u0435.</p>`;
-    return `<div class="visual-shelf-panel"><div class="visual-panel-actions">${numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A", "shelfCount", m.shelves_count || 0)}${button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443", 'data-visual-action="equal-shelves"')}</div>${field2}
- <div class="visual-shelf-add"><label class="field"><span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0432 \u043F\u0440\u043E\u0451\u043C</span><select data-visual-gap>${openings.map((o) => option(o.index, `\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C`, o.index === (gap2?.index ?? Math.min((index ?? -1) + 1, openings.length - 1)))).join("")}</select></label>${button("+ \u041F\u043E\u043B\u043A\u0430 \u0432 \u043F\u0440\u043E\u0451\u043C", 'data-visual-action="insert-shelf"', false, true)}</div>
- ${gap2 ? "" : `<h3>\u0428\u0442\u0430\u043D\u0433\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C\u0430\u0445</h3><div class="hanger-options">${openings.map(rodOption).join("")}</div>`}<h3>\u0412\u0441\u0435 \u043F\u043E\u043B\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</h3><div class="visual-shelf-list">${marks.map((mark, i) => button(`\u041F\u043E\u043B\u043A\u0430 ${i + 1} \xB7 ${mark} \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430`, `data-visual-shelf-list="${i}"`, i === index)).join("") || '<p class="empty">\u0412 \u043A\u043E\u0440\u043F\u0443\u0441\u0435 \u043D\u0435\u0442 \u043F\u043E\u043B\u043E\u043A.</p>'}</div>
- ${button("\u0422\u043E\u0447\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A", 'data-visual-action="advanced-shelves"')}<div data-section-shelves-host></div></div>`;
-  }
-  function renderVisualWorkspace({ host, project, groups: groups2, module, group, ui, history, geometry, settings, callbacks }) {
-    if (!host) return;
-    const standalone = project.modules.filter((m) => !m.combina);
-    const groupName = group?.name || "\u041D\u0435\u0442 \u0438\u0437\u0434\u0435\u043B\u0438\u0439";
-    const choose = project.modules.map((m) => option(esc(m.id), esc((m.combina?.name ? m.combina.name + " \xB7 " : "") + m.id + " \xB7 " + dims(m)), m.id === module?.id)).join("");
-    let panel = "";
-    if (module) panel = ui.tab === "body" ? bodyPanel(module, group, project) : ui.tab === "shelves" && !ui.advanced ? shelfPanel(module, project, ui) : "<div data-visual-embedded></div>";
-    host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
- <div class="visual-workspace-grid">
- <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>\u0418\u0437\u0434\u0435\u043B\u0438\u044F</h2>${button("+", 'data-visual-action="create" aria-label="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435"', false, true)}</div><label class="field visual-mobile-select"><span>\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043A\u043E\u0440\u043F\u0443\u0441</span><select data-visual-module-list ${module ? "" : "disabled"}>${choose || "<option>\u041D\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</option>"}</select></label><div class="visual-tree"><label class="field"><span>\u041F\u043E\u0438\u0441\u043A \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><input data-visual-search placeholder="\u041D\u043E\u043C\u0435\u0440 \u0438\u043B\u0438 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"></label>${tree(groups2, standalone, module)}</div>${button("+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435", 'data-visual-action="create"', false, true)}</aside>
- <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
- <div class="visual-drawing" data-visual-drawing>${group ? visualWorkspaceDrawing(group, module, project, ui, geometry, settings) : '<div class="empty">\u041D\u0430\u0447\u043D\u0438\u0442\u0435 \u0441 \u0432\u044B\u0431\u043E\u0440\u0430 \u0440\u0430\u0437\u043C\u0435\u0440\u043E\u0432 \u0438 \u0440\u0430\u0437\u0431\u0438\u0432\u043A\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</div>'}</div>
- ${group ? `<div class="visual-dim-chips">${button(`\u0428 ${group.width}`, 'data-visual-dim="width"')}${button(`\u0412 ${group.height}`, 'data-visual-dim="height"')}${group.columns.length > 1 ? group.columns.map((c, i) => button(`\u041A${i + 1} \xB7 ${c.width}`, `data-visual-dim="column" data-visual-column="${i}"`)).join("") : ""}</div><p class="visual-drawing-note">\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u043F\u043E\u043B\u043A\u0443, \u043F\u0440\u043E\u0451\u043C \u0438\u043B\u0438 \u0440\u0430\u0437\u043C\u0435\u0440. \u0422\u043E\u0447\u043D\u044B\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0432 \u043C\u043C.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u0438\u2026</button>${module?.combina ? '<button type="button" class="button button-light button-delete" data-visual-action="delete-group">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button>' : ""}</div>` : ""}</section>
- <section class="visual-inspector">${module ? `<div class="visual-inspector-head"><h2>${module.combina ? `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${module.combina.column + 1} \xB7 ` : ""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430">${VISUAL_TABS.map(([v, l]) => button(l, `data-visual-tab="${v}" aria-pressed="${ui.tab === v}"`, ui.tab === v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>` : '<div class="empty">\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441.</div>'}</section></div><div data-visual-history-host hidden></div>`;
-    const listen = (sel, event, fn) => host.querySelectorAll(sel).forEach((e) => e.addEventListener(event, fn));
-    listen("[data-visual-action]", "click", (e) => callbacks.action(e.currentTarget.dataset.visualAction, host));
-    listen("[data-visual-select]", "click", (e) => callbacks.select(e.currentTarget.dataset.visualSelect));
-    listen("[data-visual-module-list]", "change", (e) => callbacks.select(e.currentTarget.value));
-    listen("[data-visual-tab]", "click", (e) => callbacks.tab(e.currentTarget.dataset.visualTab));
-    listen("[data-visual-view]", "click", (e) => callbacks.view(e.currentTarget.dataset.visualView));
-    listen("[data-visual-field]", "change", (e) => callbacks.field(e.currentTarget.dataset.visualField, e.currentTarget.value));
-    listen("[data-visual-construction]", "change", (e) => callbacks.construction(e.currentTarget.dataset.visualConstruction, e.currentTarget.value));
-    listen("[data-visual-shelf-list]", "click", (e) => callbacks.shelf(module.id, Number(e.currentTarget.dataset.visualShelfList)));
-    listen("[data-visual-hanger]", "change", (e) => callbacks.hanger?.(Number(e.currentTarget.dataset.visualHanger), e.currentTarget.checked));
-    listen("[data-visual-mode]", "click", (e) => callbacks.mode(Number(e.currentTarget.dataset.visualMode)));
-    const interact = (target) => {
-      const d = target.closest("[data-visual-dim]");
-      if (d) {
-        callbacks.dimension(d.dataset.visualDim, d.dataset.visualColumn == null ? void 0 : Number(d.dataset.visualColumn));
-        return;
-      }
-      const shelf = target.closest("[data-visual-shelf]");
-      if (shelf) {
-        callbacks.shelf(shelf.dataset.visualModule, Number(shelf.dataset.visualShelf));
-        return;
-      }
-      const gap2 = target.closest("[data-visual-opening]");
-      if (gap2) {
-        callbacks.opening(gap2.dataset.visualModule, Number(gap2.dataset.visualOpening));
-        return;
-      }
-      const cabinet = target.closest("[data-combina-module]");
-      if (cabinet) callbacks.select(cabinet.dataset.combinaModule);
-    };
-    host.querySelector("[data-visual-drawing]")?.addEventListener("click", (e) => interact(e.target));
-    host.querySelector("[data-visual-drawing]")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        interact(e.target);
-      }
-    });
-    listen(".visual-dim-chips [data-visual-dim]", "click", (e) => interact(e.currentTarget));
-    listen("[data-visual-search]", "input", (e) => {
-      const query = e.currentTarget.value.trim().toLowerCase();
-      host.querySelectorAll(".visual-tree-group").forEach((g) => {
-        const matches = g.textContent.toLowerCase().includes(query);
-        g.hidden = !matches;
-        if (query && matches) g.open = true;
-        g.querySelectorAll("[data-visual-select]").forEach((b) => b.hidden = !!query && !b.textContent.toLowerCase().includes(query) && !g.querySelector("summary").textContent.toLowerCase().includes(query));
-      });
-    });
-    return { sectionHost: host.querySelector("[data-section-shelves-host]"), embedded: host.querySelector("[data-visual-embedded]"), historyHost: host.querySelector("[data-visual-history-host]") };
-  }
-  function openVisualDimension(documentRef, { label, value, submit }) {
-    const dialog = documentRef.createElement("div");
-    dialog.className = "modal-backdrop visual-number-modal";
-    dialog.innerHTML = `<section class="modal-panel" role="dialog" aria-modal="true" aria-label="${esc(label)}"><header class="modal-head"><h2>${esc(label)}</h2><button type="button" class="icon-button" data-visual-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header><form><label class="field"><span>\u0420\u0430\u0437\u043C\u0435\u0440, \u043C\u043C</span><input required type="number" inputmode="decimal" min="0.1" step="0.1" value="${esc(value)}"></label><p role="status" data-visual-error></p><div class="modal-form-actions">${button("\u041E\u0442\u043C\u0435\u043D\u0430", "data-visual-close")}<button type="submit" class="button button-primary">\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C</button></div></form></section>`;
-    documentRef.body.appendChild(dialog);
-    dialog.querySelectorAll("[data-visual-close]").forEach((b) => b.onclick = () => dialog.remove());
-    dialog.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") dialog.remove();
-    });
-    const input2 = dialog.querySelector("input");
-    input2.focus();
-    input2.select();
-    dialog.querySelector("form").onsubmit = (e) => {
-      e.preventDefault();
-      const value2 = input2.valueAsNumber;
-      if (!Number.isFinite(value2) || value2 <= 0) return;
-      const result = submit(round1(value2));
-      if (result === true) dialog.remove();
-      else dialog.querySelector("[data-visual-error]").textContent = typeof result === "string" ? result : "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440.";
-    };
-    return dialog;
-  }
-
-  // src/domain/workspace-selection.js
-  function selectWorkspaceModule(state2, preferredId) {
-    const modules = state2.modules || [];
-    const ids = new Set(modules.map((m) => m.id));
-    const legacy = state2.activePage === "drawers" ? [state2.drawerActiveModuleId, state2.shelfActiveModuleId] : [state2.shelfActiveModuleId, state2.drawerActiveModuleId];
-    const id = [preferredId, ...legacy, modules[0]?.id].find((value) => ids.has(value)) || "";
-    state2.drawerActiveModuleId = id;
-    state2.shelfActiveModuleId = id;
-    return id;
+    return { slots };
   }
 
   // src/domain/drawer-sets.js
@@ -3458,10 +3216,10 @@
     const between = scheme2.rows.slice(0, -1).map((row) => row.gap);
     return { top: scheme2.top, gap: between.every((gap2) => gap2 === between[0]) ? between[0] ?? scheme2.rows[0].gap ?? FACADE_GAP_MM : null, bottom: scheme2.bottom };
   }
-  function setSchemeGaps(scheme2, { top, gap: gap2, bottom } = {}) {
+  function setSchemeGaps(scheme2, { top: top2, gap: gap2, bottom } = {}) {
     const { top: currentTop } = scheme2;
     for (const key of ["referenceEdge", "autoGap", "equalFreeHeights"]) delete scheme2[key];
-    scheme2.top = scheme2.autoGapTarget = Number.isFinite(top) ? round1(top) : currentTop;
+    scheme2.top = scheme2.autoGapTarget = Number.isFinite(top2) ? round1(top2) : currentTop;
     if (Number.isFinite(bottom)) scheme2.bottom = round1(bottom);
     if (Number.isFinite(gap2)) scheme2.rows.forEach((row) => {
       row.gap = round1(gap2);
@@ -3886,7 +3644,7 @@
   var BY_HEIGHT = [[900, 2], [1600, 3], [2e3, 4], [2800, 5]];
   var BY_WEIGHT = [[6, 2], [12, 3], [17, 4], [22, 5]];
   var WIDE_DOOR_MM = 600;
-  var EPS = 0.05;
+  var EPS2 = 0.05;
   var doorWeight = (width, height, thickness2) => width * height * thickness2 * FRONT_DENSITY / 1e9;
   function hingeCount(width, height, thickness2) {
     const pick = (table, value) => table.find(([limit]) => value <= limit + 1e-9)?.[1] ?? HINGES_MAX;
@@ -3894,26 +3652,26 @@
     return Math.min(HINGES_MAX, count2 + (width > WIDE_DOOR_MM ? 1 : 0));
   }
   function hingeMeasure(mark, height) {
-    const top = { from: "top", offset: round1(mark) }, bottom = { from: "bottom", offset: round1(height - mark) };
-    if (Math.abs(mark - height / 2) <= HINGE_STEP_MM / 2 + EPS) {
-      for (const side of [top, bottom]) if (side.offset % FINE_STEP_MM === 0) return side;
+    const top2 = { from: "top", offset: round1(mark) }, bottom = { from: "bottom", offset: round1(height - mark) };
+    if (Math.abs(mark - height / 2) <= HINGE_STEP_MM / 2 + EPS2) {
+      for (const side of [top2, bottom]) if (side.offset % FINE_STEP_MM === 0) return side;
     }
-    return mark <= height / 2 + EPS ? top : bottom;
+    return mark <= height / 2 + EPS2 ? top2 : bottom;
   }
   var signedMark = (mark, height) => {
     const { from, offset } = hingeMeasure(mark, height);
     return from === "top" ? offset : -offset;
   };
   var markOf = (signed, height) => round1(signed < 0 ? height + signed : signed);
-  var blockedAt = (mark, obstacles) => obstacles.find((item2) => mark > item2.start - HINGE_CLEARANCE_MM + EPS && mark < item2.end + HINGE_CLEARANCE_MM - EPS) ?? null;
+  var blockedAt = (mark, obstacles) => obstacles.find((item2) => mark > item2.start - HINGE_CLEARANCE_MM + EPS2 && mark < item2.end + HINGE_CLEARANCE_MM - EPS2) ?? null;
   function candidates(height, step, from, to) {
     const found = [];
-    for (let offset = step; offset <= height / 2 + HINGE_STEP_MM / 2 + EPS; offset += step) found.push(offset, height - offset);
-    return [...new Set(found.map(round1))].filter((mark) => mark >= from - EPS && mark <= to + EPS);
+    for (let offset = step; offset <= height / 2 + HINGE_STEP_MM / 2 + EPS2; offset += step) found.push(offset, height - offset);
+    return [...new Set(found.map(round1))].filter((mark) => mark >= from - EPS2 && mark <= to + EPS2);
   }
   var nearest = (marks, ideal) => marks.reduce((best, mark) => {
     const gain = best === null ? 1 : Math.abs(best - ideal) - Math.abs(mark - ideal);
-    return gain > EPS ? mark : best;
+    return gain > EPS2 ? mark : best;
   }, null);
   function placeHinges(height, count2, obstacles = []) {
     if (height < 2 * EDGE_MIN_MM + SPACING_MIN_MM) return [round1(height / 2)];
@@ -3928,8 +3686,8 @@
       return nearest(candidates(height, HINGE_STEP_MM, from, to), ideal) ?? round1(Math.min(to, Math.max(from, ideal)));
     };
     const half = height / 2, apart = SPACING_MIN_MM / 2;
-    const top = find(edge + 1, EDGE_MIN_MM, half - apart), bottom = find(height - edge - 1, half + apart, height - EDGE_MIN_MM);
-    const marks = [top];
+    const top2 = find(edge + 1, EDGE_MIN_MM, half - apart), bottom = find(height - edge - 1, half + apart, height - EDGE_MIN_MM);
+    const marks = [top2];
     for (let i = 1; i < n - 1; i += 1)
       marks.push(find(edge + (height - 2 * edge) * i / (n - 1), marks.at(-1) + SPACING_MIN_MM, bottom - SPACING_MIN_MM * (n - 1 - i)));
     return [...marks, bottom];
@@ -3953,12 +3711,12 @@
     ];
   }
   function hingeWall(front, cell, t) {
-    const right = front.hinge === "right", edge = right ? front.x + front.w : front.x;
+    const right2 = front.hinge === "right", edge = right2 ? front.x + front.w : front.x;
     const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
-    if (!right && front.leaf === 0) return { section: sections.length ? 0 : null, overlay: cell.x + t - edge };
-    if (right && front.leaf === front.leaves - 1) return { section: sections.length ? sections.length - 1 : null, overlay: edge - (cell.x + cell.width - t) };
-    const options = sections.map((item2) => ({ section: item2.index, overlay: right ? edge - (cell.x + item2.x + item2.width) : cell.x + item2.x - edge }));
-    return options.find((item2) => item2.overlay > -EPS && item2.overlay <= t + EPS) ?? null;
+    if (!right2 && front.leaf === 0) return { section: sections.length ? 0 : null, overlay: cell.x + t - edge };
+    if (right2 && front.leaf === front.leaves - 1) return { section: sections.length ? sections.length - 1 : null, overlay: edge - (cell.x + cell.width - t) };
+    const options = sections.map((item2) => ({ section: item2.index, overlay: right2 ? edge - (cell.x + item2.x + item2.width) : cell.x + item2.x - edge }));
+    return options.find((item2) => item2.overlay > -EPS2 && item2.overlay <= t + EPS2) ?? null;
   }
   var hingeName = (hinge) => `\u041F\u0435\u0442\u043B\u044F Blum CLIP top ${hinge.wide ? "155\xB0" : "110\xB0"}, ${hinge.half ? "\u043F\u043E\u043B\u0443\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430\u044F" : "\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430\u044F"}`;
   function planHinges(plan, group, project, insets = /* @__PURE__ */ new Set()) {
@@ -3977,7 +3735,7 @@
       });
       const manual = front.hinges?.marks_mm, autoCount = hingeCount(front.w, front.h, thickness2);
       const marks = manual ? manual.map((value) => markOf(value, front.h)).sort((a, b) => a - b) : placeHinges(front.h, front.hinges?.count ?? autoCount, obstacles);
-      const problems = marks.map((mark, index) => mark < HINGE_CLEARANCE_MM - 10 || mark > front.h - HINGE_CLEARANCE_MM + 10 ? "\u0432\u044B\u0445\u043E\u0434\u0438\u0442 \u043A \u0441\u0430\u043C\u043E\u043C\u0443 \u043A\u0440\u0430\u044E \u0434\u0432\u0435\u0440\u0438 \u0438\u043B\u0438 \u0437\u0430 \u043D\u0435\u0433\u043E" : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS ? "\u0441\u0442\u043E\u0438\u0442 \u0432\u043F\u043B\u043E\u0442\u043D\u0443\u044E \u043A \u0441\u043E\u0441\u0435\u0434\u043D\u0435\u0439" : blockedAt(mark, obstacles) ? `\u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u043D\u0430 ${blockedAt(mark, obstacles).kind}` : "");
+      const problems = marks.map((mark, index) => mark < HINGE_CLEARANCE_MM - 10 || mark > front.h - HINGE_CLEARANCE_MM + 10 ? "\u0432\u044B\u0445\u043E\u0434\u0438\u0442 \u043A \u0441\u0430\u043C\u043E\u043C\u0443 \u043A\u0440\u0430\u044E \u0434\u0432\u0435\u0440\u0438 \u0438\u043B\u0438 \u0437\u0430 \u043D\u0435\u0433\u043E" : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS2 ? "\u0441\u0442\u043E\u0438\u0442 \u0432\u043F\u043B\u043E\u0442\u043D\u0443\u044E \u043A \u0441\u043E\u0441\u0435\u0434\u043D\u0435\u0439" : blockedAt(mark, obstacles) ? `\u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u043D\u0430 ${blockedAt(mark, obstacles).kind}` : "");
       problems.forEach((text3, index) => {
         if (!text3) return;
         const { from, offset } = hingeMeasure(marks[index], front.h);
@@ -3985,12 +3743,13 @@
       });
       if (marks.length < 2) note("\u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435 \u0434\u0432\u0435\u0440\u0438 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u043E\u0434\u043D\u0430 \u043F\u0435\u0442\u043B\u044F, \u0442\u0430\u043A\u043E\u0439 \u0444\u0430\u0441\u0430\u0434 \u043B\u0443\u0447\u0448\u0435 \u0441\u0434\u0435\u043B\u0430\u0442\u044C \u043E\u0442\u043A\u0438\u0434\u043D\u044B\u043C \u0438\u043B\u0438 \u0433\u043B\u0443\u0445\u0438\u043C.");
       if (marks.length < autoCount && marks.length > 1) note(`\u0434\u043B\u044F \u044D\u0442\u043E\u0439 \u0434\u0432\u0435\u0440\u0438 (\u043E\u043A\u043E\u043B\u043E ${Math.round(doorWeight(front.w, front.h, thickness2))} \u043A\u0433) \u043D\u0443\u0436\u043D\u043E \u043F\u0435\u0442\u0435\u043B\u044C: ${autoCount}.`);
-      if (marks.length > 1 && marks.at(-1) - marks[0] < front.w - EPS) note("\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435, \u0447\u0435\u043C \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u043C\u0435\u0436\u0434\u0443 \u043A\u0440\u0430\u0439\u043D\u0438\u043C\u0438 \u043F\u0435\u0442\u043B\u044F\u043C\u0438, \u043E\u043D\u0430 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u043E\u0432\u0438\u0441\u0430\u0442\u044C.");
+      if (marks.length > 1 && marks.at(-1) - marks[0] < front.w - EPS2) note("\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435, \u0447\u0435\u043C \u0440\u0430\u0441\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u043C\u0435\u0436\u0434\u0443 \u043A\u0440\u0430\u0439\u043D\u0438\u043C\u0438 \u043F\u0435\u0442\u043B\u044F\u043C\u0438, \u043E\u043D\u0430 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u043E\u0432\u0438\u0441\u0430\u0442\u044C.");
       hinges.set(front, {
         side: front.hinge,
         marks,
         signed: marks.map((mark) => signedMark(mark, front.h)),
         bad: problems.map(Boolean),
+        issues: problems,
         manual: Boolean(manual),
         autoCount,
         half: Boolean(wall) && wall.overlay < t * 0.65,
@@ -4009,15 +3768,15 @@
   var INNER_GAPS = Object.freeze({ top: 30, gap: 30, bottom: 4 });
   var MIXED_DRAWER_MM = 200;
   var DOOR_MIN_MM = 50;
-  var EPS2 = 1e-6;
+  var EPS3 = 1e-6;
   var clone2 = (value) => JSON.parse(JSON.stringify(value));
-  var floor01 = (value) => Math.floor(value * 10 + EPS2) / 10;
+  var floor01 = (value) => Math.floor(value * 10 + EPS3) / 10;
   var clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
   function frontAxis(from, to, ga, gb, g) {
     const centre = (at) => at + clamp(ga - g / 2 + (g / 2 - gb - (ga - g / 2)) * (at - from) / (to - from), g / 2);
     return {
-      start: (at) => Math.abs(at - from) < EPS2 ? from + ga : centre(at) + g / 2,
-      end: (at) => Math.abs(at - to) < EPS2 ? to - gb : centre(at) - g / 2
+      start: (at) => Math.abs(at - from) < EPS3 ? from + ga : centre(at) + g / 2,
+      end: (at) => Math.abs(at - to) < EPS3 ? to - gb : centre(at) - g / 2
     };
   }
   var isDrawerScheme = (scheme2) => !!scheme2 && scheme2.inset !== true && scheme2.rows.some((row) => row.guide !== false);
@@ -4033,11 +3792,22 @@
   }
   var overlayOpenings = (module) => Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count)).filter(([, scheme2]) => scheme2.inset !== true);
   var autoLeaves = (width) => width > FRONT_LEAF_MAX_MM ? 2 : 1;
+  var near = (a, b) => Math.abs(a - b) < 0.05;
+  var cellEnd = (cell) => round1(cell.y + cell.height);
+  var overlapX = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.05;
+  var alignedCell = (cells, cell, step) => cells.find((other) => near(other.x, cell.x) && near(other.width, cell.width) && (step < 0 ? near(cellEnd(other), cell.y) : near(other.y, cellEnd(cell))));
   function columnFrame(group, column, settings, edges) {
-    const cells = column.cells, last = cells.at(-1);
-    const bottom = round1(last.y + (last.bodyHeight ?? last.height) - (last.module.combina?.extension_mm || 0));
-    const underTrim = edges.top > 0 && (edges.stepped || Math.abs(column.height - group.height) < 0.05);
-    return { bottom, underTrim, axis: frontAxis(cells[0].y, bottom, underTrim ? settings.top_mm : 0, settings.bottom_mm, settings.gap_mm) };
+    const { cells } = column, from = round1(group.height - column.height);
+    const onFloor = (cell) => near(cellEnd(cell), group.height);
+    const bodyEnd = (cell) => round1(cell.y + (cell.bodyHeight ?? cell.height) - (cell.module.combina?.extension_mm || 0));
+    const bottom = Math.max(...cells.filter(onFloor).map(bodyEnd));
+    const gapAbove = (y) => edges.top > 0 && (edges.stepped || near(y, 0)) ? settings.top_mm : 0;
+    const axis = frontAxis(from, bottom, gapAbove(from), settings.bottom_mm, settings.gap_mm);
+    return {
+      // Верх блока либо край изделия, либо общий стык с блоками над ним.
+      start: (cell) => cells.some((other) => near(cellEnd(other), cell.y) && overlapX(other, cell)) ? axis.start(cell.y) : cell.y + gapAbove(cell.y),
+      end: (cell) => onFloor(cell) ? bodyEnd(cell) - settings.bottom_mm : axis.end(cellEnd(cell))
+    };
   }
   function fitRows(rows, available, gap2) {
     const next = rows.map((row) => ({ height: row.height, locked: row.locked !== false, gap: gap2, offset: row.offset ?? null, guide: row.guide !== false }));
@@ -4057,9 +3827,9 @@
     const across = frontAxis(0, group.width, gaps.left, gaps.right, g);
     const fronts = [], problems = [], notes = [], schemes = /* @__PURE__ */ new Map();
     group.columns.forEach((column, columnIndex) => {
-      const { bottom, axis } = columnFrame(group, column, settings, edges);
-      const floorOf = (index) => index === column.cells.length - 1 ? bottom : column.cells[index + 1].y;
-      column.cells.forEach((cell, index) => {
+      const frame2 = columnFrame(group, column, settings, edges);
+      const joinedCell = (cell) => !!cell && !cell.module.empty && moduleFront(cell.module)?.kind === "joined";
+      column.cells.forEach((cell) => {
         const module = cell.module, front = module.empty ? null : moduleFront(module);
         if (!front) return;
         const x1 = across.start(cell.x), x2 = across.end(round1(cell.x + cell.width));
@@ -4077,26 +3847,28 @@
           if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435 ${FRONT_LEAF_MAX_MM} \u043C\u043C, \u043F\u0435\u0442\u043B\u044F\u043C \u0431\u0443\u0434\u0435\u0442 \u0442\u044F\u0436\u0435\u043B\u043E. \u041B\u0443\u0447\u0448\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u0441\u0442\u0432\u043E\u0440\u043E\u043A.` });
           if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "\u0441\u0440\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0435\u0440\u044F\u043C \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F, \u043D\u0443\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430." });
         };
-        const top = round1(axis.start(cell.y) - cell.y);
+        const top2 = round1(frame2.start(cell) - cell.y);
         if (front.kind === "joined") {
-          let above = index - 1;
-          while (above >= 0 && !column.cells[above].module.empty && moduleFront(column.cells[above].module)?.kind === "joined") above -= 1;
-          const owner = column.cells[above]?.module;
+          let above = alignedCell(column.cells, cell, -1);
+          while (joinedCell(above)) above = alignedCell(column.cells, above, -1);
+          const owner = above?.module;
           if (!owner || owner.empty || moduleFront(owner)?.kind !== "doors") problems.push({ moduleId: module.id, text: "\u0441\u0432\u0435\u0440\u0445\u0443 \u043D\u0435\u0442 \u0434\u0432\u0435\u0440\u0438, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u0437\u0430\u043A\u0440\u044B\u043B\u0430 \u0431\u044B \u044D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441." });
           return;
         }
         if (front.kind === "doors") {
-          let last = index;
-          while (column.cells[last + 1] && !column.cells[last + 1].module.empty && moduleFront(column.cells[last + 1].module)?.kind === "joined") last += 1;
-          const y2 = cell.y + top;
-          addDoors(y2, floor01(axis.end(floorOf(last)) - y2), column.cells.slice(index, last + 1).map((item2) => item2.module.id));
+          const covered = [cell];
+          for (let next2 = alignedCell(column.cells, cell, 1); joinedCell(next2); next2 = alignedCell(column.cells, next2, 1)) covered.push(next2);
+          if (covered.some((item2) => !near(combinaSetback(group, item2.module), combinaSetback(group, module))))
+            problems.push({ moduleId: module.id, text: "\u0434\u0432\u0435\u0440\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043B\u0438\u0446\u0430 \u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0441\u0442\u043E\u044F\u0442 \u043D\u0430 \u0440\u0430\u0437\u043D\u043E\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u0435. \u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0439\u0442\u0435 \u0438\u0445 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E \u0438\u043B\u0438 \u0437\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u043F\u043E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u0438." });
+          const y2 = cell.y + top2;
+          addDoors(y2, floor01(frame2.end(covered.at(-1)) - y2), covered.map((item2) => item2.module.id));
           return;
         }
         const height = module.height_mm, scheme2 = copyFacades(module.facadeScheme);
-        const under = Math.max(0, round1(cell.y + height - axis.end(floorOf(index))));
+        const under = Math.max(0, round1(cell.y + height - frame2.end(cell)));
         const left = Math.max(0, round1(x1 - cell.x)), width = floor01(x2 - x1);
-        const rows = fitRows(scheme2.rows, round1(height - under - top), g);
-        const next = { top, bottom: under, left, right: Math.max(0, round1(cell.width - left - width)), rows };
+        const rows = fitRows(scheme2.rows, round1(height - under - top2), g);
+        const next = { top: top2, bottom: under, left, right: Math.max(0, round1(cell.width - left - width)), rows };
         next.top = round1(height - under - rows.reduce((sum, row) => sum + row.height, 0) - g * (rows.length - 1));
         schemes.set(module.id, next);
         if (rows.some((row) => !(row.height > 0))) problems.push({ moduleId: module.id, text: "\u0444\u0430\u0441\u0430\u0434\u044B \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0437\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u0438\u043B\u0438 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E." });
@@ -4229,8 +4001,8 @@
       if (!cell || errors.some((error) => error.moduleId === id)) continue;
       const scheme2 = plan.schemes.get(id);
       if (scheme2) {
-        const old = before.get(id), same = isDrawerScheme(copyFacades(old.facadeScheme)) && old.facadeScheme.rows.length === scheme2.rows.length && old.facadeScheme.rows.every((row, index) => row.guide !== false === scheme2.rows[index].guide) && (old.drawers || []).filter((drawer) => drawer.facadeLink).length === scheme2.rows.filter((row) => row.guide).length;
-        if (same) {
+        const old = before.get(id), same2 = isDrawerScheme(copyFacades(old.facadeScheme)) && old.facadeScheme.rows.length === scheme2.rows.length && old.facadeScheme.rows.every((row, index) => row.guide !== false === scheme2.rows[index].guide) && (old.drawers || []).filter((drawer) => drawer.facadeLink).length === scheme2.rows.filter((row) => row.guide).length;
+        if (same2) {
           const next = { ...clone2(module), facadeScheme: scheme2 };
           const { error } = relinkDrawerSet(next, nextProject, slideSettings, { force: true });
           if (error) fail(error);
@@ -4282,10 +4054,10 @@
     });
   }
   var SIDE_NAMES = { left: "\u043B\u0435\u0432\u0430\u044F", right: "\u043F\u0440\u0430\u0432\u0430\u044F" };
-  var PLANK_NAMES = { ear: "\u0423\u0448\u043A\u043E", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u0430" };
+  var PLANK_NAMES = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
   function combinaFrontParts(group, project, slideSettings) {
     const plan = planCombinaFronts(group);
-    if (!plan) return [];
+    if (!plan) return combinaPlateParts(group, project);
     const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
     const push = (id, moduleId, name2, width_mm, height_mm, material, scope, extra = {}) => parts.push({ id, moduleId, name: name2, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope, ...extra });
     const order = /* @__PURE__ */ new Map();
@@ -4296,26 +4068,58 @@
       push(`auto:${front.moduleId}:front:${number3}`, front.moduleId, name2, front.w, front.h, outer, "outer", { front, ...hinges.has(front) ? { hinge: hinges.get(front) } : {} });
     }
     for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) => push(`auto:${module.id}:front-inner:${front.key}`, module.id, `\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${index + 1}`, front.width, front.height, inner, "inner"));
-    const trim = sanitizeCombinaTrim(group.trim);
-    if (trim) {
-      const stepped = trim.mode === "stepped", firstCell = (column) => column.cells.find((cell) => !cell.module.empty)?.module.id ?? group.modules[0].id;
-      for (const side of ["left", "right"]) {
-        const spec = plan.edges[side], column = side === "left" ? group.columns[0] : group.columns.at(-1);
-        if (!spec.width) continue;
-        const width = spec.type === "ear" ? spec.width : spec.type === "return" ? spec.size_mm : group.depth + outer.thickness_mm;
-        push(
-          `auto:${firstCell(column)}:front-trim:${side}`,
-          firstCell(column),
-          `${PLANK_NAMES[spec.type]} ${spec.type === "ear" ? { left: "\u043B\u0435\u0432\u043E\u0435", right: "\u043F\u0440\u0430\u0432\u043E\u0435" }[side] : SIDE_NAMES[side]}`,
-          width,
-          (stepped ? column.height : group.height) + plan.edges.top,
-          outer,
-          "trim"
-        );
-      }
-      if (plan.edges.top) (stepped ? group.columns : [{ width: group.width, cells: group.columns[0].cells }]).forEach((column, index) => push(`auto:${firstCell(column)}:front-trim:top${stepped ? index + 1 : ""}`, firstCell(column), "\u041A\u0430\u0440\u043D\u0438\u0437, \u0432\u0435\u0440\u0445\u043D\u044F\u044F \u043F\u043B\u0430\u043D\u043A\u0430", column.width, plan.edges.top, outer, "trim"));
-    }
-    return parts;
+    return [...parts, ...combinaPlateParts(group, project)];
+  }
+  var combinaPlateParts = (group, project) => [...combinaTrimParts(group), ...combinaBoardParts(group, project)];
+  function combinaTrimParts(group) {
+    const geometry = combinaTrimGeometry(group);
+    if (!geometry) return [];
+    const { name: material, thickness_mm: thickness2, cut } = (sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({})).outer;
+    const tops = group.skyline ?? group.columns, stepped = combinaTrimEdges(group.trim).stepped;
+    const firstCell = (column) => column.cells.find((cell) => !cell.module.empty)?.module.id ?? group.modules[0].id;
+    let risers = 0;
+    return geometry.entries.map(({ kind, x, y, w, h, at = 0 }) => {
+      const spec = geometry.sides[kind], owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
+      const own = ["return", "panel"].includes(spec?.type) ? spec.thickness_mm : thickness2;
+      const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? group.depth + (spec.over_mm ?? thickness2) : w;
+      const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : kind;
+      const name2 = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}` : kind === "top" ? "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0432\u0435\u0440\u0445\u043D\u044F\u044F" : "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0443 \u0441\u0442\u0443\u043F\u0435\u043D\u0438";
+      return {
+        id: `auto:${owner}:front-trim:${id}`,
+        moduleId: owner,
+        name: name2,
+        width_mm: round1(width),
+        height_mm: round1(h),
+        qty: 1,
+        material: `${material} ${round1(own)} \u043C\u043C`,
+        cut,
+        scope: "trim",
+        at: { kind, x, y, w, h }
+      };
+    });
+  }
+  var boardDepth = (group, board2) => round1(board2.depth_mm + (board2.board.flush && !combinaSetback(group, board2) ? boardFrontThickness(group) : 0));
+  var boardFrontThickness = (group) => (sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({})).outer.thickness_mm;
+  function combinaBoardParts(group, project) {
+    if (!group.boards) return [];
+    const { outer } = sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({}), cells = group.columns.flatMap((column) => column.cells);
+    return cells.filter((cell) => cell.module.board).map((cell) => {
+      const { board: board2 } = cell.module, flat = board2.dir === "h", thickness2 = flat ? cell.height : cell.width, body = board2.material === "body";
+      const beside = (other) => !other.module.empty && (flat ? near(cellEnd(cell), other.y) && overlapX(other, cell) : near(other.x, cell.x + cell.width) && other.y < cellEnd(cell) - 0.05 && cellEnd(other) > cell.y + 0.05);
+      const owner = (cells.find(beside) ?? cells.find((other) => !other.module.empty)).module.id;
+      return {
+        id: `auto:${owner}:board:${board2.id}`,
+        moduleId: owner,
+        name: flat ? "\u0429\u0438\u0442 \u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0429\u0438\u0442 \u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439",
+        width_mm: boardDepth(group, cell.module),
+        height_mm: round1(flat ? cell.width : cell.height),
+        qty: 1,
+        material: `${body ? "\u041B\u0414\u0421\u041F" : outer.name} ${round1(thickness2)} \u043C\u043C`,
+        cut: body || outer.cut,
+        scope: "board",
+        at: { kind: flat ? "board-h" : "board-v", x: cell.x, y: cell.y, w: cell.width, h: cell.height }
+      };
+    });
   }
   function summarizeFrontParts(parts) {
     const rows = /* @__PURE__ */ new Map();
@@ -4329,7 +4133,7 @@
     return [...rows.values()];
   }
   function frontCutParts(project, slideSettings) {
-    if (!(project.modules || []).some((module) => module.combina?.fronts)) return [];
+    if (!(project.modules || []).some((module) => module.combina?.fronts) && !(project.combinaVoids || []).some((item2) => item2.board)) return [];
     return collectCombinas(project.modules, project.combinaVoids).flatMap((group) => combinaFrontParts(group, project, slideSettings)).filter((part) => part.cut);
   }
   function combinaFrontNotes(group, project) {
@@ -4346,6 +4150,1107 @@
     return notes;
   }
 
+  // src/renderers/module-isometric.js
+  var previewClearance = 10;
+  function placeDrawers(drawers, openings, clearance, depth = Infinity) {
+    let next = 0;
+    const placed = [];
+    for (const [start, end] of openings) {
+      const first = next;
+      let free = end - start;
+      while (next < drawers.length && drawers[next].height <= free && drawers[next].parts.bottomDepth <= depth) {
+        free -= drawers[next++].height;
+      }
+      if (next === first) continue;
+      const lowerGap = Math.min(clearance, free);
+      const gap2 = (free - lowerGap) / (next - first);
+      let cursor = start;
+      for (let i = first; i < next; i++) {
+        cursor += gap2 + drawers[i].height;
+        placed.push({ ...drawers[i], bottom: cursor });
+      }
+    }
+    return placed;
+  }
+  function moduleGeometry(raw, project, drawerSlideSettings) {
+    const m = normalizeModule(raw, 0, project.drawerSlideSystem);
+    const t = project.materialThickness_mm;
+    const { width_mm: w, height_mm: h } = m;
+    const { items } = calculateBaseDetails({ ...project, modules: [{ ...m, qty: 1 }], customDetails: [] }, { drawerSlideSettings });
+    const part = (name2) => items.find((item2) => item2.partName === name2);
+    const bottom = part("\u0414\u043D\u043E");
+    const rearBaseRail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0438\u0436\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F");
+    const rearTopRail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F");
+    const roof = part("\u041A\u0440\u044B\u0448\u0430");
+    const d = bottom?.height_mm ?? part("\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430")?.width_mm ?? 0;
+    const rail = part("\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F");
+    const shelf = part("\u041F\u043E\u043B\u043A\u0430");
+    const drilling = calculateShelfDrilling(m, project);
+    const shelves2 = drilling.marksTop.map((mark) => round1(mark - 5));
+    const openings = [];
+    let start = rail?.height_mm ?? t;
+    for (const offset2 of shelves2) {
+      openings.push([start, offset2 - t]);
+      start = offset2;
+    }
+    openings.push([start, h - moduleLowerClearance(m, t)]);
+    const space = drawerSpace(m, t), section = sectionLayout(m, t)[drawerSectionIndex(m)];
+    const drawerOpenings = section?.marks.length && !section.error && !shelves2.length ? shelfOpeningsFromMarks(m, t, section.marks).map((o) => [o.start, o.end]) : openings;
+    const drawers = [];
+    let total = 0;
+    for (const drawer of m.drawers) {
+      const parts = calculateDrawerParts(space.width, drawer, project.drawerSlideSystem, drawerSlideSettings);
+      const customSide = drawerSlideSettings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
+      const sideHeight = !parts.isBlumTandem && Number.isFinite(customSide) ? customSide : !parts.isBlumTandem && (drawer.type === DRAWER_TYPE_REAR_300 || drawer.rearHeight_mm) ? calculateDrawerParts(space.width, { ...drawer, rearHeight_mm: void 0, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + t : parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + t;
+      const height = parts.isBlumTandem ? sideHeight : Math.max(sideHeight, parts.rearHeight + t);
+      total += drawer.qty;
+      const count2 = Math.min(drawer.qty, Math.floor(h / Math.max(1, height)), 500);
+      for (let i = 0; i < count2; i++) drawers.push({ parts, height, sideHeight });
+    }
+    const rule = facadeAxisRule(project.drawerSlideSystem, drawerSlideSettings);
+    const axes = guideAxes(drilling.points);
+    const offset = drawerFloorOffset(project.drawerSlideSystem, drawerSlideSettings);
+    const grass = project.drawerSlideSystem === "grass";
+    const clearance = rule && (grass || Number.isFinite(drawerSlideSettings?.floorOffsetMm)) && !drawers.at(-1)?.parts.isBlumTandem ? Math.max(0, rule.first - offset - t) : previewClearance;
+    const scheme2 = copyFacades(m.facadeScheme);
+    const scoped = copyOpeningFacades(m.openingFacadeSchemes, m.shelves_count);
+    const scopedPlans = Object.entries(scoped).map(([i, s]) => {
+      const o = openings[Number(i)];
+      return o ? planOpeningFacades(m, s, { index: Number(i), start: o[0], end: o[1], clearance: round1(o[1] - o[0]) }, project.drawerSlideSystem, drawerSlideSettings, t) : null;
+    }).filter((p) => p && !p.error);
+    const facadePlan = Object.keys(scoped).length ? { fronts: scopedPlans.flatMap((p) => p.fronts).sort((a, b) => a.top - b.top) } : scheme2 && planFacades(m, distributeFacades(scheme2, h, t, facadeBottomThickness(m, t)), project.drawerSlideSystem, drawerSlideSettings, t);
+    const fronts = facadePlan?.fronts?.filter((front) => front.guide);
+    function fit(bottoms, keepValid = false) {
+      if (bottoms?.length !== total || drawers.length !== total) return null;
+      let previous = 0;
+      const placed2 = [];
+      for (const [i, drawer] of drawers.entries()) {
+        const bottom2 = round1(bottoms[i]);
+        const top2 = round1(bottom2 - drawer.height);
+        if (top2 < previous || drawer.parts.bottomDepth > d || !drawerOpenings.some(([a, b]) => top2 >= a && bottom2 <= b)) {
+          if (keepValid) continue;
+          return null;
+        }
+        placed2.push({ ...drawer, bottom: bottom2 });
+        previous = bottom2;
+      }
+      return placed2;
+    }
+    const useAxes = rule && drawers.every((d2) => !d2.parts.isBlumTandem);
+    const fromAxis = (y) => round1(y + offset);
+    const guided = useAxes && axes.length && total;
+    let placed = guided ? fit(axes.map(fromAxis), true) : null;
+    let warning = placed && placed.length < total ? "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u044B \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445." : "";
+    if (guided && axes.length !== total) warning = "\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u044F\u0449\u0438\u043A\u043E\u0432 \u0438 \u043E\u0441\u0435\u0439 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u043F\u0440\u0438\u043C\u0435\u0440\u043D\u0430\u044F \u0441\u0445\u0435\u043C\u0430.";
+    placed ??= (!guided ? fit(fronts?.map((front) => {
+      const end = front.top + front.height;
+      if (useAxes && front.axis != null) return fromAxis(h - front.axis);
+      return Math.min(end, h - t) - previewClearance;
+    })) : null) ?? placeDrawers(drawers, drawerOpenings, clearance, d);
+    return {
+      m,
+      w,
+      h,
+      t,
+      d,
+      bottom,
+      roof,
+      rearBaseRail,
+      ...rearTopRail ? { rearTopRail } : {},
+      rail,
+      shelf,
+      shelves: shelves2,
+      shelfOpenings: openings,
+      facadePlan,
+      drilling,
+      drawers: placed,
+      space,
+      drawerSection: section?.index ?? null,
+      warning,
+      missing: total - placed.length,
+      back: part("\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430"),
+      legs: countModuleLegs({ ...m, qty: 1 })
+    };
+  }
+  function renderModuleIsometric(raw, project, settings, detailed = false, { overview = false, showDepth = false } = {}) {
+    const g = moduleGeometry(raw, project, settings);
+    const { m, w, h, t, d, bottom, rail, shelves: shelves2, drawers, legs } = g;
+    const paint = modulePaint(project.moduleAppearance);
+    const { ink, edge, paper, side, top: top2 } = paint;
+    const ear = m.type === MODULE_TYPE_CHEBURASHKA ? m.cheburashkaEar_mm : 0;
+    const left = m.type === MODULE_TYPE_CHEBURASHKA && m.cheburashkaDirection === "left";
+    const right2 = m.type === MODULE_TYPE_CHEBURASHKA && !left;
+    const x0 = left ? -ear : t;
+    const padHeight = modulePadHeight(m);
+    const leg = legs ? LEG_HEIGHT_MM : padHeight;
+    const depthShift = 0.45;
+    const frontSlope = 0.15;
+    const depthSlope = 0.24;
+    const projectPoint = (x, y, z) => [round1(x + depthShift * y), round1(frontSlope * x - depthSlope * y - z)];
+    const point = (xyz) => projectPoint(...xyz).join(",");
+    const lines = [paint.defs];
+    function face(points, fill, stroke = paint.outline ?? ink) {
+      lines.push(`<polygon points="${points.map(point).join(" ")}" fill="${fill}" stroke="${stroke}" vector-effect="non-scaling-stroke"/>`);
+    }
+    function box2(name2, x, y, z, a, b, c, front = paper, cap = top2) {
+      if (!(a > 0 && b > 0 && c > 0)) return;
+      const X = x + a, Y = y + b, Z = z + c;
+      lines.push(`<g data-part="${name2}">`);
+      face([[x, y, z], [X, y, z], [X, y, Z], [x, y, Z]], front);
+      const inner = name2 === "left" || name2 === "drawer-side" && x < g.space.x + g.space.width / 2;
+      face([[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]], name2 === "foot" ? "#303536" : inner ? paint.inner ?? side : side);
+      const floor = ["shelf", "section-shelf", "bottom", "drawer-bottom"].includes(name2);
+      face([[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], floor ? paint.floor ?? cap : cap);
+      lines.push("</g>");
+    }
+    face([[0, 0, -leg - 10], [w + 40, 0, -leg - 10], [w + 40, d, -leg - 10], [0, d, -leg - 10]], paint.defs ? "#e5e5e5" : "#e7efec", "none");
+    if (legs) {
+      const ix = Math.min(60, w / 3), iy = Math.min(40, d / 3), rear = Math.min(80, d / 3);
+      const xs = legs === 6 ? [ix, w / 2, w - ix] : [ix, w - ix];
+      for (const y of [d - rear, iy]) for (const x of xs) lines.push(renderAdjustableLegIso({ x, y, floor: -leg, height: leg, maxDiameter: Math.min(55, w / 3, d / 3), projectPoint }));
+    }
+    if (padHeight && !legs) {
+      const a = Math.min(hasOpenBottom(m) ? t : 36, w / 3, d / 3), insetX = Math.min(60, w / 3), insetY = Math.min(40, d / 3);
+      const xs = hasOpenBottom(m) ? [t / 2, w - t / 2] : w >= 700 ? [insetX, w / 2, w - insetX] : [insetX, w - insetX];
+      for (const y of [d - insetY, insetY]) for (const x of xs) box2("foot", x - a / 2, y - a / 2, -padHeight, a, a, padHeight, "#303536", "#414748");
+    }
+    if (g.back) {
+      const dx = (w - g.back.width_mm) / 2, dz = (h - g.back.height_mm) / 2;
+      face([[dx, d, dz], [w - dx, d, dz], [w - dx, d, h - dz], [dx, d, h - dz]], paint.back);
+    }
+    if (left && bottom) box2("bottom", x0, 0, 0, bottom.width_mm, d, t, edge);
+    box2("left", 0, 0, left ? moduleLowerClearance(m, t) : 0, t, d, left ? h - t - moduleLowerClearance(m, t) : h, paper, edge);
+    if (!left && bottom) box2("bottom", x0, 0, 0, bottom.width_mm, d, t, edge);
+    if (g.rearBaseRail) box2("rear-base-rail", t, Math.max(0, d - t), 0, g.rearBaseRail.width_mm, t, g.rearBaseRail.height_mm, paper, edge);
+    if (g.rearTopRail) box2("rear-top-rail", t, Math.max(0, d - t), Math.max(0, h - t - g.rearTopRail.height_mm), g.rearTopRail.width_mm, t, g.rearTopRail.height_mm, paper, edge);
+    if (rail) {
+      box2("rail", t, d - t, h - rail.height_mm, rail.width_mm, t, rail.height_mm, paper, edge);
+      for (const hole of bottom ? calculateBottomDrillShapes(m, bottom) : []) {
+        const x = t + hole.y, y = hole.x, X = x + hole.height, Y = y + hole.width;
+        face([[x, y, t], [X, y, t], [X, Y, t], [x, Y, t]], "#729c95", "none");
+      }
+    }
+    if (detailed) for (const p of drillingFaces(m, project)[0].points) {
+      const [cx, cy] = projectPoint(t, p.x, h - p.y);
+      lines.push(`<circle cx="${cx}" cy="${cy}" r="4" fill="${p.invalid ? "#ba3434" : ink}"/>`);
+    }
+    const layers = shelves2.map((offset) => ({ offset, draw: () => box2("shelf", t, 0, h - offset, g.shelf.width_mm, g.shelf.height_mm, t, edge, paper) }));
+    for (const rod of g.drilling.points.filter((p) => p.kind === "hanger" && !p.invalid)) {
+      layers.push({ offset: rod.y, draw: () => {
+        const [x, y] = projectPoint(t, rod.x, h - rod.y), [X, Y] = projectPoint(w - t, rod.x, h - rod.y);
+        lines.push(`<g data-part="hanger-rod"><line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="#545b5e" stroke-width="20" stroke-linecap="round"/><line x1="${x}" y1="${y - 3}" x2="${X}" y2="${Y - 3}" stroke="#a4abad" stroke-width="5" stroke-linecap="round"/></g>`);
+      } });
+    }
+    const { x: ox, width: cw } = g.space;
+    const drawerLayers = g.drawerSection === null ? layers : [];
+    drawers.forEach(({ parts: p, bottom: offset, sideHeight }) => {
+      drawerLayers.push({ offset, draw: () => {
+        const a = p.bottomWidth, b = p.bottomDepth, x = ox + (cw - a) / 2, y = 0, z = h - offset;
+        const rear = p.rearWidth ?? p.frontBackWidth;
+        const wall = p.isBlumTandem ? t : Math.max(2, Math.min(14, (cw - 2 * t - a) / 2));
+        const sx = p.isBlumTandem ? ox + (cw - rear) / 2 - wall : x - wall;
+        const inside = cw - 2 * (sx - ox + wall);
+        box2("drawer-side", sx, y, z, wall, b, sideHeight, paper, edge);
+        box2("drawer-bottom", sx + wall, y, z + (p.isBlumTandem ? 12 : 0), inside, b, t, edge);
+        box2("drawer-back", ox + (cw - rear) / 2, y + b - t, z + (p.isBlumTandem ? 29 : t), rear, t, p.rearHeight ?? p.frontBackHeight, paint.rear, edge);
+        box2("drawer-side", 2 * ox + cw - sx - wall, y, z, wall, b, sideHeight, paper, edge);
+      } });
+    });
+    layers.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
+    const parts = partitionLayout(m, t, w - 2 * t, t), sections = sectionLayout(m, t);
+    for (let i = 0; i <= parts.partitions.length; i++) {
+      const section = sections[i];
+      const own = i === g.drawerSection ? drawerLayers : [];
+      if (section && !section.error) for (const mark of section.marks) own.push({ offset: mark - 5, draw: () => box2("section-shelf", section.x, 0, h - (mark - 5), section.width, Math.max(0, d - 5), t, edge, paper) });
+      own.sort((a, b) => b.offset - a.offset).forEach((layer) => layer.draw());
+      if (i < parts.partitions.length) {
+        const lower = moduleLowerClearance(m, t);
+        box2("partition", parts.partitions[i], 0, lower, t, d, h - t - lower, edge, paper);
+      }
+    }
+    if (right2) box2("right", w - t, 0, moduleLowerClearance(m, t), t, d, h - t - moduleLowerClearance(m, t), paper, edge);
+    if (rail) box2("rail", t, 0, h - rail.height_mm, rail.width_mm, t, rail.height_mm, paper, edge);
+    else if (g.roof) box2("roof", x0, 0, h - t, g.roof.width_mm, d, t, edge);
+    if (!right2) box2("right", w - t, 0, 0, t, d, h, paper, edge);
+    const size = Math.max(100, w + depthShift * d, h + depthSlope * d + frontSlope * w + leg);
+    lines.push(renderFrontAnnotations(g, (x, y) => projectPoint(x, 0, h - y), { overview, fontSize: Math.min(size * (overview ? 0.033 : 0.047), w * (overview ? 0.075 : 0.1)) }));
+    if (overview) {
+      const label = `${w} \xD7 ${h}${showDepth ? ` \xD7 ${m.depth_mm}` : ""}`;
+      const font = Math.min(size * 0.046, w / (label.length * 0.61 + 1), h * 0.16);
+      const [x, y] = projectPoint(w / 2, 0, h - Math.max(t + font * 0.8, h * 0.075));
+      lines.push(`<text data-cabinet-size="true" x="${x}" y="${y}" font-size="${round1(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#253236" stroke="#fff" stroke-width="${round1(font * 0.13)}" paint-order="stroke fill" pointer-events="none">${label}</text>`);
+    }
+    const margin = detailed ? size * 0.15 : size * 0.045;
+    const shift = left ? ear : 0;
+    if (detailed) {
+      const dim2 = (a, b, dx, dy, value) => {
+        const [x, y] = projectPoint(...a), [X, Y] = projectPoint(...b);
+        const angle = Math.atan2(Y - y, X - x) * 180 / Math.PI;
+        lines.push(`<path d="M${x} ${y}l${dx} ${dy}L${X + dx} ${Y + dy}L${X} ${Y}" fill="none" stroke="#648681" vector-effect="non-scaling-stroke"/>`);
+        for (const [u, v] of [[x + dx, y + dy], [X + dx, Y + dy]]) lines.push(`<circle cx="${u}" cy="${v}" r="${size * 5e-3}" fill="#f17e4f"/>`);
+        lines.push(`<text transform="translate(${(x + X) / 2 + dx} ${(y + Y) / 2 + dy}) rotate(${angle})" y="${-size * 9e-3}" text-anchor="middle" fill="${ink}" font-size="${size * 0.041}" font-weight="600">${value}</text>`);
+      };
+      const off = size * 0.084;
+      if (rail && rail.height_mm > size * 0.075) dim2([w, 0, h - rail.height_mm], [w, 0, h], -off, 0, rail.height_mm);
+      dim2([0, 0, 0], [w, 0, 0], 0, leg + off, w);
+      dim2([w, 0, 0], [w, d, 0], 0, leg + off, m.depth_mm);
+      dim2([0, 0, 0], [0, 0, h], -off - shift, 0, h);
+    }
+    const pad = size * 0.04;
+    const bounds = [-shift - margin, -h - depthSlope * d - pad, w + depthShift * d + shift + margin + pad + (right2 ? ear : 0), h + depthSlope * d + frontSlope * w + leg + margin + pad];
+    const note = [g.warning, g.missing ? "\u041D\u0435 \u043F\u043E\u043C\u0435\u0441\u0442\u0438\u043B\u043E\u0441\u044C \u044F\u0449\u0438\u043A\u043E\u0432 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435: " + g.missing : ""].filter(Boolean).join(" ");
+    const warning = note ? `<span class="iso-warning">${note}</span>` : "";
+    return `<svg class="module-iso" role="img" aria-label="${escapeHtml(m.id)} \xB7 ${w} \xD7 ${h} \xD7 ${m.depth_mm} \u043C\u043C" viewBox="${bounds.join(" ")}" stroke-linejoin="round" stroke-width="${paint.defs ? detailed ? 0.85 : 0.6 : detailed ? 1.4 : 0.95}">${lines.join("")}</svg>${warning}`;
+  }
+
+  // src/renderers/combina-isometric.js
+  var FRONT_SLOPE = 0.15;
+  var DEPTH_SHIFT = 0.45;
+  var DEPTH_SLOPE = 0.24;
+  function combinaModuleTranslation(groupHeight, cell) {
+    return [round1(cell.x), round1(FRONT_SLOPE * cell.x + cell.y + (cell.bodyHeight ?? cell.module?.height_mm ?? cell.height) - groupHeight)];
+  }
+  function readModuleDrawing(module, project, settings, defaultDepth) {
+    const source = renderModuleIsometric(module, project, settings, false, { overview: true, showDepth: defaultDepth != null && module.depth_mm !== defaultDepth });
+    const start = source.indexOf(">");
+    const end = source.lastIndexOf("</svg>");
+    if (start < 0 || end < start) return null;
+    const header = source.slice(0, start);
+    const bounds = header.match(/\bviewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
+    if (!bounds || bounds.length !== 4 || bounds.some((n) => !Number.isFinite(n))) return null;
+    const stroke = header.match(/\bstroke-width="([^"]+)"/)?.[1] || ".95";
+    const body = source.slice(start + 1, end).replace(/^(\s*(?:<defs>[\s\S]*?<\/defs>)?\s*)<polygon\b[^>]*stroke="none"[^>]*\/>/, "$1");
+    return { body, bounds, stroke };
+  }
+  function frontPolygon(w, h) {
+    return `0,0 ${w},${round1(FRONT_SLOPE * w)} ${w},${round1(FRONT_SLOPE * w - h)} 0,${-h}`;
+  }
+  function paintOrder(cells) {
+    const rightOf = (a, b) => a.x >= b.x + b.width - 0.05, above = (a, b) => a.y + a.height <= b.y + 0.05;
+    const hides = (a, b) => rightOf(a, b) && !above(b, a) || above(a, b) && !rightOf(b, a);
+    const rest = [...cells], order = [];
+    while (rest.length) {
+      const next = rest.findIndex((cell) => !rest.some((other) => other !== cell && hides(cell, other)));
+      order.push(...rest.splice(Math.max(0, next), 1));
+    }
+    return order;
+  }
+  function renderCombinaIsometric(group, {
+    project,
+    settings,
+    selectedId = "",
+    selection = null,
+    interactive = false
+  } = {}) {
+    const width = Number(group?.width);
+    const height = Number(group?.height);
+    const depth = Math.max(0, Number(group?.depth) || 0);
+    if (!(width > 0 && height > 0) || !project) return "";
+    let xMin = 0, yMin = -height - DEPTH_SLOPE * depth;
+    let xMax = width + DEPTH_SHIFT * depth, yMax = FRONT_SLOPE * width;
+    const lines = [];
+    const cells = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell?.module);
+    cells.sort((a, b) => a.x - b.x || b.y - a.y);
+    for (const cell of group.free ? paintOrder(cells) : cells) {
+      const module = cell.module;
+      const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
+      if (!(w > 0 && h > 0)) continue;
+      if (module.board) {
+        const setback2 = combinaSetback(group, module), near2 = setback2 - (module.board.flush && !setback2 ? boardFrontThickness(group) : 0), far = setback2 + module.depth_mm;
+        const at = (x2, y2, z) => [round1(x2 + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x2 + y2 - height - DEPTH_SLOPE * z)];
+        const face = (coords) => coords.map((c) => at(...c).join(",")).join(" ");
+        const { x, y } = cell, X = x + w, Y = y + h, paint = boardPaint(module.board), active2 = selection ? selection.has(module.id) : module.id === selectedId;
+        for (const corner of [[x, y, near2], [X, Y, near2], [X, y, far], [x, y, far]]) {
+          const [u, v] = at(...corner);
+          xMin = Math.min(xMin, u);
+          xMax = Math.max(xMax, u);
+          yMin = Math.min(yMin, v);
+          yMax = Math.max(yMax, v);
+        }
+        lines.push(`<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u0429\u0438\u0442"` : ""} stroke="${active2 ? "#16806f" : paint.ink}" stroke-width="${active2 ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near2], [X, y, near2], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near2], [X, Y, near2], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near2], [X, y, near2], [X, Y, near2], [x, Y, near2]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+        continue;
+      }
+      if (module.empty) {
+        const base = Number(cell.base_mm) || 0, d = Number(module.depth_mm) || depth;
+        if (![3, 7, 100].includes(base)) continue;
+        const a = Math.min(36, w / 3, d / 3), ix = Math.min(60, w / 3), iy = Math.min(40, d / 3);
+        const xs = w >= 700 ? [ix, w / 2, w - ix] : [ix, w - ix];
+        const projectPoint = (x, y, z) => [round1(cell.x + x + DEPTH_SHIFT * y), round1(FRONT_SLOPE * (cell.x + x) - DEPTH_SLOPE * y - z)];
+        const point = (x, y, z) => projectPoint(x, y, z).join(",");
+        const face = (coords) => coords.map((c) => point(...c)).join(" ");
+        const fill = "#303536", part = "foot";
+        for (const y of [d - iy, iy]) for (const x of xs) {
+          if (base === 100) {
+            lines.push(renderAdjustableLegIso({ x, y, floor: 0, height: base, maxDiameter: Math.min(55, w / 3, d / 3), projectPoint }));
+            continue;
+          }
+          const l = x - a / 2, r = x + a / 2, Y = y + a;
+          lines.push(`<g data-part="${part}" stroke="#303536" stroke-width=".8"><polygon points="${face([[l, y, 0], [r, y, 0], [r, y, base], [l, y, base]])}" fill="${fill}"/><polygon points="${face([[r, y, 0], [r, Y, 0], [r, Y, base], [r, y, base]])}" fill="${fill}"/><polygon points="${face([[l, y, base], [r, y, base], [r, Y, base], [l, Y, base]])}" fill="${fill}"/></g>`);
+        }
+        continue;
+      }
+      let drawing;
+      try {
+        drawing = readModuleDrawing(module, project, settings, group.defaultDepth);
+      } catch {
+        continue;
+      }
+      if (!drawing) continue;
+      const setback = combinaSetback(group, module), place = combinaModuleTranslation(height, cell);
+      const tx = round1(place[0] + DEPTH_SHIFT * setback), ty = round1(place[1] - DEPTH_SLOPE * setback);
+      const [bx, by, bw, bh] = drawing.bounds;
+      xMin = Math.min(xMin, tx + bx);
+      yMin = Math.min(yMin, ty + by);
+      xMax = Math.max(xMax, tx + bx + bw);
+      yMax = Math.max(yMax, ty + by + bh);
+      const active = selection ? selection.has(module.id) : module.id === selectedId;
+      const attrs = interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u041E\u0442\u043A\u0440\u044B\u0442\u044C ${escapeHtml(module.id)}"` : "";
+      const points = frontPolygon(w, h);
+      const hit = interactive ? `<polygon points="${points}" fill="transparent" stroke="none"/>` : "";
+      const highlight = active ? `<polygon points="${points}" fill="none" stroke="#16806f" stroke-width="2" vector-effect="non-scaling-stroke"/>` : "";
+      lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`);
+    }
+    const trim = combinaTrimGeometry(group);
+    if (trim) {
+      const paint = modulePaint(project.moduleAppearance);
+      const point = (x, y, z = 0) => [round1(x + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x + y - height - DEPTH_SLOPE * z)];
+      const pts = (coords) => coords.map((a) => point(...a).join(",")).join(" ");
+      lines.push(`<g data-combina-trim="true" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${paint.defs}`);
+      const behind = [];
+      const face = boardFrontThickness(group);
+      const reach = (kind) => {
+        const spec = trim.sides[kind];
+        return spec?.type === "panel" ? [-(spec.over_mm ?? face), depth] : [-face, spec?.type === "return" ? Math.min(depth, spec.size_mm - face) : 0];
+      };
+      const planks = [...trim.entries].sort((a, b) => Number(a.kind === "right") - Number(b.kind === "right"));
+      for (const plank of planks) {
+        const { x, y, w, h } = plank, X = x + w, Y = y + h, [n, t] = reach(plank.kind);
+        for (const a of [[x, y, n], [X, y, n], [X, Y, n], [x, Y, n], [x, y, t], [X, y, t], [X, Y, t], [x, Y, t]]) {
+          const [u, v] = point(...a);
+          xMin = Math.min(xMin, u);
+          xMax = Math.max(xMax, u);
+          yMin = Math.min(yMin, v);
+          yMax = Math.max(yMax, v);
+        }
+        const target = plank.kind === "left" && trim.sides.left.type !== "ear" ? behind : lines;
+        target.push(`<g data-trim="${plank.kind}"><polygon points="${pts([[x, y, n], [X, y, n], [X, y, t], [x, y, t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT * n)} ${round1(-height - DEPTH_SLOPE * n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+      }
+      lines.push("</g>");
+      if (behind.length) lines.unshift(`<g data-combina-trim="behind" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${behind.join("")}</g>`);
+    }
+    const margin = Math.max(12, Math.max(width, height, depth) * 0.014);
+    const bounds = [xMin - margin, yMin - margin, xMax - xMin + 2 * margin, yMax - yMin + 2 * margin].map(round1);
+    return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 3D \xB7 ${width} \xD7 ${height} \u043C\u043C${trim ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${trim.width} \xD7 ${trim.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
+  }
+
+  // src/ui/features/visual-workspace.js
+  var VISUAL_TABS = [["body", "\u041A\u043E\u0440\u043F\u0443\u0441"], ["shelves", "\u041F\u043E\u043B\u043A\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["facades", "\u0424\u0430\u0441\u0430\u0434\u044B"], ["guides", "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430"]];
+  var esc = escapeHtml;
+  var button = (text3, attrs = "", active = false, primary = false) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}${active ? " is-selected" : ""}" ${attrs}>${esc(text3)}</button>`;
+  var numberField = (label, key, value) => `<label class="field"><span>${esc(label)}</span><input type="number" inputmode="decimal" step="0.1" min="${["shelfCount", "partitions_count"].includes(key) ? 0 : 0.1}" data-visual-field="${key}" value="${esc(value)}"></label>`;
+  var option = (v, l, selected) => `<option value="${v}"${selected ? " selected" : ""}>${l}</option>`;
+  var dims = (m) => `${m.width_mm} \xD7 ${m.height_mm} \xD7 ${m.depth_mm} \u043C\u043C`;
+  function standaloneVisualGroup(module) {
+    if (!module) return null;
+    const base = moduleSupportHeight(module);
+    const height = round1(module.height_mm + base);
+    return { id: "standalone:" + module.id, name: module.id, width: module.width_mm, height, depth: module.depth_mm, defaultDepth: module.depth_mm, modules: [module], columns: [{ x: 0, width: module.width_mm, height, cells: [{ module, x: 0, y: 0, width: module.width_mm, height, bodyHeight: module.height_mm, base_mm: base }] }] };
+  }
+  function visualWorkspaceDrawing(group, module, project, ui, geometry, settings) {
+    if (!group) return "";
+    if (ui.view === "3d") return renderCombinaIsometric(group, { project, settings, selectedId: module?.id, interactive: true });
+    return renderCombinaSvg(group, { thickness: project.materialThickness_mm, selectedId: module?.id, interactive: true, geometry, visualEditor: ui });
+  }
+  function tree(groups2, standalone, module) {
+    const item2 = (m, label) => button(label, `data-visual-select="${esc(m.id)}" aria-pressed="${m.id === module?.id}"`, m.id === module?.id);
+    return groups2.map((g) => `<details class="visual-tree-group" ${g.modules.some((m) => m.id === module?.id) ? "open" : ""}><summary><strong>${esc(g.name)}</strong><small>${g.width} \xD7 ${g.height} \u043C\u043C \xB7 ${g.modules.length} \u043A\u043E\u0440\u043F.</small></summary>${g.columns.map((col, i) => `<div class="visual-tree-column"><small>${g.free ? "\u0427\u0430\u0441\u0442\u044C" : "\u041A\u043E\u043B\u043E\u043D\u043A\u0430"} ${i + 1}</small>${col.cells.filter((c) => !c.module.empty).map((c) => item2(c.module, `${g.free ? "" : `\u041A${i + 1} \xB7 `}${c.module.id} \xB7 ${c.module.height_mm} \u043C\u043C`)).join("")}</div>`).join("")}</details>`).join("") + (standalone.length ? `<details class="visual-tree-group" ${standalone.some((m) => m.id === module?.id) ? "open" : ""}><summary><strong>\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u0448\u043A\u0430\u0444\u044B</strong><small>${standalone.length} \u043A\u043E\u0440\u043F.</small></summary>${standalone.map((m) => item2(m, `${m.id} \xB7 ${m.width_mm} \xD7 ${m.height_mm}`)).join("")}</details>` : "");
+  }
+  function bodyPanel(m, group, project) {
+    const combo = Boolean(m.combina), hasBottom = hasBottomPanel(m), base = combo ? combinaFloorModuleBase(group, m.id) : { mode: standaloneBaseMode(m) };
+    return `<div class="visual-panel-fields">
+   ${numberField("\u0428\u0438\u0440\u0438\u043D\u0430, \u043C\u043C", "width_mm", m.width_mm)}${numberField("\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043C\u043C", "height_mm", m.height_mm)}${numberField("\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", "depth_mm", m.depth_mm)}
+   ${combo ? "" : numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E", "qty", m.qty || 1)}
+   <label class="field"><span>\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430</span><select data-visual-construction="back">${option("inherit", "\u041F\u043E \u043F\u0440\u043E\u0435\u043A\u0442\u0443", typeof m.backPanelEnabled !== "boolean")}${option("on", "\u0415\u0441\u0442\u044C", m.backPanelEnabled === true)}${option("off", "\u0411\u0435\u0437 \u0437\u0430\u0434\u043D\u0438\u043A\u0430", m.backPanelEnabled === false)}</select></label>
+   <section class="visual-foundation"><h3>${base ? "\u0414\u043D\u043E \u0438 \u043E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435" : "\u0414\u043D\u043E \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"}</h3><label class="field"><span>\u0414\u043D\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><select data-visual-construction="bottom" ${!canEditBottomPanel(m) ? "disabled" : ""}>${option("on", "\u0415\u0441\u0442\u044C", hasBottom)}${option("off", "\u0411\u0435\u0437 \u0434\u043D\u0430", !hasBottom)}</select>${!canEditBottomPanel(m) ? "<small>\u041F\u043E\u0434\u043F\u044F\u0442\u043D\u0438\u043A: \u0434\u043D\u043E \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442.</small>" : m.bottomModule && !hasBottom ? "<small>\u041F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0435 \u043A\u0440\u0435\u043F\u043B\u0435\u043D\u0438\u0435 \u043D\u043E\u0436\u0435\u043A.</small>" : ""}</label>
+   ${base ? `<label class="field visual-base-field"><span>\u0422\u0438\u043F \u043E\u043F\u043E\u0440\u044B</span><select data-visual-construction="base">${combinaBaseOptions(base.mode).map(([v, l]) => option(v, l, v === base.mode)).join("")}</select><small>\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430: ${round1(m.height_mm + (combo ? m.combina.base_mm || 0 : moduleSupportHeight(m)))} \u043C\u043C</small></label>` : ""}
+   ${!hasBottom ? `<label class="field"><span>\u0417\u0430\u0434\u043D\u0438\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 100 \u043C\u043C</span><select data-visual-construction="rails">${[0, 1, 2].map((v) => option(v, String(v), rearRailCount(m) === v)).join("")}</select></label>` : ""}
+   </section>
+   ${combo ? `<label class="field"><span>\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C \u043F\u043E \u0433\u043B\u0443\u0431\u0438\u043D\u0435</span><select data-visual-construction="align">${option("front", "\u041F\u043E \u043B\u0438\u0446\u0443", combinaDepthAlign(m) === "front")}${option("back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439 \u0441\u0442\u0435\u043D\u043A\u0435", combinaDepthAlign(m) === "back")}</select>${combinaDepthAlign(m) === "back" || m.depth_mm < group.depth ? `<small>\u041E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043B\u0438\u0446\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F: ${combinaSetback(group, m)} \u043C\u043C</small>` : ""}</label>` : ""}
+   ${m.type === "cabinet" ? numberField("\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438", "partitions_count", m.partitions_count || 0) : ""}</div>
+   <div class="visual-panel-actions">${combo ? button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u0438\u043B\u0438 \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C \u0431\u043B\u043E\u043A\u0438", 'data-visual-action="blocks"', false, true) + (group.free ? "" : button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0448\u043A\u0430\u0444 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", 'data-visual-action="split-row"') + button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u043A\u043E\u043B\u043E\u043D\u043A\u0443", 'data-visual-action="split-column"') + button("\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430 \u0438 \u043F\u0440\u043E\u0451\u043C\u044B", 'data-visual-action="breakdown"')) + button("\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F", 'data-visual-action="combina-fronts"') : ""}${button("\u0412\u0441\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430", 'data-visual-action="classic-body"')}</div>`;
+  }
+  function shelfPanel(m, project, ui) {
+    const marks = calculateShelfDrilling(m, project).marksTop, openings = visualShelfOpenings(m, project);
+    const index = Number.isInteger(ui.shelfIndex) && ui.shelfIndex >= 0 && ui.shelfIndex < marks.length ? ui.shelfIndex : null;
+    const gap2 = Number.isInteger(ui.openingIndex) ? openings[ui.openingIndex] : null;
+    const rodOption = (o) => {
+      const checked = hangerOpeningIndices(m).includes(o.index);
+      return `<label class="hanger-option"><input type="checkbox" data-visual-hanger="${o.index}" ${checked ? "checked" : ""} ${!checked && !canFitHanger(o) ? "disabled" : ""}><span>\u0428\u0442\u0430\u043D\u0433\u0430 \xB7 \u043F\u0440\u043E\u0451\u043C ${o.index + 1}<small>${o.clearance} \u043C\u043C${canFitHanger(o) ? " \xB7 100 \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430" : " \xB7 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430"}</small></span></label>`;
+    };
+    const field2 = index !== null ? `<div class="visual-shelf-title"><h3>\u041F\u043E\u043B\u043A\u0430 ${index + 1}</h3><span class="visual-tag">\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435</span></div><div class="visual-two-fields">${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u0432\u0435\u0440\u0445\u0430, \u043C\u043C", "markTop", marks[index])}${numberField("\u041C\u0435\u0442\u043A\u0430 \u043E\u0442 \u043D\u0438\u0437\u0430, \u043C\u043C", "markBottom", round1(m.height_mm - marks[index]))}</div>
+ <p class="visual-subhead">\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043F\u043E\u043B\u043A\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u0435\u043B\u0435\u0439</p><div class="visual-two-fields">${button("1 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u0435", 'data-visual-mode="1"', m.shelfHoleModes?.[index] === 1)}${button("3 \u043E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F", 'data-visual-mode="3"', m.shelfHoleModes?.[index] !== 1)}</div>${button("\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0431\u0435\u0437 \u0441\u043C\u0435\u0449\u0435\u043D\u0438\u044F", 'data-visual-action="remove-shelf"')}` : gap2 ? `<div class="visual-shelf-title"><h3>\u041F\u0440\u043E\u0451\u043C ${gap2.index + 1}</h3><span class="visual-tag">${gap2.clearance} \u043C\u043C</span></div>${rodOption(gap2)}${["cabinet", "sink", "induction"].includes(m.type) ? button("\u042F\u0449\u0438\u043A\u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438", 'data-visual-action="drawer-set"', false, true) : ""}${button("\u0424\u0430\u0441\u0430\u0434\u044B \u044D\u0442\u043E\u0433\u043E \u043F\u0440\u043E\u0451\u043C\u0430", 'data-visual-action="opening-facades"')}<p>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0441\u0435\u0440\u0435\u0434\u0438\u043D\u0435 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430.</p>` : `<p>\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u0443\u044E \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u043F\u0440\u043E\u0451\u043C \u043D\u0430 \u0441\u0445\u0435\u043C\u0435.</p>`;
+    return `<div class="visual-shelf-panel"><div class="visual-panel-actions">${numberField("\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u043F\u043E\u043B\u043E\u043A", "shelfCount", m.shelves_count || 0)}${button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043F\u043E\u0440\u043E\u0432\u043D\u0443", 'data-visual-action="equal-shelves"')}</div>${field2}
+ <div class="visual-shelf-add"><label class="field"><span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u043B\u043A\u0443 \u0432 \u043F\u0440\u043E\u0451\u043C</span><select data-visual-gap>${openings.map((o) => option(o.index, `\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C`, o.index === (gap2?.index ?? Math.min((index ?? -1) + 1, openings.length - 1)))).join("")}</select></label>${button("+ \u041F\u043E\u043B\u043A\u0430 \u0432 \u043F\u0440\u043E\u0451\u043C", 'data-visual-action="insert-shelf"', false, true)}</div>
+ ${gap2 ? "" : `<h3>\u0428\u0442\u0430\u043D\u0433\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C\u0430\u0445</h3><div class="hanger-options">${openings.map(rodOption).join("")}</div>`}<h3>\u0412\u0441\u0435 \u043F\u043E\u043B\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</h3><div class="visual-shelf-list">${marks.map((mark, i) => button(`\u041F\u043E\u043B\u043A\u0430 ${i + 1} \xB7 ${mark} \u043C\u043C \u043E\u0442 \u0432\u0435\u0440\u0445\u0430`, `data-visual-shelf-list="${i}"`, i === index)).join("") || '<p class="empty">\u0412 \u043A\u043E\u0440\u043F\u0443\u0441\u0435 \u043D\u0435\u0442 \u043F\u043E\u043B\u043E\u043A.</p>'}</div>
+ ${button("\u0422\u043E\u0447\u043D\u044B\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0430 \u043F\u043E\u043B\u043E\u043A", 'data-visual-action="advanced-shelves"')}<div data-section-shelves-host></div></div>`;
+  }
+  function renderVisualWorkspace({ host, project, groups: groups2, module, group, ui, history, geometry, settings, callbacks }) {
+    if (!host) return;
+    const standalone = project.modules.filter((m) => !m.combina);
+    const groupName = group?.name || "\u041D\u0435\u0442 \u0438\u0437\u0434\u0435\u043B\u0438\u0439";
+    const choose = project.modules.map((m) => option(esc(m.id), esc((m.combina?.name ? m.combina.name + " \xB7 " : "") + m.id + " \xB7 " + dims(m)), m.id === module?.id)).join("");
+    let panel = "";
+    if (module) panel = ui.tab === "body" ? bodyPanel(module, group, project) : ui.tab === "shelves" && !ui.advanced ? shelfPanel(module, project, ui) : "<div data-visual-embedded></div>";
+    host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${module?.combina ? button("\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", 'data-visual-action="picture"') : ""}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
+ <div class="visual-workspace-grid">
+ <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>\u0418\u0437\u0434\u0435\u043B\u0438\u044F</h2>${button("+", 'data-visual-action="create" aria-label="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435"', false, true)}</div><label class="field visual-mobile-select"><span>\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043A\u043E\u0440\u043F\u0443\u0441</span><select data-visual-module-list ${module ? "" : "disabled"}>${choose || "<option>\u041D\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</option>"}</select></label><div class="visual-tree"><label class="field"><span>\u041F\u043E\u0438\u0441\u043A \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><input data-visual-search placeholder="\u041D\u043E\u043C\u0435\u0440 \u0438\u043B\u0438 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"></label>${tree(groups2, standalone, module)}</div>${button("+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435", 'data-visual-action="create"', false, true)}</aside>
+ <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
+ <div class="visual-drawing" data-visual-drawing>${group ? visualWorkspaceDrawing(group, module, project, ui, geometry, settings) : '<div class="empty">\u041D\u0430\u0447\u043D\u0438\u0442\u0435 \u0441 \u0432\u044B\u0431\u043E\u0440\u0430 \u0440\u0430\u0437\u043C\u0435\u0440\u043E\u0432 \u0438 \u0440\u0430\u0437\u0431\u0438\u0432\u043A\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</div>'}</div>
+ ${group ? `<div class="visual-dim-chips">${button(`\u0428 ${group.width}`, 'data-visual-dim="width"')}${button(`\u0412 ${group.height}`, 'data-visual-dim="height"')}${(group.baseline || group.columns).length > 1 ? (group.baseline || group.columns).map((c, i) => button(`${group.free ? "\u041D\u0438\u0437 " : "\u041A"}${i + 1} \xB7 ${c.width}`, `data-visual-dim="column" data-visual-column="${i}"`)).join("") : ""}</div><p class="visual-drawing-note">\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u043F\u043E\u043B\u043A\u0443, \u043F\u0440\u043E\u0451\u043C \u0438\u043B\u0438 \u0440\u0430\u0437\u043C\u0435\u0440. \u0422\u043E\u0447\u043D\u044B\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0432 \u043C\u043C.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u0438\u2026</button>${module?.combina ? '<button type="button" class="button button-light button-delete" data-visual-action="delete-group">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button>' : ""}</div>` : ""}</section>
+ <section class="visual-inspector">${module ? `<div class="visual-inspector-head"><h2>${module.combina && !group.free ? `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${module.combina.column + 1} \xB7 ` : ""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430">${VISUAL_TABS.map(([v, l]) => button(l, `data-visual-tab="${v}" aria-pressed="${ui.tab === v}"`, ui.tab === v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>` : '<div class="empty">\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441.</div>'}</section></div><div data-visual-history-host hidden></div>`;
+    const listen = (sel, event, fn) => host.querySelectorAll(sel).forEach((e) => e.addEventListener(event, fn));
+    listen("[data-visual-action]", "click", (e) => callbacks.action(e.currentTarget.dataset.visualAction, host));
+    listen("[data-visual-select]", "click", (e) => callbacks.select(e.currentTarget.dataset.visualSelect));
+    listen("[data-visual-module-list]", "change", (e) => callbacks.select(e.currentTarget.value));
+    listen("[data-visual-tab]", "click", (e) => callbacks.tab(e.currentTarget.dataset.visualTab));
+    listen("[data-visual-view]", "click", (e) => callbacks.view(e.currentTarget.dataset.visualView));
+    listen("[data-visual-field]", "change", (e) => callbacks.field(e.currentTarget.dataset.visualField, e.currentTarget.value));
+    listen("[data-visual-construction]", "change", (e) => callbacks.construction(e.currentTarget.dataset.visualConstruction, e.currentTarget.value));
+    listen("[data-visual-shelf-list]", "click", (e) => callbacks.shelf(module.id, Number(e.currentTarget.dataset.visualShelfList)));
+    listen("[data-visual-hanger]", "change", (e) => callbacks.hanger?.(Number(e.currentTarget.dataset.visualHanger), e.currentTarget.checked));
+    listen("[data-visual-mode]", "click", (e) => callbacks.mode(Number(e.currentTarget.dataset.visualMode)));
+    const interact = (target) => {
+      const d = target.closest("[data-visual-dim]");
+      if (d) {
+        callbacks.dimension(d.dataset.visualDim, d.dataset.visualColumn == null ? void 0 : Number(d.dataset.visualColumn));
+        return;
+      }
+      const shelf = target.closest("[data-visual-shelf]");
+      if (shelf) {
+        callbacks.shelf(shelf.dataset.visualModule, Number(shelf.dataset.visualShelf));
+        return;
+      }
+      const gap2 = target.closest("[data-visual-opening]");
+      if (gap2) {
+        callbacks.opening(gap2.dataset.visualModule, Number(gap2.dataset.visualOpening));
+        return;
+      }
+      const cabinet = target.closest("[data-combina-module]");
+      if (cabinet) callbacks.select(cabinet.dataset.combinaModule);
+    };
+    host.querySelector("[data-visual-drawing]")?.addEventListener("click", (e) => interact(e.target));
+    host.querySelector("[data-visual-drawing]")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        interact(e.target);
+      }
+    });
+    listen(".visual-dim-chips [data-visual-dim]", "click", (e) => interact(e.currentTarget));
+    listen("[data-visual-search]", "input", (e) => {
+      const query = e.currentTarget.value.trim().toLowerCase();
+      host.querySelectorAll(".visual-tree-group").forEach((g) => {
+        const matches = g.textContent.toLowerCase().includes(query);
+        g.hidden = !matches;
+        if (query && matches) g.open = true;
+        g.querySelectorAll("[data-visual-select]").forEach((b) => b.hidden = !!query && !b.textContent.toLowerCase().includes(query) && !g.querySelector("summary").textContent.toLowerCase().includes(query));
+      });
+    });
+    return { sectionHost: host.querySelector("[data-section-shelves-host]"), embedded: host.querySelector("[data-visual-embedded]"), historyHost: host.querySelector("[data-visual-history-host]") };
+  }
+  function openVisualDimension(documentRef, { label, value, submit }) {
+    const dialog = documentRef.createElement("div");
+    dialog.className = "modal-backdrop visual-number-modal";
+    dialog.innerHTML = `<section class="modal-panel" role="dialog" aria-modal="true" aria-label="${esc(label)}"><header class="modal-head"><h2>${esc(label)}</h2><button type="button" class="icon-button" data-visual-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header><form><label class="field"><span>\u0420\u0430\u0437\u043C\u0435\u0440, \u043C\u043C</span><input required type="number" inputmode="decimal" min="0.1" step="0.1" value="${esc(value)}"></label><p role="status" data-visual-error></p><div class="modal-form-actions">${button("\u041E\u0442\u043C\u0435\u043D\u0430", "data-visual-close")}<button type="submit" class="button button-primary">\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C</button></div></form></section>`;
+    documentRef.body.appendChild(dialog);
+    dialog.querySelectorAll("[data-visual-close]").forEach((b) => b.onclick = () => dialog.remove());
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") dialog.remove();
+    });
+    const input2 = dialog.querySelector("input");
+    input2.focus();
+    input2.select();
+    dialog.querySelector("form").onsubmit = (e) => {
+      e.preventDefault();
+      const value2 = input2.valueAsNumber;
+      if (!Number.isFinite(value2) || value2 <= 0) return;
+      const result = submit(round1(value2));
+      if (result === true) dialog.remove();
+      else dialog.querySelector("[data-visual-error]").textContent = typeof result === "string" ? result : "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440.";
+    };
+    return dialog;
+  }
+
+  // src/domain/workspace-selection.js
+  function selectWorkspaceModule(state2, preferredId) {
+    const modules = state2.modules || [];
+    const ids = new Set(modules.map((m) => m.id));
+    const legacy = state2.activePage === "drawers" ? [state2.drawerActiveModuleId, state2.shelfActiveModuleId] : [state2.shelfActiveModuleId, state2.drawerActiveModuleId];
+    const id = [preferredId, ...legacy, modules[0]?.id].find((value) => ids.has(value)) || "";
+    state2.drawerActiveModuleId = id;
+    state2.shelfActiveModuleId = id;
+    return id;
+  }
+
+  // src/domain/combina-blocks.js
+  var COMBINA_BLOCKS_MAX = 100;
+  var SECTIONS_MAX = 24;
+  var baseOf = (block) => isFloorBlock(block) ? combinaBaseMode(block.base) : null;
+  var baseHeight = (block) => isFloorBlock(block) ? COMBINA_BASE_HEIGHTS[baseOf(block)] : 0;
+  var extensionOf = (block) => baseOf(block) === "pads" ? BASE_SIDE_EXTENSION_MM : 0;
+  var blockBodyHeight = (block) => round1(block.h - baseHeight(block));
+  var blockSlotHeight = (block, body) => round1(body + baseHeight(block));
+  function blocksFromCombina(group) {
+    return group.columns.flatMap((column) => column.cells.map((cell) => {
+      const { module } = cell, y = round1(group.height - cell.y - cell.height);
+      return {
+        key: module.id,
+        id: module.id,
+        empty: module.empty === true,
+        x: cell.x,
+        y,
+        w: cell.width,
+        h: cell.height,
+        depth: module.depth_mm,
+        align: combinaDepthAlign(module),
+        ...module.board ? { board: module.board } : {},
+        base: isFloorBlock({ y }) ? combinaBaseMode(module.combina?.baseMode) : void 0
+      };
+    }));
+  }
+  function validateBlocks(blocks, thickness2 = 17) {
+    const min = 2 * (Number(thickness2) || 17), errors = [];
+    if (new Set(blocks.filter((b) => b.board).map((b) => b.board.id)).size !== blocks.filter((b) => b.board).length) errors.push("\u041D\u043E\u043C\u0435\u0440\u0430 \u0449\u0438\u0442\u043E\u0432 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0442\u0441\u044F.");
+    if (!blocks.some((b) => !b.empty)) errors.push("\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u0434\u043E\u043B\u0436\u0435\u043D \u043E\u0441\u0442\u0430\u0432\u0430\u0442\u044C\u0441\u044F \u0445\u043E\u0442\u044F \u0431\u044B \u043E\u0434\u0438\u043D \u043A\u043E\u0440\u043F\u0443\u0441.");
+    if (blocks.length > COMBINA_BLOCKS_MAX) errors.push(`\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u043D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 ${COMBINA_BLOCKS_MAX} \u0431\u043B\u043E\u043A\u043E\u0432.`);
+    const sections = layoutSections(blocks);
+    if (sections.length > SECTIONS_MAX || sections.some((s) => s.blocks.length > SECTIONS_MAX)) errors.push(`\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0431\u043B\u043E\u043A\u043E\u0432: \u043D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 ${SECTIONS_MAX} \u0432 \u043E\u0434\u043D\u043E\u0439 \u0447\u0430\u0441\u0442\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.`);
+    if (blocks.some((b) => ![b.x, b.y, b.w, b.h, b.depth].every(Number.isFinite) || b.depth <= 0 || b.w > 1e5 || b.h > 1e5)) errors.push("\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u0431\u043B\u043E\u043A\u043E\u0432.");
+    else if (blocksOverlap(blocks)) errors.push("\u0411\u043B\u043E\u043A\u0438 \u043F\u0435\u0440\u0435\u0441\u0435\u043A\u0430\u044E\u0442\u0441\u044F.");
+    for (const block of blocks) {
+      const w = block.w, h = round1(blockBodyHeight(block) - extensionOf(block));
+      if (block.empty ? w > 0 && h > 0 : w > min && h > min) continue;
+      errors.push(`${block.board ? "\u0429\u0438\u0442" : block.empty ? "\u041F\u0440\u043E\u0451\u043C" : block.id}: ${w} \xD7 ${h} \u043C\u043C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u0430\u043B\u043E, ${block.empty ? "\u0440\u0430\u0437\u043C\u0435\u0440 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F" : `\u043D\u0443\u0436\u043D\u043E \u0431\u043E\u043B\u044C\u0448\u0435 ${min} \u043C\u043C`}.`);
+    }
+    return errors;
+  }
+  function modulesFromBlocks(blocks, { group, makeModule, thickness: thickness2 }) {
+    const errors = validateBlocks(blocks, thickness2);
+    if (errors.length) throw new Error(errors.join("\n"));
+    const columns = blocks.some((b) => b.board) ? null : layoutColumns(blocks), sections = columns ?? layoutSections(blocks);
+    const source = group.modules[0].combina, previous = new Map(group.modules.map((m) => [m.id, m]));
+    const keepShares = columns && !group.free && columns.length === group.columns.length && columns.every((c, i) => Math.abs(c.width - group.columns[i].width) < 0.05);
+    const heights = sections.map((s) => Math.max(...s.blocks.map((b) => b.y + b.h)));
+    const common = {
+      id: group.id,
+      name: group.name,
+      defaultDepth_mm: group.defaultDepth,
+      trim: source.trim,
+      fronts: source.fronts,
+      dimensionMode: columns ? source.dimensionMode : source.dimensionMode && "cabinet",
+      differentHeights: source.differentHeights === true || heights.some((h) => Math.abs(h - heights[0]) > 0.05)
+    };
+    const modules = [], voids = [], used = /* @__PURE__ */ new Set();
+    sections.forEach((section, column) => {
+      const ordered = [...section.blocks].sort((a, b) => b.y + b.h - (a.y + a.h) || a.x - b.x);
+      const mode = baseOf(ordered.filter((b) => isFloorBlock(b) && !b.board).sort((a, b) => a.x - b.x)[0] ?? {}) ?? "legacy";
+      ordered.forEach((block, row) => {
+        const former = previous.get(block.id), baseMode = baseOf(block) ?? mode, base_mm = baseHeight(block), extension_mm = extensionOf(block);
+        const size = { width_mm: round1(block.w), height_mm: blockBodyHeight(block), depth_mm: round1(block.depth) };
+        const combina = sanitizeCombinaMeta({
+          ...common,
+          column,
+          row,
+          baseMode,
+          base_mm,
+          extension_mm,
+          depthAlign: block.empty && !block.board ? void 0 : block.align,
+          ...keepShares ? { widthLocked: group.columns[column].widthLocked, widthShare: group.columns[column].widthShare } : {},
+          ...columns ? {} : { block: { x_mm: block.x, y_mm: block.y } }
+        });
+        if (block.empty) {
+          voids.push({ id: `void:${group.id}:${column}:${row}`, empty: true, ...size, ...block.board ? { board: block.board } : {}, combina });
+          return;
+        }
+        const module = former ? structuredClone(former) : makeModule(block, modules);
+        Object.assign(module, size, {
+          qty: 1,
+          bottomModule: base_mm === 100 || baseMode === "legacy" && former?.bottomModule === true,
+          openBottomRearRail: extension_mm > 0,
+          combina
+        });
+        if (former && Math.abs(moduleInteriorHeight(former, thickness2) - moduleInteriorHeight(module, thickness2)) > 0.05) {
+          module.shelfGaps_mm = [];
+          module.shelfGapLocks = [];
+        }
+        modules.push(module);
+        used.add(module.id);
+      });
+    });
+    return { modules, voids, removed: group.modules.filter((m) => !used.has(m.id)) };
+  }
+
+  // src/exports/combina-picture.js
+  var COMBINA_PICTURES = Object.freeze([
+    ["3d", "3D"],
+    ["front", "2D \u0431\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432"],
+    ["fronts", "2D \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"],
+    ["both", "2D \u0431\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"]
+  ]);
+  var NAMES = { "3d": "3D", front: "2D", fronts: "2D-\u0444\u0430\u0441\u0430\u0434\u044B", both: "2D-\u0441-\u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438-\u0438-\u0431\u0435\u0437" };
+  var VIEW_HEIGHT = 1e3;
+  var VIEW_MAX_WIDTH = 1500;
+  var PAD = 40;
+  var GAP = 50;
+  var PNG_SIDE = 2600;
+  var combinaPictureName = (group, kind) => `${String(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430").trim().replace(/[\\/:*?"<>|\s]+/g, "-") || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430"}_${NAMES[kind]}.png`;
+  function placeView(svg, x, y) {
+    const [, box2] = svg.match(/^<svg\b[^>]*\bviewBox="([^"]+)"/) || [];
+    if (!box2) return null;
+    const [, , w, h] = box2.split(/\s+/).map(Number), scale = Math.min(VIEW_HEIGHT / h, VIEW_MAX_WIDTH / w);
+    const width = round1(w * scale), height = round1(h * scale), end = svg.indexOf(">");
+    return { width, height, markup: `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="${box2}">${svg.slice(end + 1)}` };
+  }
+  function buildCombinaPicture({ title, subtitle, views }) {
+    const top2 = PAD + 92 + (views.length > 1 ? 40 : 0), placed = [];
+    let x = PAD;
+    for (const view of views) {
+      const item2 = placeView(view.svg, x, top2);
+      if (!item2) continue;
+      placed.push({ ...item2, x, caption: view.caption });
+      x += item2.width + GAP;
+    }
+    if (!placed.length) return null;
+    const size = Math.max(16, Math.min(36, (Math.max(700, x) - 2 * PAD) / (String(title).length * 0.62)));
+    const width = Math.ceil(Math.max(700, x - GAP + PAD)), height = Math.ceil(top2 + Math.max(...placed.map((v) => v.height)) + PAD);
+    const shift = placed.length === 1 ? round1((width - placed[0].width) / 2 - PAD) : 0;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif"><rect width="${width}" height="${height}" fill="#fff"/><text x="${PAD}" y="${PAD + 32}" font-size="${round1(size)}" font-weight="700" fill="#242a27">${escapeHtml(title)}</text><text x="${PAD}" y="${PAD + 68}" font-size="24" fill="#5b625d">${escapeHtml(subtitle)}</text>` + placed.map((v) => (views.length > 1 ? `<text x="${round1(v.x + v.width / 2)}" y="${top2 - 14}" text-anchor="middle" font-size="26" font-weight="700" fill="#242a27">${escapeHtml(v.caption)}</text>` : "") + `<g transform="translate(${shift} 0)">${v.markup}</g>`).join("") + "</svg>";
+    const scale = PNG_SIDE / Math.max(width, height);
+    return { svg, width, height, pngWidth: Math.round(width * scale), pngHeight: Math.round(height * scale) };
+  }
+
+  // src/ui/features/combina-picture-dialog.js
+  var svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  function openCombinaPicture({ documentRef = document, group, initial = "front", draw, toPng, save, share = null, onError }) {
+    documentRef.querySelector(".combina-picture-dialog")?.remove();
+    const ready = (kind2) => !!group.fronts || !["fronts", "both"].includes(kind2);
+    let kind = ready(initial) ? initial : "front", busy = false;
+    const previousFocus = documentRef.activeElement, dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog combina-picture-dialog";
+    dialog.setAttribute("aria-labelledby", "combina-picture-title");
+    dialog.innerHTML = `<div class="visual-create-form"><header class="visual-create-head"><div><h2 id="combina-picture-title">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)}</p></div><button class="vc-close" type="button" data-cp="close" aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="combina-picture-body"><div class="combina-picture-kinds" role="group" aria-label="\u0412\u0438\u0434 \u043D\u0430 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0435">${COMBINA_PICTURES.map(([value, label]) => `<button type="button" class="button button-light" data-cp-kind="${value}"${ready(value) ? "" : " disabled"}>${label}</button>`).join("")}</div>
+      ${group.fronts ? "" : '<p class="vc-hint">\u0412\u0438\u0434\u044B \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F, \u043A\u043E\u0433\u0434\u0430 \u0432\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0424\u0430\u0441\u0430\u0434\u044B\xBB.</p>'}
+      <img data-cp-image alt=""></div>
+    <footer class="visual-create-footer">${share ? '<button type="button" class="button button-light" data-cp="share">\u041F\u043E\u0434\u0435\u043B\u0438\u0442\u044C\u0441\u044F</button>' : ""}<button type="button" class="button button-primary" data-cp="save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C PNG</button></footer></div>`;
+    const image = dialog.querySelector("[data-cp-image]");
+    const render = () => {
+      dialog.querySelectorAll("[data-cp-kind]").forEach((b) => {
+        const on = b.dataset.cpKind === kind;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("is-selected", on);
+      });
+      image.src = svgUrl(draw(kind).svg);
+      image.alt = COMBINA_PICTURES.find(([value]) => value === kind)[1];
+    };
+    dialog.addEventListener("click", async (event) => {
+      const button2 = event.target.closest("button");
+      if (!button2 || button2.disabled || busy) return;
+      if (button2.dataset.cpKind) {
+        kind = button2.dataset.cpKind;
+        render();
+        return;
+      }
+      if (button2.dataset.cp === "close") {
+        dialog.close();
+        return;
+      }
+      busy = true;
+      button2.disabled = true;
+      try {
+        const blob = await toPng(draw(kind)), name2 = combinaPictureName(group, kind);
+        await (button2.dataset.cp === "share" ? share : save)(blob, name2);
+      } catch (error) {
+        if (error?.name !== "AbortError") onError?.("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0443. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.");
+      } finally {
+        busy = false;
+        button2.disabled = false;
+      }
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    });
+    documentRef.body.append(dialog);
+    render();
+    dialog.showModal();
+    return dialog;
+  }
+
+  // src/ui/features/combina-blocks-editor.js
+  var PARTS_MAX = 6;
+  var mm2 = (value) => String(round1(value)).replace(".", ",");
+  var blockWord = (n) => n % 10 === 1 && n % 100 !== 11 ? "\u0431\u043B\u043E\u043A" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "\u0431\u043B\u043E\u043A\u0430" : "\u0431\u043B\u043E\u043A\u043E\u0432";
+  function splitSizes(total, count2, fixed = []) {
+    const typed = Array.from({ length: count2 }, (_, i) => fixed[i] ?? null), free = typed.filter((v) => v === null).length;
+    const rest = splitDimension(round1(total - typed.reduce((sum, v) => sum + (v ?? 0), 0)), free);
+    return typed.map((v) => v ?? rest.shift());
+  }
+  function previewGroup(group, blocks) {
+    const items = blocks.map((b, i) => {
+      const base = isFloorBlock(b) ? b.base : "legacy";
+      return {
+        ...group.modules.find((m) => m.id === b.id),
+        id: b.key,
+        empty: b.empty,
+        ...b.board ? { board: b.board } : {},
+        width_mm: b.w,
+        height_mm: blockBodyHeight(b),
+        depth_mm: b.depth,
+        shelves_count: 0,
+        openBottomRearRail: base === "pads",
+        combina: {
+          id: "blocks",
+          name: group.name,
+          column: 0,
+          row: i,
+          baseMode: base,
+          base_mm: COMBINA_BASE_HEIGHTS[base],
+          defaultDepth_mm: group.defaultDepth,
+          ...base === "pads" ? { extension_mm: 93 } : {},
+          block: { x_mm: b.x, y_mm: b.y },
+          depthAlign: b.empty && !b.board ? void 0 : b.align
+        }
+      };
+    });
+    return collectCombinas(items)[0];
+  }
+  function openCombinaBlocks({ documentRef = document, group, thickness: thickness2, selectedId = null, bodyThickness = thickness2, nextId, renderIsometric, onSave } = {}) {
+    documentRef.querySelector(".combina-blocks-dialog")?.remove();
+    let blocks = blocksFromCombina(group), selected = new Set(blocks.some((b) => b.key === selectedId) ? [selectedId] : []);
+    let split2 = null, board2 = null, message = "", freshIds = [], view = "front";
+    const undo = [], previousFocus = documentRef.activeElement;
+    const dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog combina-blocks-dialog";
+    dialog.setAttribute("aria-labelledby", "combina-blocks-title");
+    dialog.innerHTML = `<form class="visual-create-form" novalidate>
+    <header class="visual-create-head"><div><h2 id="combina-blocks-title">\u0411\u043B\u043E\u043A\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p data-cb-size></p></div>
+      <button class="button button-light" type="button" data-cb="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435">\u21B6</button>
+      <button class="vc-close" type="button" data-cb="close" aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="combina-blocks-body"><div class="combina-blocks-drawing"><div class="vc-toggle" role="group" aria-label="\u0412\u0438\u0434"><button type="button" data-cb-view="front">\u0421\u043F\u0435\u0440\u0435\u0434\u0438</button><button type="button" data-cb-view="3d">3D</button></div>
+        <div class="combina-blocks-preview" data-cb-preview></div></div>
+      <div class="combina-blocks-panel"><div data-cb-panel></div><p class="vc-errors" data-cb-error role="status" hidden></p></div></div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-cb="close">\u041E\u0442\u043C\u0435\u043D\u0430</button><button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0431\u043B\u043E\u043A\u0438</button></footer>
+  </form>`;
+    const q = (selector) => dialog.querySelector(selector);
+    const chosen = () => blocks.filter((b) => selected.has(b.key));
+    const button2 = (action, label, { primary = false, disabled = false } = {}) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}" data-cb="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
+    const field2 = (key, label, value) => `<label class="vc-field"><span>${label}</span><input type="number" inputmode="decimal" min="0.1" step="0.1" value="${escapeHtml(value)}" data-cb-field="${key}"></label>`;
+    const newBlock = (made) => {
+      const id = nextId([...freshIds, ...blocks.map((b) => b.key), ...made.map((b) => b.key)]);
+      return { key: id, id };
+    };
+    const frontThickness = boardFrontThickness(group);
+    const totalDepth = () => Math.max(...blocks.filter((b) => !b.empty).map((b) => b.depth));
+    function boardResult() {
+      if (!board2) return null;
+      const used = new Set(blocks.map((b) => b.board?.id));
+      let n = 1;
+      while (used.has(`p${n}`)) n += 1;
+      const valid = board2.thickness > 0 && board2.depth > 0;
+      const next = valid ? addBoard(blocks, selected, board2.side, { ...board2, id: `p${n}`, key: `board:p${n}` }) : null;
+      return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness2) : [valid ? "\u0417\u0434\u0435\u0441\u044C \u0449\u0438\u0442 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F." : "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u043E\u043B\u0449\u0438\u043D\u0443 \u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u0449\u0438\u0442\u0430."] };
+    }
+    const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C." : `\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u043C: \u041B\u0414\u0421\u041F ${mm2(size)} \u043C\u043C.` : group.fronts?.outer.cut ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438." : "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043F\u043B\u0430\u043D\u043E\u043A. \u0412 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043F\u043E\u0439\u0434\u0451\u0442, \u0435\u0441\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0435\u0433\u043E \u0434\u043B\u044F \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.";
+    const choice2 = (attr, value, label, on, disabled = false) => `<button type="button" ${attr}="${value}" aria-pressed="${on}"${disabled ? " disabled" : ""}>${label}</button>`;
+    function splitResult() {
+      if (!split2) return null;
+      const rect = selectionRect(blocks, selected), sizes = splitSizes(split2.axis === "x" ? rect.w : rect.h, split2.count, split2.fixed);
+      const result = sizes.every((s) => s > 0) ? splitBlocks(blocks, selected, split2.axis, sizes, newBlock) : null;
+      return { sizes, result, errors: result ? validateBlocks(result.blocks, thickness2) : ["\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0447\u0430\u0441\u0442\u0435\u0439 \u043D\u0435 \u0441\u0445\u043E\u0434\u044F\u0442\u0441\u044F \u0441 \u043E\u0431\u0449\u0438\u043C \u0440\u0430\u0437\u043C\u0435\u0440\u043E\u043C. \u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043E\u0434\u043D\u043E \u043F\u043E\u043B\u0435 \u043F\u0443\u0441\u0442\u044B\u043C."] };
+    }
+    function change(next, keys = selected) {
+      if (!next) {
+        message = "\u0422\u0430\u043A \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u0441\u044F: \u0441\u043E\u0441\u0435\u0434\u043D\u0435\u043C\u0443 \u0431\u043B\u043E\u043A\u0443 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043C\u0435\u0441\u0442\u0430.";
+        return render();
+      }
+      const errors = validateBlocks(next, thickness2);
+      if (errors.length) {
+        message = errors.join(" ");
+        return render();
+      }
+      undo.push({ blocks, selected });
+      freshIds = [.../* @__PURE__ */ new Set([...freshIds, ...next.map((b) => b.key)])];
+      blocks = next;
+      selected = new Set(keys);
+      split2 = null;
+      board2 = null;
+      message = "";
+      render();
+    }
+    function panel() {
+      const items = chosen(), rect = selectionRect(blocks, selected);
+      if (board2) {
+        const flat = board2.side === "top" || board2.side === "bottom";
+        return `<h3>\u0429\u0438\u0442 ${mm2(flat ? rect.w : rect.h)} \u043C\u043C</h3>
+        <div class="vc-field"><span id="cb-side">\u0421 \u043A\u0430\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0431\u043B\u043E\u043A\u043E\u0432</span><div class="ds-counts cf-four" role="group" aria-labelledby="cb-side">${[["top", "\u0421\u0432\u0435\u0440\u0445\u0443"], ["bottom", "\u0421\u043D\u0438\u0437\u0443"], ["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]].map(([v, l]) => choice2("data-cb-side", v, l, board2.side === v, v === "bottom" && isFloorBlock(rect))).join("")}</div></div>
+        <div class="vc-dimensions cb-pair">${field2("board-thickness", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", board2.thickness)}${field2("board-depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", board2.depth)}</div>
+        ${boardFields(board2)}
+        <div class="cb-actions">${button2("board-cancel", "\u041D\u0430\u0437\u0430\u0434")}${button2("board-apply", "\u041F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C", { primary: true })}</div>
+        <p class="vc-hint">\u041E\u0431\u0449\u0438\u0439 \u0440\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043D\u0435 \u043C\u0435\u043D\u044F\u0435\u0442\u0441\u044F: \u0442\u043E\u043B\u0449\u0438\u043D\u0443 \u043E\u0442\u0434\u0430\u044E\u0442 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0431\u043B\u043E\u043A\u0438. ${boardHint(board2, board2.thickness)}</p>`;
+      }
+      if (items.length === 1 && items[0].board) {
+        const b = items[0], flat = b.board.dir === "h";
+        return `<h3>\u0429\u0438\u0442 ${flat ? "\u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439"} \xB7 ${mm2(flat ? b.w : b.h)} \u043C\u043C</h3>
+        <div class="vc-dimensions cb-pair">${field2(flat ? "slot-height" : "width", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", flat ? b.h : b.w)}${field2("depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", b.depth)}</div>
+        ${boardFields({ ...b.board, align: b.align, depth: b.depth, thickness: flat ? b.h : b.w })}
+        <p class="vc-hint">${boardHint(b.board, flat ? b.h : b.w)}</p>
+        <div class="cb-actions">${button2("board-remove", "\u0423\u0431\u0440\u0430\u0442\u044C \u0449\u0438\u0442")}${button2("clear", "\u0421\u043D\u044F\u0442\u044C \u0432\u044B\u0431\u043E\u0440")}</div>`;
+      }
+      if (split2) {
+        const { sizes } = splitResult(), wide = split2.axis === "x";
+        return `<h3>\u0420\u0430\u0437\u0431\u0438\u0442\u044C ${mm2(wide ? rect.w : rect.h)} \u043C\u043C</h3>
+        <div class="vc-toggle" role="group" aria-label="\u041A\u0430\u043A \u0440\u0430\u0437\u0431\u0438\u0442\u044C"><button type="button" data-cb-axis="x" aria-pressed="${wide}">\u041F\u043E \u0448\u0438\u0440\u0438\u043D\u0435</button><button type="button" data-cb-axis="y" aria-pressed="${!wide}">\u041F\u043E \u0432\u044B\u0441\u043E\u0442\u0435</button></div>
+        <div class="ds-counts cb-counts" role="group" aria-label="\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0447\u0430\u0441\u0442\u0435\u0439">${Array.from({ length: PARTS_MAX - 1 }, (_, i) => `<button type="button" data-cb-count="${i + 2}" aria-pressed="${split2.count === i + 2}">${i + 2}</button>`).join("")}</div>
+        <div class="cb-sizes">${sizes.map((_, i) => `<label class="vc-field"><span>${wide ? "\u0421\u043B\u0435\u0432\u0430" : "\u0421\u043D\u0438\u0437\u0443"} ${i + 1}<small data-cb-auto="${i}"></small></span><input type="number" inputmode="decimal" min="0.1" step="0.1" data-cb-part="${i}"></label>`).join("")}</div>
+        <div class="cb-actions">${button2("split-cancel", "\u041D\u0430\u0437\u0430\u0434")}${button2("split-apply", "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C", { primary: true })}</div>
+        <p class="vc-hint">\u0412\u0432\u0435\u0434\u0451\u043D\u043D\u044B\u0439 \u0440\u0430\u0437\u043C\u0435\u0440 \u0441\u0442\u043E\u0438\u0442, \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0435 \u0434\u0435\u043B\u044F\u0442 \u043E\u0441\u0442\u0430\u0442\u043E\u043A. \u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0435 \u043F\u043E\u043B\u0435, \u0447\u0442\u043E\u0431\u044B \u0432\u0435\u0440\u043D\u0443\u0442\u044C \xAB\u0430\u0432\u0442\u043E\xBB.${!wide && rect.y < 0.05 ? " \u041D\u0438\u0436\u043D\u044F\u044F \u0447\u0430\u0441\u0442\u044C \u0441\u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044F \u043E\u0442 \u043F\u043E\u043B\u0430, \u0441 \u043E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435\u043C." : ""}</p>`;
+      }
+      if (!items.length) return `<h3>\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0431\u043B\u043E\u043A</h3><p class="vc-hint">\u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u043E\u0434\u0438\u043D \u0438\u043B\u0438 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0445 \u0431\u043B\u043E\u043A\u043E\u0432, \u0447\u0442\u043E\u0431\u044B \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C \u0438\u0445 \u0438\u043B\u0438 \u0440\u0430\u0437\u0431\u0438\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E.</p>
+      <div class="vc-dimensions cb-pair">${field2("total-width", "\u0428\u0438\u0440\u0438\u043D\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F, \u043C\u043C", layoutWidth(blocks))}${field2("total-height", "\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430, \u043C\u043C", layoutHeight(blocks))}</div>`;
+      const one = items.length === 1 ? items[0] : null;
+      const title = one ? `${one.empty ? "\u041F\u0440\u043E\u0451\u043C" : escapeHtml(one.id)} \xB7 ${mm2(one.w)} \xD7 ${mm2(blockBodyHeight(one))} \u043C\u043C` : `\u0412\u044B\u0431\u0440\u0430\u043D\u043E ${items.length} ${blockWord(items.length)}${rect ? ` \xB7 ${mm2(rect.w)} \xD7 ${mm2(rect.h)} \u043C\u043C` : ""}`;
+      return `<h3>${title}</h3>
+      ${rect ? "" : '<p class="vc-hint">\u0412\u043C\u0435\u0441\u0442\u0435 \u044D\u0442\u0438 \u0431\u043B\u043E\u043A\u0438 \u043D\u0435 \u0434\u0430\u044E\u0442 \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439 \u0438\u043B\u0438 \u0441\u043D\u0438\u043C\u0438\u0442\u0435 \u043B\u0438\u0448\u043D\u0438\u0439.</p>'}
+      <div class="cb-actions">${button2("merge", "\u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C", { disabled: !rect || !!one })}${button2("split", "\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043D\u0430\u2026", { primary: true, disabled: !rect })}</div>
+      <div class="cb-actions">${button2("board", "+ \u0429\u0438\u0442", { disabled: !rect })}</div>
+      ${one ? `<div class="vc-dimensions cb-pair">${field2("width", "\u0428\u0438\u0440\u0438\u043D\u0430, \u043C\u043C", one.w)}${field2("height", "\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043C\u043C", blockBodyHeight(one))}</div>
+        <label class="vc-check"><input type="checkbox" data-cb-empty${one.empty ? " checked" : ""}> \u041F\u0440\u043E\u0451\u043C, \u0431\u0435\u0437 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</label>
+        <p class="vc-hint">\u0427\u0442\u043E\u0431\u044B \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C, \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0435\u0449\u0451 \u0438 \u043D\u0430 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439 \u0431\u043B\u043E\u043A.</p>` : ""}
+      ${depthFields(items)}
+      <div class="cb-actions">${button2("clear", "\u0421\u043D\u044F\u0442\u044C \u0432\u044B\u0431\u043E\u0440")}</div>`;
+    }
+    const usualThickness = (material) => material === "body" ? bodyThickness : frontThickness;
+    function colorField(b) {
+      const now = b.color || "", own = !BOARD_COLORS.some(([key]) => key === now);
+      return `<div class="vc-field"><span id="cb-color">\u0426\u0432\u0435\u0442</span><div class="cb-colors" role="group" aria-labelledby="cb-color">${BOARD_COLORS.map(([key, name2, paint = key]) => `<button type="button" data-cb-color="${key}" aria-pressed="${key === now}" aria-label="${name2}" title="${name2}" style="--swatch:${paint}"></button>`).join("")}<label class="cb-own-color${own ? " is-on" : ""}"><input type="color" data-cb-own-color value="${escapeHtml(own ? now : BOARD_COLORS[0][2])}"><span>\u0421\u0432\u043E\u0439</span></label></div></div>`;
+    }
+    function boardFields(b) {
+      return `<div class="ds-counts cf-four" role="group" aria-label="\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0449\u0438\u0442\u0430, \u043C\u043C">${TRIM_THICKNESSES.map((t) => choice2("data-cb-thickness", t, mm2(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice2("data-cb-thickness", "own", "\u0421\u0432\u043E\u044F", !TRIM_THICKNESSES.some((t) => Math.abs(b.thickness - t) < 0.05))}</div>
+      ${colorField(b)}
+      <div class="vc-field"><span id="cb-material">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice2("data-cb-material", "front", "\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B", b.material !== "body")}${choice2("data-cb-material", "body", "\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441", b.material === "body")}</div></div>
+      ${b.depth !== totalDepth() ? `<div class="vc-field"><span id="cb-board-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice2("data-cb-align", "front", "\u041F\u043E \u043B\u0438\u0446\u0443", b.align !== "back")}${choice2("data-cb-align", "back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439", b.align === "back")}</div></div>` : ""}
+      ${b.depth > totalDepth() ? `<p class="vc-hint">\u0429\u0438\u0442 \u0433\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u043D\u0430 ${mm2(b.depth - totalDepth())} \u043C\u043C \u0438 \u0432\u044B\u0441\u0442\u0443\u043F\u0430\u0435\u0442 ${b.align === "back" ? "\u0432\u043F\u0435\u0440\u0451\u0434" : "\u043D\u0430\u0437\u0430\u0434, \u043A \u0441\u0442\u0435\u043D\u0435"}.</p>` : ""}
+      ${b.align === "back" && b.depth !== totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm2(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
+    }
+    function editBoard(patch) {
+      if (board2) {
+        board2 = { ...board2, ...patch };
+        message = "";
+        return render();
+      }
+      const [item2] = chosen(), { align = item2.align, depth = item2.depth, thickness: size, ...rest } = patch;
+      const next = blocks.map((b) => b === item2 ? { ...b, align, depth, board: { id: b.board.id, dir: b.board.dir, material: rest.material ?? b.board.material, ...rest.flush ?? b.board.flush ? { flush: true } : {}, ...rest.color ?? b.board.color ? { color: rest.color ?? b.board.color } : {} } } : b);
+      change(size ? resizeBlock(next, item2.key, item2.board.dir === "h" ? "y" : "x", size) : next);
+    }
+    function depthFields(items) {
+      const cabinets = items.filter((b) => !b.empty);
+      if (!cabinets.length) return "";
+      const depths = new Set(cabinets.map((b) => b.depth)), aligns = new Set(cabinets.map((b) => b.align)), total = Math.max(...blocks.filter((b) => !b.empty).map((b) => b.depth));
+      const align = (value, label) => `<button type="button" data-cb-align="${value}" aria-pressed="${aligns.size === 1 && aligns.has(value)}">${label}</button>`;
+      const setback = round1(total - cabinets[0].depth);
+      const hint = cabinets.every((b) => b.depth === total) ? `\u042D\u0442\u043E \u0441\u0430\u043C\u0430\u044F \u0431\u043E\u043B\u044C\u0448\u0430\u044F \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u0438, ${mm2(total)} \u043C\u043C. \u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u0432\u0438\u0434\u043D\u043E \u0443 \u0431\u043E\u043B\u0435\u0435 \u043C\u0435\u043B\u043A\u0438\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432.` : depths.size === 1 && aligns.size === 1 ? aligns.has("back") ? `\u0417\u0430\u0434\u043D\u0438\u0435 \u0441\u0442\u0435\u043D\u043A\u0438 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u043B\u0438\u0446\u043E \u0443\u0442\u043E\u043F\u043B\u0435\u043D\u043E \u043D\u0430 ${mm2(setback)} \u043C\u043C.` : `\u041B\u0438\u0446\u0430 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u0434\u043E \u0437\u0430\u0434\u043D\u0435\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438 ${mm2(setback)} \u043C\u043C.` : "";
+      return `<div class="cb-depth"><label class="vc-field"><span>\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C</span><input type="number" inputmode="decimal" min="0.1" step="0.1" value="${depths.size === 1 ? cabinets[0].depth : ""}" placeholder="\u0440\u0430\u0437\u043D\u0430\u044F" data-cb-field="depth"></label>
+      <div class="vc-field"><span id="cb-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-align">${align("front", "\u041F\u043E \u043B\u0438\u0446\u0443")}${align("back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439")}</div></div></div>
+      ${hint ? `<p class="vc-hint">${hint}</p>` : ""}`;
+    }
+    const editCabinets = (patch) => change(blocks.map((b) => selected.has(b.key) && !b.empty ? { ...b, ...patch } : b));
+    function refresh() {
+      const pending = splitResult() ?? boardResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness2);
+      const preview = previewGroup(group, shown);
+      q("[data-cb-size]").textContent = `${group.name} \xB7 ${mm2(layoutWidth(shown))} \xD7 ${mm2(layoutHeight(shown))} \xD7 ${mm2(combinaDepth(preview))} \u043C\u043C`;
+      const selection = new Set(pending?.result?.keys ?? selected);
+      q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness: thickness2, selection });
+      dialog.querySelectorAll("[data-cb-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
+      pending?.sizes?.forEach((size, i) => {
+        const input2 = q(`[data-cb-part="${i}"]`), auto = split2.fixed[i] == null;
+        q(`[data-cb-auto="${i}"]`).textContent = auto ? " \xB7 \u0430\u0432\u0442\u043E" : "";
+        if (input2 !== documentRef.activeElement) input2.value = size > 0 ? size : "";
+      });
+      const text3 = message || errors.join(" "), error = q("[data-cb-error]");
+      error.textContent = text3;
+      error.hidden = !text3;
+      const apply = q('[data-cb="split-apply"], [data-cb="board-apply"]');
+      if (apply) apply.disabled = errors.length > 0;
+      q('[data-cb="undo"]').disabled = !undo.length;
+      q('[type="submit"]').disabled = !!split2 || !!board2 || errors.length > 0 || !undo.length;
+    }
+    function render() {
+      q("[data-cb-panel]").innerHTML = panel();
+      refresh();
+    }
+    const toggle = (key) => {
+      if (split2 || board2) return;
+      selected.has(key) ? selected.delete(key) : selected.add(key);
+      selected = new Set(selected);
+      message = "";
+      render();
+      q(`[data-block="${globalThis.CSS?.escape ? CSS.escape(key) : key}"]`)?.focus?.({ preventScroll: true });
+    };
+    const actions = {
+      close: () => dialog.close(),
+      undo() {
+        const last = undo.pop();
+        if (last) {
+          ({ blocks, selected } = last);
+          split2 = null;
+          board2 = null;
+          message = "";
+          render();
+        }
+      },
+      clear() {
+        selected = /* @__PURE__ */ new Set();
+        message = "";
+        render();
+      },
+      merge() {
+        const result = mergeBlocks(blocks, selected);
+        if (result) change(result.blocks, [result.key]);
+      },
+      split() {
+        const rect = selectionRect(blocks, selected);
+        if (blocks.length >= COMBINA_BLOCKS_MAX) {
+          message = `\u041D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 ${COMBINA_BLOCKS_MAX} \u0431\u043B\u043E\u043A\u043E\u0432.`;
+          return refresh();
+        }
+        const several = selected.size > 1 && chosen().every((b) => Math.abs(b.w - rect.w) < 0.05);
+        split2 = { axis: several ? "y" : "x", count: 2, fixed: [] };
+        message = "";
+        render();
+      },
+      board() {
+        const rect = selectionRect(blocks, selected);
+        board2 = {
+          side: isFloorBlock(rect) ? "top" : "bottom",
+          thickness: frontThickness,
+          depth: totalDepth(),
+          material: "front",
+          align: "front",
+          flush: !!group.fronts,
+          // Щиты в изделии обычно из одного материала, поэтому цвет берётся у предыдущего.
+          color: blocks.filter((b) => b.board).at(-1)?.board.color ?? ""
+        };
+        message = "";
+        render();
+      },
+      "board-cancel"() {
+        board2 = null;
+        message = "";
+        render();
+      },
+      "board-apply"() {
+        const { result } = boardResult();
+        if (result) change(result.blocks, result.keys);
+      },
+      "board-remove"() {
+        const next = removeBoard(blocks, chosen()[0].key);
+        if (next) change(next, []);
+        else {
+          message = "\u0429\u0438\u0442 \u043D\u0435 \u0443\u0431\u0440\u0430\u0442\u044C: \u0440\u044F\u0434\u043E\u043C \u0441 \u043D\u0438\u043C \u043D\u0435\u0442 \u0440\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0440\u0430\u044F. \u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u0435 \u0435\u0433\u043E \u0441 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u043C\u0438 \u0431\u043B\u043E\u043A\u0430\u043C\u0438.";
+          refresh();
+        }
+      },
+      "split-cancel"() {
+        split2 = null;
+        render();
+      },
+      "split-apply"() {
+        const { result } = splitResult();
+        if (result) change(result.blocks, result.keys);
+      }
+    };
+    dialog.addEventListener("click", (event) => {
+      const block = event.target.closest("[data-block]");
+      if (block) return toggle(block.dataset.block);
+      const solid = event.target.closest("[data-combina-module]");
+      if (solid) return toggle(solid.dataset.combinaModule);
+      const target = event.target.closest("button");
+      if (!target || target.disabled) return;
+      if (target.dataset.cbView) {
+        view = target.dataset.cbView;
+        refresh();
+      } else if (target.dataset.cbSide) editBoard({ side: target.dataset.cbSide });
+      else if (target.dataset.cbMaterial) {
+        const { cbMaterial: material } = target.dataset, item2 = chosen()[0], now = board2 ?? { material: item2.board.material, thickness: item2.board.dir === "h" ? item2.h : item2.w };
+        const usual = Math.abs(now.thickness - usualThickness(now.material)) < 0.05;
+        editBoard({ material, ...usual ? { thickness: usualThickness(material) } : {} });
+      } else if (target.dataset.cbColor !== void 0) editBoard({ color: target.dataset.cbColor });
+      else if (target.dataset.cbThickness === "own") {
+        const input2 = q('[data-cb-field="board-thickness"]') ?? q(`[data-cb-field="${chosen()[0].board.dir === "h" ? "slot-height" : "width"}"]`);
+        input2.focus();
+        input2.select();
+      } else if (target.dataset.cbThickness) editBoard({ thickness: Number(target.dataset.cbThickness) });
+      else if (target.dataset.cbAlign && (board2 || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
+      else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
+      else if (target.dataset.cbAxis) {
+        split2 = { ...split2, axis: target.dataset.cbAxis, fixed: [] };
+        render();
+      } else if (target.dataset.cbCount) {
+        split2 = { ...split2, count: Number(target.dataset.cbCount), fixed: [] };
+        render();
+      } else actions[target.dataset.cb]?.();
+    });
+    dialog.addEventListener("keydown", (event) => {
+      const block = event.target.closest("[data-block], [data-combina-module]");
+      if (block && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        toggle(block.dataset.block ?? block.dataset.combinaModule);
+      }
+    });
+    dialog.addEventListener("input", (event) => {
+      const part = event.target.dataset.cbPart;
+      if (part === void 0) return;
+      const value = event.target.valueAsNumber;
+      split2.fixed[part] = Number.isFinite(value) ? round1(value) : null;
+      refresh();
+    });
+    dialog.addEventListener("change", (event) => {
+      const key = event.target.dataset.cbField, [one] = chosen();
+      if (event.target.hasAttribute("data-cb-empty")) return change(blocks.map((b) => b === one ? { ...b, empty: event.target.checked } : b));
+      if (event.target.hasAttribute("data-cb-own-color")) return editBoard({ color: event.target.value });
+      if (event.target.hasAttribute("data-cb-flush")) return editBoard({ flush: event.target.checked });
+      if (!key) return;
+      const value = round1(event.target.valueAsNumber);
+      if (!(value > 0 && value <= 1e5)) {
+        message = "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440 \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F.";
+        return render();
+      }
+      if (key === "board-thickness") return editBoard({ thickness: value });
+      if (key === "board-depth" || key === "depth" && one?.board) return editBoard({ depth: value });
+      if (key === "slot-height") return change(resizeBlock(blocks, one.key, "y", value));
+      if (key === "depth") return editCabinets({ depth: value });
+      change(key === "width" ? resizeBlock(blocks, one.key, "x", value) : key === "height" ? resizeBlock(blocks, one.key, "y", blockSlotHeight(one, value)) : key === "total-width" ? resizeLayoutWidth(blocks, value) : resizeLayoutHeight(blocks, value));
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    });
+    dialog.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (split2 || board2 || !undo.length || validateBlocks(blocks, thickness2).length) return;
+      const saved = onSave(blocks);
+      if (saved === true) dialog.close();
+      else if (typeof saved === "string") {
+        message = saved;
+        refresh();
+      }
+    });
+    documentRef.body.append(dialog);
+    render();
+    dialog.showModal();
+    return dialog;
+  }
+
   // src/renderers/combina-fronts-svg.js
   var number = (value) => String(round1(value)).replace(".", ",");
   var px = (value) => Math.round(value * 100) / 100;
@@ -4357,6 +5262,16 @@
     if (font < 5) return "";
     return `<text class="cf-size" x="${x}" y="${y}" font-size="${px(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${x} ${y})"` : ""}>${text3}</text>`;
   }
+  var PLATE_FONT = 17;
+  var PLATE_PAD = 30;
+  function plateLabel(part, scale) {
+    const { kind, x, y, w, h } = part.at, text3 = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
+    const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
+    if (text3.length * PLATE_FONT * 0.56 > length * 0.96) return "";
+    const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
+    const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
+    return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text3}</text>`;
+  }
   function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = /* @__PURE__ */ new Set() } = {}) {
     const plan = planCombinaFronts(group), W2 = Number(group.width), H2 = Number(group.height);
     if (!(W2 > 0 && H2 > 0)) return "";
@@ -4366,6 +5281,10 @@
     const cells = group.columns.flatMap((column) => column.cells);
     for (const cell of cells) {
       const body = cell.bodyHeight ?? cell.height;
+      if (cell.module.board) {
+        out.push(box2(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${boardPaint(cell.module.board).edge}" stroke="${boardPaint(cell.module.board).ink}" stroke-width=".7"`));
+        continue;
+      }
       if (cell.module.empty) {
         out.push(box2(cell.x, cell.y, cell.width, body, 'fill="none" stroke="#a3a7aa" stroke-dasharray="4 4"'));
         continue;
@@ -4404,35 +5323,50 @@
       if (!interactive && !bad) continue;
       out.push(box2(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="\u041A\u043E\u0440\u043F\u0443\u0441 ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? 0.14 : active ? 0.09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
     }
-    const pad = 8, left = s(trim?.left || 0), right = s(trim?.right || 0), top = s(trim?.top || 0);
-    return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-pad - left)} ${px(-pad - top)} ${px(s(W2) + left + right + 2 * pad)} ${px(s(H2) + top + 2 * pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
+    for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale));
+    const pad = 8, room = (side) => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(trim?.left || 0), right2 = s(trim?.right || 0), top2 = s(trim?.top || 0);
+    return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W2) + left + right2 + room("left") + room("right"))} ${px(s(H2) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
   }
 
   // src/ui/features/trim-fields.js
   var SIDES = [["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]];
-  var input = (label, value, attrs) => `<label class="field"><span>${label}</span><input type="number" min="0.1" max="300" step="0.1" value="${escapeHtml(value)}" ${attrs}/></label>`;
+  var input = (label, value, attrs, min = 0.1) => `<label class="field"><span>${label}</span><input type="number" min="${min}" max="300" step="0.1" value="${escapeHtml(value)}" ${attrs}/></label>`;
   var defaultTrimSide = (type, thickness2 = TRIM_SIDE_DEFAULTS.thickness_mm) => ({
     type,
     ...type === "ear" ? { size_mm: TRIM_SIDE_DEFAULTS.ear_mm } : type === "return" ? { size_mm: TRIM_SIDE_DEFAULTS.return_mm } : {},
-    ...type === "return" || type === "panel" ? { thickness_mm: thickness2 } : {}
+    ...type === "return" || type === "panel" ? { thickness_mm: thickness2 } : {},
+    ...type === "panel" ? { over_mm: TRIM_SIDE_DEFAULTS.over_mm } : {}
   });
+  var option2 = (value, label, on) => `<option value="${value}"${on ? " selected" : ""}>${label}</option>`;
+  function thicknessFields(side, value) {
+    const own = !TRIM_THICKNESSES.includes(value);
+    return `<label class="field"><span>\u0422\u043E\u043B\u0449\u0438\u043D\u0430</span><select data-trim-thickness="${side}">${TRIM_THICKNESSES.map((t) => option2(t, `${String(t).replace(".", ",")} \u043C\u043C`, t === value)).join("")}${option2("", "\u0421\u0432\u043E\u044F", own)}</select></label>
+      ${own ? input("\u0421\u0432\u043E\u044F \u0442\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", value, `data-trim-size="${side}:thickness_mm"`) : ""}`;
+  }
   var trimSide = (trim, side) => trim[side] ?? { type: "ear", size_mm: trim.side_mm };
-  function renderTrimFields(trim) {
+  function renderTrimFields(trim, facadeThickness = TRIM_SIDE_DEFAULTS.thickness_mm) {
     return `<div class="trim-sides">${SIDES.map(([side, label]) => {
       const item2 = trimSide(trim, side);
       return `<fieldset class="trim-side"><legend>${label}</legend>
       <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A</span><select data-trim-type="${side}">${TRIM_SIDE_TYPES.map(([type, name2]) => `<option value="${type}"${type === item2.type ? " selected" : ""}>${name2}</option>`).join("")}</select></label>
-      ${item2.type === "ear" ? input("\u0428\u0438\u0440\u0438\u043D\u0430 \u0443\u0448\u043A\u0430, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
+      ${item2.type === "ear" ? input("\u0428\u0438\u0440\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
       ${item2.type === "return" ? input("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
-      ${item2.type === "return" || item2.type === "panel" ? input("\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", item2.thickness_mm, `data-trim-size="${side}:thickness_mm"`) : ""}</fieldset>`;
+      ${item2.type === "panel" ? input("\u0413\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0430, \u043C\u043C", item2.over_mm ?? facadeThickness, `data-trim-size="${side}:over_mm"`, 0) : ""}
+      ${item2.type === "return" || item2.type === "panel" ? thicknessFields(side, item2.thickness_mm) : ""}</fieldset>`;
     }).join("")}</div>
-  <label class="checkbox"><input type="checkbox" data-trim-top ${trim.top === false ? "" : "checked"}/> \u041A\u0430\u0440\u043D\u0438\u0437 \u0438\u043B\u0438 \u043F\u043B\u0430\u043D\u043A\u0430 \u0441\u0432\u0435\u0440\u0445\u0443</label>
-  ${trim.top === false ? "" : input("\u0412\u044B\u0441\u043E\u0442\u0430 \u0441\u0432\u0435\u0440\u0445\u0443, \u043C\u043C", trim.top_mm, "data-trim-top-size")}`;
+  <fieldset class="trim-side"><legend>\u0421\u0432\u0435\u0440\u0445\u0443</legend>
+    <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0445</span><select data-trim-top>${option2("strip", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", trim.top !== false)}${option2("none", "\u041D\u0438\u0447\u0435\u0433\u043E", trim.top === false)}</select></label>
+    ${trim.top === false ? "" : input("\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", trim.top_mm, "data-trim-top-size")}</fieldset>
+  <p class="vc-hint">\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0441\u0442\u043E\u0438\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438.</p>`;
   }
   function applyTrimField(trim, el, thickness2) {
     for (const side of ["left", "right"]) if (!trim[side]) trim[side] = trimSide(trim, side);
     if (el.dataset.trimType) {
       trim[el.dataset.trimType] = defaultTrimSide(el.value, thickness2);
+      return true;
+    }
+    if (el.dataset.trimThickness) {
+      trim[el.dataset.trimThickness].thickness_mm = el.value === "" ? "" : Number(el.value);
       return true;
     }
     if (el.dataset.trimSize) {
@@ -4441,10 +5375,9 @@
       return false;
     }
     if (el.hasAttribute("data-trim-top")) {
-      if (el.checked) {
-        delete trim.top;
-        if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
-      } else trim.top = false;
+      delete trim.top;
+      if (el.value === "none") trim.top = false;
+      else if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
       return true;
     }
     if (el.hasAttribute("data-trim-top-size")) {
@@ -4457,18 +5390,18 @@
   // src/ui/features/combina-fronts-wizard.js
   var KINDS = [[null, "\u0411\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u0430"], ["doors", "\u0414\u0432\u0435\u0440\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"], ["joined", "\u0414\u0432\u0435\u0440\u044C \u0441\u0432\u0435\u0440\u0445\u0443"]];
   var DRAWERS_MAX = 5;
-  var mm2 = (value) => String(round1(value)).replace(".", ",");
+  var mm3 = (value) => String(round1(value)).replace(".", ",");
   var issues = (items, className) => items.length ? `<ul class="${className}">${items.map((item2) => `<li><b>${escapeHtml(item2.moduleId)}:</b> ${escapeHtml(item2.text)}</li>`).join("")}</ul>` : "";
   var unique = (items) => [...new Map(items.map((item2) => [`${item2.moduleId}|${item2.text}`, item2])).values()];
   function renderFrontPartsTable({ rows, problems = [], notes = [], hinges = [] }, { pdf = false } = {}) {
     if (!rows.length && !problems.length) return "";
-    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm2(row.width_mm)} \xD7 ${mm2(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
+    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm3(row.width_mm)} \xD7 ${mm3(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
     const table = `<table class="${pdf ? "pdf-table" : "front-parts-table"}"><thead><tr><th>\u0414\u0435\u0442\u0430\u043B\u044C</th><th>\u0428\u0438\u0440\u0438\u043D\u0430 \xD7 \u0432\u044B\u0441\u043E\u0442\u0430, \u043C\u043C</th><th>\u0428\u0442.</th><th>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</th><th>\u041A\u043E\u0440\u043F\u0443\u0441</th></tr></thead><tbody>${body}</tbody></table>`;
     const hingeList = hinges.length ? `<p class="${pdf ? "pdf-footer-note" : "combina-note"}">${hinges.map((row) => `${escapeHtml(row.name)}: ${row.qty} \u0448\u0442.`).join("<br>")}</p>` : "";
     const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
     if (pdf) return `${table}${list}<p class="pdf-footer-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p>`;
     const count2 = rows.reduce((sum, row) => sum + row.qty, 0);
-    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438 \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
+    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => ["board", "trim"].includes(row.scope)) && !problems.length ? "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
   }
   function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {
     documentRef.querySelector(".combina-fronts-dialog")?.remove();
@@ -4489,16 +5422,16 @@
     dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog";
     dialog.setAttribute("aria-labelledby", "combina-fronts-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)} \xB7 ${mm2(group.width)} \xD7 ${mm2(group.height)} \u043C\u043C</p></div>
+    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)} \xB7 ${mm3(group.width)} \xD7 ${mm3(group.height)} \u043C\u043C</p></div>
       <button class="vc-close" type="button" data-cf-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
         <div data-cf-cell></div>
-        <details class="vc-advanced"><summary>\u0411\u043E\u043A\u0430 \u0438 \u043A\u0430\u0440\u043D\u0438\u0437</summary><div data-cf-trim></div></details>
+        <details class="vc-advanced"><summary>\u0411\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445</summary><div data-cf-trim></div></details>
         <details class="vc-advanced"><summary>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \u0438 \u0442\u043E\u043B\u0449\u0438\u043D\u0430 \xB7 <span data-cf-material-title></span></summary><div data-cf-material></div></details>
         <details class="vc-advanced"><summary>\u0417\u0430\u0437\u043E\u0440\u044B \xB7 <span data-cf-gap-title></span></summary><div class="ds-offsets">
-          ${[["gap_mm", "\u041C\u0435\u0436\u0434\u0443 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"], ["side_mm", "\u041E\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A"], ["top_mm", "\u041E\u0442 \u043A\u0430\u0440\u043D\u0438\u0437\u0430"], ["bottom_mm", "\u0421\u043D\u0438\u0437\u0443"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
-          <p class="vc-hint">\u0413\u0434\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \u0438\u043B\u0438 \u043A\u0430\u0440\u043D\u0438\u0437\u0430 \u043D\u0435\u0442, \u0444\u0430\u0441\u0430\u0434 \u0438\u0434\u0451\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p></div></details>
+          ${[["gap_mm", "\u041C\u0435\u0436\u0434\u0443 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"], ["side_mm", "\u041E\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A"], ["top_mm", "\u041E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u043B\u0430\u043D\u043A\u0438"], ["bottom_mm", "\u0421\u043D\u0438\u0437\u0443"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
+          <p class="vc-hint">\u0413\u0434\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \u043D\u0435\u0442, \u0444\u0430\u0441\u0430\u0434 \u0438\u0434\u0451\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p></div></details>
       </div>
       <div class="drawer-set-preview" data-cf-preview></div>
       <div class="drawer-set-result" role="status"><div class="vc-errors" data-cf-error hidden></div><div data-cf-note></div></div>
@@ -4512,12 +5445,12 @@
       const drawersOk = moduleSupportsDrawers(module), drawers = item2.kind === "drawers" || item2.kind === "mixed";
       const count2 = drawers ? item2.rows.filter((row) => row.guide).length : 0;
       const leaves = item2.doors ?? autoLeaves(cell.width);
-      const above = cells.find((other) => other.columnIndex === cell.columnIndex && other.level === cell.level + 1);
+      const above = alignedCell(cells, cell, -1);
       const existing = innerSets(module).reduce((sum, set) => sum + set.count, 0), innerCount = item2.inner?.count ?? existing;
       const openings = drawerSetOpenings(module, project), scope = item2.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
       q("[data-cf-cell]").innerHTML = `<div class="cf-cell">
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index ? "" : " disabled"}>\u2039</button>
-        <div><strong>\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}</strong><small>${escapeHtml(selected)} \xB7 ${mm2(cell.width)} \xD7 ${mm2(module.height_mm)} \u043C\u043C</small></div>
+        <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm3(cell.width)} \xD7 ${mm3(module.height_mm)} \u043C\u043C</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index < cells.length - 1 ? "" : " disabled"}>\u203A</button></div>
       <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || above).map(([kind, label]) => press("data-cf-kind", kind ?? "", label, item2.kind === kind, !drawersOk && (kind === "drawers" || kind === "mixed"))).join("")}</div></div>
       ${item2.kind === "joined" ? '<p class="vc-hint">\u042D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u043E\u0435\u0442 \u0434\u0432\u0435\u0440\u044C \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0441\u0442\u043E\u0438\u0442 \u0432\u044B\u0448\u0435.</p>' : ""}
@@ -4528,13 +5461,13 @@
       ${drawers ? `<div class="vc-field"><span id="cf-drawers">\u0421\u043A\u043E\u043B\u044C\u043A\u043E \u044F\u0449\u0438\u043A\u043E\u0432</span><div class="ds-counts" role="group" aria-labelledby="cf-drawers">${Array.from({ length: DRAWERS_MAX }, (_, i) => press("data-cf-drawers", i + 1, i + 1, count2 === i + 1)).join("")}</div></div>
         <div class="ds-heights">${item2.rows.map((row, i) => `<label class="vc-field"><span>${row.guide ? `\u0424\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${item2.rows.slice(0, i + 1).filter((r) => r.guide).length}` : i ? "\u0413\u043B\u0443\u0445\u043E\u0439 \u0444\u0430\u0441\u0430\u0434" : "\u0414\u0432\u0435\u0440\u044C"}<small data-cf-auto="${i}"></small></span><input type="number" min="0.1" step="0.1" data-cf-height="${i}"></label>`).join("")}</div>` : ""}
       ${!drawers && drawersOk ? `<div class="vc-field"><span id="cf-inner">\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u044F\u0449\u0438\u043A\u0438 \u0437\u0430 \u0434\u0432\u0435\u0440\u044C\u044E</span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-inner">${Array.from({ length: DRAWERS_MAX + 1 }, (_, i) => press("data-cf-inner", i, i || "\u041D\u0435\u0442", innerCount === i)).join("")}</div></div>
-        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm2(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
+        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm3(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
         ${item2.inner?.count ? `<div class="ds-gaps">${[["top", "\u041D\u0430\u0434 \u0432\u0435\u0440\u0445\u043D\u0438\u043C"], ["gap", "\u041C\u0435\u0436\u0434\u0443"], ["bottom", "\u041F\u043E\u0434 \u043D\u0438\u0436\u043D\u0438\u043C"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" step="0.1" value="${item2.inner.gaps[key]}" data-cf-inner-gap="${key}"></label>`).join("")}</div>` : ""}` : ""}
       ${askOffset && (drawers || item2.inner?.count) ? `<div class="ds-offsets"><label class="vc-field"><span>\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.next ?? ""}" data-cf-offset="next"></label><label class="vc-field"><span>\u0423 \u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.last ?? ""}" data-cf-offset="last"></label><p class="vc-hint">\u0414\u043B\u044F \u044D\u0442\u043E\u0439 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F\u044B \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.</p></div>` : ""}
     </div>`;
     }
     function renderTrim() {
-      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u043A\u0430\u0440\u043D\u0438\u0437 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${draft.trim ? renderTrimFields(draft.trim) : ""}`;
+      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
     }
     function renderMaterial() {
       const { outer, inner } = draft.settings;
@@ -4543,13 +5476,13 @@
         <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><input type="text" maxlength="60" value="${escapeHtml(outer.name)}" data-cf-name="outer"></label>${thicknessField("outer", outer.thickness_mm)}
         <label class="vc-field"><span>\u0426\u0435\u043D\u0442\u0440 \u0447\u0430\u0448\u043A\u0438 \u043F\u0435\u0442\u043B\u0438 \u043E\u0442 \u043A\u0440\u0430\u044F, \u043C\u043C</span><input type="number" min="19" max="30" step="0.5" value="${draft.settings.cup_mm}" data-cf-cup></label>${cut("outer", outer.cut)}</fieldset>
       <fieldset class="trim-side"><legend>\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u044F\u0449\u0438\u043A\u043E\u0432</legend>
-        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm2(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm3(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         ${inner.mode === "own" ? `<label class="vc-field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</span><input type="text" maxlength="60" value="${escapeHtml(inner.name)}" data-cf-name="inner"></label>${thicknessField("inner", inner.thickness_mm)}${cut("inner", inner.cut)}` : inner.mode === "body" ? '<p class="vc-hint">\u041F\u043E\u043F\u0430\u0434\u0443\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p>' : ""}</fieldset>`;
     }
     function update() {
       const { settings: rules } = draft;
-      q("[data-cf-material-title]").textContent = `${mm2(rules.outer.thickness_mm)} \u043C\u043C`;
-      q("[data-cf-gap-title]").textContent = `${mm2(rules.gap_mm)} \u043C\u043C`;
+      q("[data-cf-material-title]").textContent = `${mm3(rules.outer.thickness_mm)} \u043C\u043C`;
+      q("[data-cf-gap-title]").textContent = `${mm3(rules.gap_mm)} \u043C\u043C`;
       const wantsOffsets = askOffset && Object.values(draft.cells).some((cell) => cell.kind === "drawers" || cell.kind === "mixed" || cell.inner?.count);
       result = buildCombinaFronts(project, group.id, draft, settings, {
         idPrefix,
@@ -4755,23 +5688,25 @@
   var H = 297;
   var M = 8;
   var HEAD = 58;
-  var GAP = 8;
+  var GAP2 = 8;
   var AREA = { x: M + 5, y: M + HEAD + 5, w: W - 2 * M - 10, h: H - 2 * M - HEAD - 14 };
   var SCALES = [5, 10, 15, 20, 25, 30, 40];
   var DIM = 6.5;
   var TEXT = 3.4;
   var BLUE = "#1583b8";
+  var RED = "#c0392b";
   var f = (value) => Math.round(value * 100) / 100;
   var sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
-  function frontSheetItems(parts) {
-    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0 };
+  var LETTERS = { trim: "\u041F", board: "\u0429" };
+  function frontSheetItems(parts, skip = []) {
+    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0 }, off = new Set(skip);
     for (const part of parts) {
-      const marks = part.hinge?.marks ?? [], plank = part.scope === "trim";
+      const marks = part.hinge?.marks ?? [], issues2 = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
       const name2 = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
-      const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks].join("|");
+      const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks, ...issues2].join("|");
       let item2 = items.get(key);
       if (!item2) {
-        const letter = plank ? "\u041F" : "\u0424";
+        const letter = LETTERS[part.scope] ?? "\u0424";
         item2 = {
           code: `${letter}${counts[letter] += 1}`,
           name: name2,
@@ -4783,15 +5718,25 @@
           side: part.hinge?.side ?? null,
           marks,
           bad: part.hinge?.bad ?? [],
+          issues: issues2,
           qty: 0,
+          total: 0,
+          ids: [],
+          owners: [],
           modules: [],
-          fronts: []
+          fronts: [],
+          places: []
         };
         items.set(key, item2);
       }
+      item2.total += part.qty;
+      item2.ids.push(part.id);
+      if (!item2.owners.includes(part.moduleId)) item2.owners.push(part.moduleId);
+      if (off.has(part.id)) continue;
       item2.qty += part.qty;
       if (!item2.modules.includes(part.moduleId)) item2.modules.push(part.moduleId);
       if (part.front) item2.fronts.push(part.front);
+      if (part.at) item2.places.push(part.at);
     }
     return [...items.values()];
   }
@@ -4804,29 +5749,34 @@
     return { measures, depth: Math.max(levels.top, levels.bottom) * DIM };
   }
   var textWidth = (text3, size) => String(text3).length * size * 0.56;
+  var hingeIssues = (item2, unit) => item2.marks.flatMap((mark, index) => {
+    if (!item2.issues[index]) return [];
+    const { from, offset } = hingeMeasure(mark, item2.h);
+    return `\u041F\u0435\u0442\u043B\u044F ${sheetNumber(offset, unit)} \u043E\u0442 ${from === "top" ? "\u0432\u0435\u0440\u0445\u0430" : "\u043D\u0438\u0437\u0430"} ${item2.issues[index]}`;
+  });
   var captionLines = (item2) => [`${item2.code} \xB7 ${item2.qty} \u0448\u0442.`, item2.name, item2.modules.length > 4 ? `${item2.modules.slice(0, 4).join(", ")}\u2026` : item2.modules.join(", ")];
-  function box(item2, scale) {
-    const w = item2.w / scale, h = item2.h / scale, left = item2.side === "left" ? hingeLevels(item2).depth : 0, right = item2.side === "right" ? hingeLevels(item2).depth : 0;
-    const before = item2.side === "right" ? DIM + 2 : left + 2, after = item2.side === "right" ? right + 2 : DIM + 2;
+  function box(item2, scale, unit) {
+    const w = item2.w / scale, h = item2.h / scale, left = item2.side === "left" ? hingeLevels(item2).depth : 0, right2 = item2.side === "right" ? hingeLevels(item2).depth : 0;
+    const before = item2.side === "right" ? DIM + 2 : left + 2, after = item2.side === "right" ? right2 + 2 : DIM + 2;
     const caption = Math.max(...captionLines(item2).map((line2, index) => textWidth(line2, index ? 2.6 : TEXT)));
-    const inner = before + w + after, width = Math.max(inner, caption + 2);
-    return { item: item2, w, h, x0: before + (width - inner) / 2, width, height: h + 22 };
+    const issues2 = hingeIssues(item2, unit), inner = before + w + after, width = Math.max(inner, caption + 2, ...issues2.map((line2) => textWidth(line2, 2.6) + 2));
+    return { item: item2, w, h, x0: before + (width - inner) / 2, width, height: h + 22 + issues2.length * 3.6 };
   }
-  function pack(items, scale) {
-    const boxes = items.map((item2) => box(item2, scale)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
+  function pack(items, scale, unit) {
+    const boxes = items.map((item2) => box(item2, scale, unit)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
     if (boxes.some((b) => b.width > AREA.w || b.height > AREA.h)) return null;
     const pages = [];
     let page = null, shelf = null, column = null;
     for (const b of boxes) {
-      if (column && b.width <= column.width + 4 && column.used + GAP / 2 + b.height <= shelf.height && column.x + b.width <= AREA.w) {
-        page.push({ ...b, x: column.x, y: shelf.y + column.used + GAP / 2 });
-        column.used += GAP / 2 + b.height;
+      if (column && b.width <= column.width + 4 && column.used + GAP2 / 2 + b.height <= shelf.height && column.x + b.width <= AREA.w) {
+        page.push({ ...b, x: column.x, y: shelf.y + column.used + GAP2 / 2 });
+        column.used += GAP2 / 2 + b.height;
         column.width = Math.max(column.width, b.width);
         continue;
       }
-      let x = column ? column.x + column.width + GAP : 0;
+      let x = column ? column.x + column.width + GAP2 : 0;
       if (!shelf || x + b.width > AREA.w || b.height > shelf.height) {
-        const y = shelf ? shelf.y + shelf.height + GAP : 0;
+        const y = shelf ? shelf.y + shelf.height + GAP2 : 0;
         if (!page || y + b.height > AREA.h) {
           pages.push(page = []);
           shelf = { y: 0, height: b.height };
@@ -4838,10 +5788,10 @@
     }
     return pages;
   }
-  function layout(items) {
+  function layout(items, unit) {
     let best = null;
     for (const scale of SCALES) {
-      const pages = pack(items, scale);
+      const pages = pack(items, scale, unit);
       if (!pages) continue;
       if (pages.length === 1) return best && scale > 25 ? best : { scale, pages };
       if (scale <= 20 && (!best || pages.length < best.pages.length)) best = { scale, pages };
@@ -4856,35 +5806,45 @@
     return line(fromX, y1, x - Math.sign(fromX - x) * 1.2, y1) + line(fromX, y2, x - Math.sign(fromX - x) * 1.2, y2) + line(x, y1, x, y2) + tick(x, y1) + tick(x, y2) + (textWidth(value, TEXT) + 0.6 > y2 - y1 ? text(x + Math.sign(x - fromX) * 1.2, (y1 + y2) / 2 + 1.2, value, { anchor: x > fromX ? "start" : "end" }) : text(x - 1, (y1 + y2) / 2, value, { turn: true }));
   }
   function drawItem({ item: item2, w, h, x0, x, y }, scale, options) {
-    const left = AREA.x + x + x0, top = AREA.y + y + 1, right = left + w, bottom = top + h, out = [];
+    const left = AREA.x + x + x0, top2 = AREA.y + y + 1, right2 = left + w, bottom = top2 + h, out = [];
     const n = (value) => sheetNumber(value, options.unit), toRight = item2.side === "right";
-    out.push(`<rect data-sheet-front="${item2.code}" x="${f(left)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="#111" stroke-width=".35"/>`);
-    const edge = toRight ? right : left, cup = Math.min(options.cup / scale, w / 2), cx = toRight ? right - cup : left + cup;
+    out.push(`<rect data-sheet-front="${item2.code}" x="${f(left)}" y="${f(top2)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="#111" stroke-width=".35"/>`);
+    const edge = toRight ? right2 : left, cup = Math.min(options.cup / scale, w / 2), cx = toRight ? right2 - cup : left + cup;
     for (const { mark, from, offset, level } of hingeLevels(item2).measures) {
-      const cy = top + mark / scale, at = edge + (toRight ? 1 : -1) * level * DIM;
+      const cy = top2 + mark / scale, at = edge + (toRight ? 1 : -1) * level * DIM;
       out.push(`<circle data-sheet-hinge="${item2.side}" cx="${f(cx)}" cy="${f(cy)}" r="${f(Math.max(0.9, 17.5 / scale))}" fill="none" stroke="${item2.bad[item2.marks.indexOf(mark)] ? "#c0392b" : "#111"}" stroke-width=".3"/>`);
-      out.push(dimV(at, from === "top" ? top : cy, from === "top" ? cy : bottom, n(offset), edge));
+      out.push(dimV(at, from === "top" ? top2 : cy, from === "top" ? cy : bottom, n(offset), edge));
     }
-    out.push(dimV(toRight ? left - DIM : right + DIM, top, bottom, n(item2.h), toRight ? left : right));
+    out.push(dimV(toRight ? left - DIM : right2 + DIM, top2, bottom, n(item2.h), toRight ? left : right2));
     const dimY = bottom + 5.5;
-    out.push(line(left, bottom, left, dimY + 1.2), line(right, bottom, right, dimY + 1.2), line(left, dimY, right, dimY), tick(left, dimY), tick(right, dimY));
+    out.push(line(left, bottom, left, dimY + 1.2), line(right2, bottom, right2, dimY + 1.2), line(left, dimY, right2, dimY), tick(left, dimY), tick(right2, dimY));
     const label = n(item2.w), fits2 = textWidth(label, TEXT) < w - 1;
-    out.push(fits2 ? text((left + right) / 2, dimY - 1, label) : text(right + 1.8, dimY + 1.2, label, { anchor: "start" }));
-    captionLines(item2).forEach((value, index) => out.push(text((left + right) / 2, dimY + 5 + index * 3.6 + (index ? 0.4 : 0), value, index ? { size: 2.6, fill: "#555" } : { weight: 700, size: TEXT })));
+    out.push(fits2 ? text((left + right2) / 2, dimY - 1, label) : text(right2 + 1.8, dimY + 1.2, label, { anchor: "start" }));
+    captionLines(item2).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + index * 3.6 + (index ? 0.4 : 0), value, index ? { size: 2.6, fill: "#555" } : { weight: 700, size: TEXT })));
+    hingeIssues(item2, options.unit).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + (captionLines(item2).length + index) * 3.6 + 0.4, value, { size: 2.6, weight: 700, fill: RED })));
     if (options.grain && !item2.plank && w > 8 && h > 10) {
-      const mx = (left + right) / 2, my = top + h / 2;
+      const mx = (left + right2) / 2, my = top2 + h / 2;
       for (let i = -1.5; i <= 1.5; i += 1) out.push(line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: 0.3, color: BLUE }));
       if (w > 21 && h > 16) out.push(text(mx, my + 5.4, "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", { size: 2, fill: BLUE }));
     }
     return out.join("");
   }
-  function scheme(group, items, x, y, w, h) {
-    const k = Math.min(w / group.width, h / group.height), dx = x + (w - group.width * k) / 2, out = [];
+  function scheme(group, items, x, y0, w, h) {
+    const trim = combinaTrimGeometry(group), left = trim?.left ?? 0, up = trim?.top ?? 0, side = trim ? 7 : 0, head = trim?.top ? 3 : 0;
+    const k = Math.min((w - 2 * side) / (trim?.width ?? group.width), (h - head) / (trim?.height ?? group.height)), y = y0 + head + up * k;
+    const dx = x + (w - (trim?.width ?? group.width) * k) / 2 + left * k, out = [];
     out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
     for (const item2 of items) for (const front of item2.fronts) {
       const fw = front.w * k, fh = front.h * k, size = Math.min(3, fw * 0.4, fh * 0.75);
       out.push(`<rect x="${f(dx + front.x * k)}" y="${f(y + front.y * k)}" width="${f(fw)}" height="${f(fh)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
       out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * 0.35, item2.code, { size: f(size), weight: 700 }));
+    }
+    for (const item2 of items) for (const { kind, ...at } of item2.places) {
+      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+      out.push(`<rect x="${f(px2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
+      const [tx, ty, anchor] = kind === "left" ? [px2 - 1, py + ph / 2, "end"] : kind === "right" ? [px2 + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px2 + pw / 2, py - 1.7, "middle"] : [px2 + pw / 2, py + ph / 2, "middle"];
+      if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
+      out.push(text(tx, ty + 0.85, item2.code, { size: 2.4, weight: 700, anchor }));
     }
     return out.join("");
   }
@@ -4893,10 +5853,10 @@
     const plan = planCombinaFronts(group);
     if (!plan) return { pages: [], items: [] };
     const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
-    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts);
-    const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge).map((part) => [part.id, part.hinge])));
-    const sheets = [...new Set(items.map((item2) => item2.material))].flatMap((material) => {
-      const own = items.filter((item2) => item2.material === material), { scale, pages: pages2 } = layout(own);
+    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
+    const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge && !off.has(part.id)).map((part) => [part.id, part.hinge])));
+    const sheets = [...new Set(items.filter((item2) => item2.qty).map((item2) => item2.material))].flatMap((material) => {
+      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layout(own, unit);
       return pages2.map((placed) => ({ material, scale, placed, own }));
     });
     const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();
@@ -4912,6 +5872,8 @@
         text(210, M + 49, `\u0412\u0438\u0434 \u0441 \u043B\u0438\u0446\u0430. \u0427\u0430\u0448\u043A\u0438 \xD835 \u0441\u0432\u0435\u0440\u043B\u044F\u0442 \u0441 \u043E\u0431\u0440\u0430\u0442\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B, \u0446\u0435\u043D\u0442\u0440 ${sheetNumber(plan.settings.cup_mm, unit)} ${unit === "mm" ? "\u043C\u043C" : "\u0441\u043C"} \u043E\u0442 \u043A\u0440\u0430\u044F.`, { size: 3.2 }),
         text(210, M + 54, hingeRows.map((row) => `${row.name}: ${row.qty} \u0448\u0442.`).join("; "), { size: Math.min(3.2, 196 / (hingeRows.map((row) => `${row.name}: ${row.qty} \u0448\u0442.`).join("; ").length * 0.56)) })
       );
+      const wrong = own.filter((item2) => item2.issues.some(Boolean)).map((item2) => item2.code);
+      if (wrong.length) out.push(text(W - M - 4, M + HEAD - 4, cutText(`\u041D\u0435 \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u044C, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0435\u0442\u043B\u0438: ${wrong.join(", ")}`, 60), { anchor: "end", size: 3.8, weight: 700, fill: RED }));
       const info = [...sheet.contact ? sheet.contact.split(/\r?\n/).slice(0, 4).map((value) => cutText(value, 46)) : [], `\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0432 ${unit === "mm" ? "\u043C\u0438\u043B\u043B\u0438\u043C\u0435\u0442\u0440\u0430\u0445" : "\u0441\u0430\u043D\u0442\u0438\u043C\u0435\u0442\u0440\u0430\u0445"}`, `\u041C\u0430\u0441\u0448\u0442\u0430\u0431 1:${scale}`, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`];
       info.forEach((value, row) => out.push(text(W - M - 4, M + 8 + row * 5.6, value, { anchor: "end", size: 3.6 })));
       placed.forEach((entry) => out.push(drawItem(entry, scale, { unit, grain, cup: plan.settings.cup_mm })));
@@ -4934,9 +5896,13 @@
     dialog.setAttribute("aria-labelledby", "fronts-sheet-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
     <header class="visual-create-head"><div><h2 id="fronts-sheet-title">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</h2><p data-fs-info></p></div><button class="vc-close" type="button" data-fs-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <p class="vc-errors fronts-sheet-warning" data-fs-warning role="status" hidden></p>
     <div class="fronts-sheet-body">
       <div class="fronts-sheet-pages" data-fs-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043B\u0438\u0441\u0442\u0430"></div>
       <div class="fronts-sheet-fields">
+        <fieldset class="fronts-sheet-pick"><legend>\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435</legend>
+          <div class="fronts-sheet-all"><button type="button" class="button button-light" data-fs-all="on">\u0412\u0441\u0435</button><button type="button" class="button button-light" data-fs-all="hinges">\u0422\u043E\u043B\u044C\u043A\u043E \u0441 \u043F\u0435\u0442\u043B\u044F\u043C\u0438</button><button type="button" class="button button-light" data-fs-all="off">\u0421\u043D\u044F\u0442\u044C \u0432\u0441\u0435</button></div>
+          <div data-fs-items></div></fieldset>
         <label class="vc-field"><span>\u0417\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A</span><input type="text" maxlength="80" data-fs="title" placeholder="${escapeHtml(group.name)}" value="${escapeHtml(draft.title ?? "")}"></label>
         <label class="vc-field"><span>\u041E\u0442\u0434\u0435\u043B\u043A\u0430</span><input type="text" maxlength="160" data-fs="note" placeholder="\u041D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: \u0448\u043F\u043E\u043D \u0434\u0443\u0431\u0430, \u043B\u0430\u043A 35%" value="${escapeHtml(draft.note ?? "")}"></label>
         <label class="vc-field"><span>\u041C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u0430\u044F \u0438 \u043A\u043E\u043D\u0442\u0430\u043A\u0442\u044B</span><textarea rows="2" maxlength="200" data-fs="contact">${escapeHtml(draft.contact ?? "")}</textarea></label>
@@ -4947,12 +5913,32 @@
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-fs-close>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button><button type="submit" class="button button-primary">\u041F\u0435\u0447\u0430\u0442\u044C \u0438\u043B\u0438 PDF</button></footer>
   </form>`;
     const q = (selector) => dialog.querySelector(selector);
+    const renderItems = (items2) => {
+      q("[data-fs-items]").innerHTML = items2.map((item2, index) => {
+        const size = [item2.w, item2.h].map((value) => sheetNumber(value, draft.unit === "mm" ? "mm" : "cm")).join(" \xD7 ");
+        const about = [item2.name, `${item2.total} \u0448\u0442.`, ...item2.marks.length ? [`\u043F\u0435\u0442\u0435\u043B\u044C: ${item2.marks.length * item2.total}`] : [], item2.material].join(" \xB7 ");
+        return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item2.qty ? " checked" : ""}><span><b>${item2.code} \xB7 ${size}</b><small>${escapeHtml(about)}</small>${[...hingeIssues(item2, draft.unit === "mm" ? "mm" : "cm"), ...item2.issues.some(Boolean) ? [`\u041A\u043E\u0440\u043F\u0443\u0441 ${item2.owners.join(", ")}`] : []].map((line2) => `<small class="is-error">${escapeHtml(line2)}</small>`).join("")}</span></label>`;
+      }).join("");
+      items2.forEach((item2, index) => {
+        q(`[data-fs-item="${index}"]`).indeterminate = item2.qty > 0 && item2.qty < item2.total;
+      });
+    };
+    let items = [];
+    const pick = (keep) => {
+      draft.skip = items.filter((item2, index) => !keep(item2, index)).flatMap((item2) => item2.ids);
+      render();
+      renderItems(items);
+    };
     const render = () => {
       const sheet = buildFrontsSheet({ ...group, fronts: { ...group.fronts, sheet: sanitizeFrontSheet(draft) } }, project, settings);
       pages = sheet.pages;
+      items = sheet.items;
       const count2 = sheet.items.reduce((sum, item2) => sum + item2.qty, 0), hinges = sheet.hingeRows.reduce((sum, row) => sum + row.qty, 0);
       q("[data-fs-info]").textContent = `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${count2}${hinges ? ` \xB7 \u043F\u0435\u0442\u0435\u043B\u044C: ${hinges}` : ""} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 A3: ${pages.length}`;
-      q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : "<p>\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043D\u0435\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.</p>";
+      const wrong = items.filter((item2) => item2.qty && item2.issues.some(Boolean)).map((item2) => item2.code), warning = q("[data-fs-warning]");
+      warning.hidden = !wrong.length;
+      warning.textContent = wrong.length ? `\u041F\u0435\u0442\u043B\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u043D\u0430 \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u0441\u0442\u043E\u044F\u0442 \u043D\u0435\u0432\u0435\u0440\u043D\u043E: ${wrong.join(", ")}. \u0418\u0441\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0445 \u0432 \xAB\u0424\u0430\u0441\u0430\u0434\u0430\u0445\xBB \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0447\u0430\u0442\u044C\u044E.` : "";
+      q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : `<p>${items.length ? "\u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u0438, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043F\u043E\u0439\u0434\u0443\u0442 \u043D\u0430 \u043B\u0438\u0441\u0442." : "\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043D\u0435\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432."}</p>`;
       q('[type="submit"]').disabled = !pages.length;
     };
     const save = () => {
@@ -4964,14 +5950,24 @@
       else dialog.remove();
     };
     dialog.addEventListener("click", (event) => {
+      const all = event.target.closest("[data-fs-all]")?.dataset.fsAll;
+      if (all) return pick((item2) => all === "on" || all === "hinges" && item2.marks.length > 0);
       if (event.target === dialog || event.target.closest("[data-fs-close]")) close();
     });
     dialog.addEventListener("input", (event) => {
+      if (event.target.dataset?.fsItem !== void 0) {
+        const { ids } = items[event.target.dataset.fsItem], rest = (draft.skip ?? []).filter((id) => !ids.includes(id));
+        draft.skip = event.target.checked ? rest : [...rest, ...ids];
+        return render();
+      }
       const key = event.target.dataset?.fs;
       if (!key) return;
       draft[key] = key === "grain" ? event.target.checked : event.target.value;
       clearTimeout(timer);
-      timer = setTimeout(render, 150);
+      timer = setTimeout(() => {
+        render();
+        if (key === "unit") renderItems(items);
+      }, 150);
     });
     dialog.addEventListener("close", () => {
       clearTimeout(timer);
@@ -4987,6 +5983,7 @@
     });
     documentRef.body.append(dialog);
     render();
+    renderItems(items);
     dialog.showModal();
     return dialog;
   }
@@ -5001,12 +5998,12 @@
     const opts = combinaRowPreviewOptions(draft, col, j), key = `${i}:${j}`;
     const fixedBottom = !canEditBottomPanel(opts);
     const back = opts.backPanelEnabled === true ? "on" : opts.backPanelEnabled === false ? "off" : "inherit";
-    const option2 = (value, label, selected) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`;
+    const option3 = (value, label, selected) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`;
     return `<div class="combina-row-construction">
-    <label class="field"><span>\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430</span><select data-combo-back="${key}">${[["inherit", "\u041F\u043E \u043F\u0440\u043E\u0435\u043A\u0442\u0443"], ["on", "\u0415\u0441\u0442\u044C"], ["off", "\u0411\u0435\u0437 \u0437\u0430\u0434\u043D\u0438\u043A\u0430"]].map(([v, l]) => option2(v, l, back)).join("")}</select></label>
-    <label class="field"><span>\u0414\u043D\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><select data-combo-bottom="${key}" ${fixedBottom ? "disabled" : ""}>${[["on", "\u0415\u0441\u0442\u044C"], ["off", "\u0411\u0435\u0437 \u0434\u043D\u0430"]].map(([v, l]) => option2(v, l, hasBottomPanel(opts) ? "on" : "off")).join("")}</select>${fixedBottom ? "<small>\u041F\u043E\u0434\u043F\u044F\u0442\u043D\u0438\u043A: \u0434\u043D\u043E \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442.</small>" : opts.bottomModule && !hasBottomPanel(opts) ? "<small>\u041F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0435 \u043A\u0440\u0435\u043F\u043B\u0435\u043D\u0438\u0435 \u043D\u043E\u0436\u0435\u043A.</small>" : ""}</label>
+    <label class="field"><span>\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430</span><select data-combo-back="${key}">${[["inherit", "\u041F\u043E \u043F\u0440\u043E\u0435\u043A\u0442\u0443"], ["on", "\u0415\u0441\u0442\u044C"], ["off", "\u0411\u0435\u0437 \u0437\u0430\u0434\u043D\u0438\u043A\u0430"]].map(([v, l]) => option3(v, l, back)).join("")}</select></label>
+    <label class="field"><span>\u0414\u043D\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><select data-combo-bottom="${key}" ${fixedBottom ? "disabled" : ""}>${[["on", "\u0415\u0441\u0442\u044C"], ["off", "\u0411\u0435\u0437 \u0434\u043D\u0430"]].map(([v, l]) => option3(v, l, hasBottomPanel(opts) ? "on" : "off")).join("")}</select>${fixedBottom ? "<small>\u041F\u043E\u0434\u043F\u044F\u0442\u043D\u0438\u043A: \u0434\u043D\u043E \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442.</small>" : opts.bottomModule && !hasBottomPanel(opts) ? "<small>\u041F\u0440\u0435\u0434\u0443\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0435 \u043A\u0440\u0435\u043F\u043B\u0435\u043D\u0438\u0435 \u043D\u043E\u0436\u0435\u043A.</small>" : ""}</label>
     ${j === 0 ? renderBaseChoice(draft, col, i) : ""}
-    ${hasBottomPanel(opts) ? "" : `<label class="field combina-row-rails"><span>\u0417\u0430\u0434\u043D\u0438\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \xB7 100 \u043C\u043C</span><select data-combo-rails="${key}">${[["0", "\u0411\u0435\u0437 \u043F\u043B\u0430\u043D\u043E\u043A"], ["1", "\u041E\u0434\u043D\u0430 \u043D\u0438\u0436\u043D\u044F\u044F"], ["2", "\u0414\u0432\u0435: \u043D\u0438\u0436\u043D\u044F\u044F \u0438 \u0432\u0435\u0440\u0445\u043D\u044F\u044F"]].map(([v, l]) => option2(v, l, String(rearRailCount(opts)))).join("")}</select></label>`}
+    ${hasBottomPanel(opts) ? "" : `<label class="field combina-row-rails"><span>\u0417\u0430\u0434\u043D\u0438\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 \xB7 100 \u043C\u043C</span><select data-combo-rails="${key}">${[["0", "\u0411\u0435\u0437 \u043F\u043B\u0430\u043D\u043E\u043A"], ["1", "\u041E\u0434\u043D\u0430 \u043D\u0438\u0436\u043D\u044F\u044F"], ["2", "\u0414\u0432\u0435: \u043D\u0438\u0436\u043D\u044F\u044F \u0438 \u0432\u0435\u0440\u0445\u043D\u044F\u044F"]].map(([v, l]) => option3(v, l, String(rearRailCount(opts)))).join("")}</select></label>`}
   </div>`;
   }
   function renderCombinaEditorFields(draft, selectedColumn = 0, selectedRow = 0, settingsOpen = true) {
@@ -5024,7 +6021,7 @@
     <label class="checkbox"><input type="checkbox" data-combo-different ${draft.differentHeights ? "checked" : ""}/> \u0420\u0430\u0437\u043D\u044B\u0435 \u0432\u044B\u0441\u043E\u0442\u044B</label>
   </div><section class="combina-trim-controls">
     <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled ? "checked" : ""}/> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>
-    ${draft.trim?.enabled ? `<div data-combo-trim-fields>${renderTrimFields(draft.trim)}
+    ${draft.trim?.enabled ? `<div data-combo-trim-fields>${renderTrimFields(draft.trim, draft.fronts?.outer.thickness_mm)}
       ${draft.differentHeights ? `<label class="field"><span>\u0412\u0435\u0440\u0445\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0443\u0440</span><select data-combo-trim-mode><option value="straight" ${draft.trim.mode !== "stepped" ? "selected" : ""}>\u041E\u0434\u043D\u0430 \u043B\u0438\u043D\u0438\u044F</option><option value="stepped" ${draft.trim.mode === "stepped" ? "selected" : ""}>\u041F\u043E \u0441\u0442\u0443\u043F\u0435\u043D\u044F\u043C</option></select></label>` : ""}
       </div><small>\u0412\u0435\u0440\u0445\u043D\u044F\u044F \u043F\u043B\u0430\u043D\u043A\u0430 \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435 \u0448\u043A\u0430\u0444\u043E\u0432, \u0431\u043E\u043A\u043E\u0432\u044B\u0435 \u043E\u0442 \u043F\u043E\u043B\u0430 \u0434\u043E \u0435\u0451 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u043A\u0440\u0430\u044F. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043B\u0430\u043D\u043E\u043A \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</small>` : ""}
   </section></details>
@@ -5164,11 +6161,11 @@
       const outer = combinaOuterDimensions({ width: Number(draft.width) || 0, height: combinaDraftOuterHeight(draft), depth: combinaDraftDepth(draft), trim: draft.trim });
       status.textContent = errors.length ? errors.join(" ") : `${draft.columns.length} \u043A\u043E\u043B. \xB7 ${draft.columns.reduce((a, c) => a + c.rows.filter((_, j) => !c.emptyRows?.[j]).length, 0)} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${draft.columns.reduce((a, c) => a + c.rows.filter((_, j) => c.emptyRows?.[j]).length, 0)} \xB7 \u0428\u043A\u0430\u0444\u044B: ${draft.width} \xD7 ${combinaDraftHeight(draft)} \xD7 ${combinaDraftDepth(draft)} \u043C\u043C. \u041E\u0431\u0449\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430: ${combinaDraftOuterHeight(draft)} \u043C\u043C.${draft.trim?.enabled ? ` \u0421 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438: ${outer.width} \xD7 ${outer.height} \u043C\u043C.` : ""}`;
       status.classList.toggle("is-error", !!errors.length);
-      const previewGroup = draftPreviewGroup(draft);
+      const previewGroup2 = draftPreviewGroup(draft);
       const selectedId = draftSelectedId(draft, selectedColumn, selectedRow);
-      modal.querySelector("[data-combo-preview]").innerHTML = previewGroup ? renderCombinaSvg(previewGroup, { thickness: thickness2, interactive: true, selectedId }) : "";
+      modal.querySelector("[data-combo-preview]").innerHTML = previewGroup2 ? renderCombinaSvg(previewGroup2, { thickness: thickness2, interactive: true, selectedId }) : "";
       const locator = fields.querySelector("[data-combo-locator]");
-      if (locator) locator.innerHTML = previewGroup ? renderCombinaSvg(previewGroup, { thickness: thickness2, compact: true, selectedId }) : "";
+      if (locator) locator.innerHTML = previewGroup2 ? renderCombinaSvg(previewGroup2, { thickness: thickness2, compact: true, selectedId }) : "";
       fields.querySelectorAll("[data-combo-open]").forEach((b) => b.disabled = !!errors.length);
     };
     const render = () => {
@@ -5435,11 +6432,11 @@
     render();
     return modal;
   }
-  function renderCombinaOverviews({ host, groups: groups2, thickness: thickness2, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, onViewChange, onEdit, onOpen, onDissolve, onRename, onDelete }) {
+  function renderCombinaOverviews({ host, groups: groups2, thickness: thickness2, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
     if (!host) return;
     host.innerHTML = groups2.map((group) => `<article class="combina-overview">
-    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
-    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button><button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button>${group.fronts ? `<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>` : ""}<button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
+    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
+    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button>${group.fronts ? `<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>` : ""}<button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>
       <div class="combina-actions"><button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</button><button type="button" class="button button-light" data-combo-rename-cancel>\u041E\u0442\u043C\u0435\u043D\u0430</button></div>
@@ -5447,7 +6444,7 @@
     <div class="combina-view-switch" aria-label="\u0412\u0438\u0434 \u0441\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0433\u043E \u0438\u0437\u0434\u0435\u043B\u0438\u044F"><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="front" aria-pressed="${!["3d", "fronts"].includes(viewMode?.(group))}">\u0421\u043F\u0435\u0440\u0435\u0434\u0438</button><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="3d" aria-pressed="${viewMode?.(group) === "3d"}">3D</button>${group.fronts && renderFronts ? `<button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="fronts" aria-pressed="${viewMode?.(group) === "fronts"}">\u0421 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</button>` : ""}</div>
     <div class="combina-overview-drawing">${viewMode?.(group) === "3d" && renderIsometric ? renderIsometric(group) : viewMode?.(group) === "fronts" && group.fronts && renderFronts ? renderFronts(group) : renderCombinaSvg(group, { thickness: thickness2, geometry, interactive: true })}</div>
     ${renderFrontTable?.(group) || ""}
-    <div class="combina-quick-panel" hidden><strong data-combo-quick-label></strong><div class="combina-quick-actions"><button type="button" class="button button-light" data-combo-quick="main">\u041A\u043E\u0440\u043F\u0443\u0441</button><button type="button" class="button button-light" data-combo-quick="shelves">\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430</button><button type="button" class="button button-light" data-combo-quick="drawers">\u042F\u0449\u0438\u043A\u0438</button></div></div>
+    <div class="combina-quick-panel" hidden><strong data-combo-quick-label></strong><div class="combina-quick-actions"><button type="button" class="button button-light" data-combo-quick="main">\u041A\u043E\u0440\u043F\u0443\u0441</button><button type="button" class="button button-light" data-combo-quick="shelves">\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430</button><button type="button" class="button button-light" data-combo-quick="drawers">\u042F\u0449\u0438\u043A\u0438</button></div><button type="button" class="button button-primary combina-quick-blocks" data-combo-quick-blocks="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u0438\u043B\u0438 \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button></div>
     <div class="combina-module-links">${group.columns.flatMap((col) => col.cells).filter((c) => !c.module.empty).map((c) => `<button class="button button-light" data-combina-module="${escapeHtml(c.module.id)}" type="button">${escapeHtml(c.module.id)} \xB7 ${c.module.width_mm}\xD7${c.module.height_mm}${c.module.depth_mm !== group.defaultDepth ? `\xD7${c.module.depth_mm}` : ""}${c.base_mm ? ` + ${c.base_mm}` : ""}</button>`).join("")}</div>
     <p class="combina-note">\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0435\u0433\u043E \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438\u043B\u0438 \u044F\u0449\u0438\u043A\u0438. ${group.columns.every((c) => c.baseMode === "legacy") ? "\u041D\u043E\u0436\u043A\u0438 \u043D\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B \u0432 \u0433\u0430\u0431\u0430\u0440\u0438\u0442\u044B \u0441\u0445\u0435\u043C\u044B." : "\u0412\u044B\u0441\u043E\u0442\u0430 \u0438\u0437\u043C\u0435\u0440\u044F\u0435\u0442\u0441\u044F \u043E\u0442 \u043F\u043E\u043B\u0430, \u0432\u043A\u043B\u044E\u0447\u0430\u044F \u043E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435."}</p>
   </article>`).join("");
@@ -5484,6 +6481,9 @@
       });
     });
     host.querySelectorAll("[data-combo-quick]").forEach((b) => b.addEventListener("click", () => onOpen(b.closest(".combina-quick-panel").dataset.moduleId, b.dataset.comboQuick)));
+    host.querySelectorAll("[data-combo-blocks]").forEach((b) => b.addEventListener("click", () => onBlocks?.(b.dataset.comboBlocks)));
+    host.querySelectorAll("[data-combo-picture]").forEach((b) => b.addEventListener("click", () => onPicture?.(b.dataset.comboPicture)));
+    host.querySelectorAll("[data-combo-quick-blocks]").forEach((b) => b.addEventListener("click", () => onBlocks?.(b.dataset.comboQuickBlocks, b.closest(".combina-quick-panel").dataset.moduleId)));
     host.querySelectorAll("[data-combo-fronts-sheet]").forEach((b) => b.addEventListener("click", () => onFrontsSheet?.(b.dataset.comboFrontsSheet)));
     host.querySelectorAll("[data-combo-view]").forEach((b) => b.addEventListener("click", () => onViewChange?.(b.dataset.comboView, b.dataset.mode)));
     host.querySelectorAll("[data-combo-rename-form]").forEach((form) => {
@@ -5707,9 +6707,9 @@
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     let y = 3;
     return `<svg viewBox="0 0 48 52" aria-hidden="true" focusable="false">${weights.map((weight) => {
-      const h = 46 * weight / total, top = y;
+      const h = 46 * weight / total, top2 = y;
       y += h;
-      return `<rect x="4" y="${top + 1}" width="40" height="${h - 2}" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M19 ${top + h / 2}h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`;
+      return `<rect x="4" y="${top2 + 1}" width="40" height="${h - 2}" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M19 ${top2 + h / 2}h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`;
     }).join("")}</svg>`;
   }
   function previewSvg(module, project, plan, drawers, openings) {
@@ -5726,7 +6726,7 @@
       ${big && side ? `<text x="${middle}" y="${y + fh / 2 + 9}" class="ds-side">\u0431\u043E\u0440\u0442 ${escapeHtml(drawerSideLabel(side))}</text>` : ""}`;
     }).join("");
     const edges = plan.fronts.map((front) => [front.top, round1(front.top + front.height)]);
-    const reveals = edges.slice(1).map(([top], index) => [edges[index][1], top]).filter(([from, to]) => (to - from) * scale > 10).map(([from, to]) => `<text x="${middle}" y="${(from + to) / 2 * scale}" class="ds-gap">${number2(to - from)}</text>`).join("");
+    const reveals = edges.slice(1).map(([top2], index) => [edges[index][1], top2]).filter(([from, to]) => (to - from) * scale > 10).map(([from, to]) => `<text x="${middle}" y="${(from + to) / 2 * scale}" class="ds-gap">${number2(to - from)}</text>`).join("");
     return `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" role="img" aria-label="\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432: ${plan.fronts.map((front) => number2(front.height)).join(", ")} \u043C\u043C"><rect width="${w}" height="${h}" class="ds-body"/>${partitions}${shelves2}${fronts}${reveals}</svg>`;
   }
   function openDrawerSetWizard({ documentRef = document, module, project, settings, openingIndex = null, onApply } = {}) {
@@ -5969,7 +6969,7 @@
     let pending = false;
     let revision = 0;
     const input2 = (label, key, value, readonly = false) => `<label class="field"><span>${label}</span><input data-facade="${key}" type="number" min="0" step="0.1" inputmode="decimal" ${readonly ? 'readonly aria-readonly="true"' : ""} value="${Number.isFinite(value) ? value : ""}"></label>`;
-    const option2 = (key, name2) => `<option value="${key}">${escapeHtml(name2)}</option>`;
+    const option3 = (key, name2) => `<option value="${key}">${escapeHtml(name2)}</option>`;
     host.innerHTML = `<details class="facades"><summary>\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 <small></small></summary>
     <div class="facade-body">
       <label class="field"><span>\u041E\u0431\u043B\u0430\u0441\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u043E\u0432</span><select data-facade-scope><option value="all" ${!selected ? "selected" : ""}>\u0412\u0435\u0441\u044C \u043A\u043E\u0440\u043F\u0443\u0441</option>${openings.map((o) => `<option value="${o.index}" ${selected?.index === o.index ? "selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C${m.openingFacadeSchemes?.[o.index] ? " \xB7 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D" : ""}</option>`).join("")}</select></label>
@@ -6017,7 +7017,7 @@
       }
     };
     function sources() {
-      el("source").innerHTML = option2("", "\u0412\u044B\u0431\u0440\u0430\u0442\u044C\u2026") + (savedScheme() ? option2("current", "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u0430\u044F \u0441\u0445\u0435\u043C\u0430") : "") + '<optgroup label="\u0413\u043E\u0442\u043E\u0432\u044B\u0435">' + presets.map(([name2], i) => option2("p" + i, name2)).join("") + "</optgroup>" + (shared.length ? '<optgroup label="\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430">' + shared.map((item2, i) => option2("a" + i, item2.name)).join("") + "</optgroup>" : "") + (templates.length ? '<optgroup label="\u0428\u0430\u0431\u043B\u043E\u043D\u044B \u043F\u0440\u043E\u0435\u043A\u0442\u0430">' + templates.map((item2, i) => option2("t" + i, item2.name)).join("") + "</optgroup>" : "") + (originals.length ? '<optgroup label="\u0418\u0437 \u0434\u0440\u0443\u0433\u0438\u0445 \u043C\u043E\u0434\u0443\u043B\u0435\u0439">' + originals.map((item2, i) => option2("m" + i, item2.id)).join("") + "</optgroup>" : "");
+      el("source").innerHTML = option3("", "\u0412\u044B\u0431\u0440\u0430\u0442\u044C\u2026") + (savedScheme() ? option3("current", "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u0430\u044F \u0441\u0445\u0435\u043C\u0430") : "") + '<optgroup label="\u0413\u043E\u0442\u043E\u0432\u044B\u0435">' + presets.map(([name2], i) => option3("p" + i, name2)).join("") + "</optgroup>" + (shared.length ? '<optgroup label="\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430">' + shared.map((item2, i) => option3("a" + i, item2.name)).join("") + "</optgroup>" : "") + (templates.length ? '<optgroup label="\u0428\u0430\u0431\u043B\u043E\u043D\u044B \u043F\u0440\u043E\u0435\u043A\u0442\u0430">' + templates.map((item2, i) => option3("t" + i, item2.name)).join("") + "</optgroup>" : "") + (originals.length ? '<optgroup label="\u0418\u0437 \u0434\u0440\u0443\u0433\u0438\u0445 \u043C\u043E\u0434\u0443\u043B\u0435\u0439">' + originals.map((item2, i) => option3("m" + i, item2.id)).join("") + "</optgroup>" : "");
     }
     function update() {
       distributeFacades(draft, workingHeight(draft), thickness2, bottomThickness);
@@ -6576,8 +7576,8 @@
   function clone3(value) {
     return typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
   }
-  function sectionSort(left, right) {
-    return left.material === right.material ? right.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right.material, "ru");
+  function sectionSort(left, right2) {
+    return left.material === right2.material ? right2.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right2.material, "ru");
   }
   function recalculateStrip(strip, kerf_mm) {
     let usedLength_mm = 0;
@@ -6921,10 +7921,10 @@
   function identityKey(piece) {
     return String(round1(piece.cutLength_mm));
   }
-  function compareByLength(left, right) {
-    if (left.cutLength_mm !== right.cutLength_mm) return right.cutLength_mm - left.cutLength_mm;
-    const name2 = String(left.partName || "").localeCompare(String(right.partName || ""), "ru");
-    return name2 || String(left.moduleId || "").localeCompare(String(right.moduleId || ""), "ru");
+  function compareByLength(left, right2) {
+    if (left.cutLength_mm !== right2.cutLength_mm) return right2.cutLength_mm - left.cutLength_mm;
+    const name2 = String(left.partName || "").localeCompare(String(right2.partName || ""), "ru");
+    return name2 || String(left.moduleId || "").localeCompare(String(right2.moduleId || ""), "ru");
   }
   function orderPieces(pieces, mode) {
     const prepared = pieces.map((piece) => ({ ...piece, layoutIdentityKey: identityKey(piece) }));
@@ -6934,10 +7934,10 @@
       if (!groups2.has(piece.layoutIdentityKey)) groups2.set(piece.layoutIdentityKey, { cutLength_mm: piece.cutLength_mm, pieces: [] });
       groups2.get(piece.layoutIdentityKey).pieces.push(piece);
     });
-    return Array.from(groups2.entries()).sort(([leftKey, left], [rightKey, right]) => {
-      if (mode === STRIP_LAYOUT_MODE_STRICT && left.pieces.length !== right.pieces.length) return right.pieces.length - left.pieces.length;
-      if (left.cutLength_mm !== right.cutLength_mm) return right.cutLength_mm - left.cutLength_mm;
-      if (left.pieces.length !== right.pieces.length) return right.pieces.length - left.pieces.length;
+    return Array.from(groups2.entries()).sort(([leftKey, left], [rightKey, right2]) => {
+      if (mode === STRIP_LAYOUT_MODE_STRICT && left.pieces.length !== right2.pieces.length) return right2.pieces.length - left.pieces.length;
+      if (left.cutLength_mm !== right2.cutLength_mm) return right2.cutLength_mm - left.cutLength_mm;
+      if (left.pieces.length !== right2.pieces.length) return right2.pieces.length - left.pieces.length;
       return leftKey.localeCompare(rightKey, "ru");
     }).flatMap(([, group]) => group.pieces.sort(compareByLength));
   }
@@ -6958,10 +7958,10 @@
         return;
       }
       if (mode !== STRIP_LAYOUT_MODE_EFFICIENT) {
-        const same = candidate.sameCount > 0 ? 1 : 0;
+        const same2 = candidate.sameCount > 0 ? 1 : 0;
         const bestSame = best.sameCount > 0 ? 1 : 0;
-        if (same !== bestSame) {
-          if (same > bestSame) best = candidate;
+        if (same2 !== bestSame) {
+          if (same2 > bestSame) best = candidate;
           return;
         }
         if (mode === STRIP_LAYOUT_MODE_STRICT && candidate.sameAtEnd !== best.sameAtEnd) {
@@ -7069,9 +8069,9 @@
       requirements.push({ material, stripWidth_mm, stripsCount: bins.length, piecesCount: groupPieces.length, usableLength_mm: usableLength, totalWaste_mm: round1(Math.max(0, bins.length * usableLength - used)) });
       bins.forEach((bin, index) => layouts.push({ material, stripWidth_mm, usableLength_mm: usableLength, stripNo: index + 1, cuts: bin.cuts, leftover_mm: round1(Math.max(0, usableLength - bin.usedLength_mm)) }));
     });
-    const sort = (left, right) => left.material === right.material ? right.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right.material, "ru");
+    const sort = (left, right2) => left.material === right2.material ? right2.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right2.material, "ru");
     requirements.sort(sort);
-    layouts.sort((left, right) => sort(left, right) || left.stripNo - right.stripNo);
+    layouts.sort((left, right2) => sort(left, right2) || left.stripNo - right2.stripNo);
     return { requirements, layouts };
   }
 
@@ -7268,10 +8268,10 @@
 
   // src/domain/nesting.js
   var GROUPING_MODES = /* @__PURE__ */ new Set(["off", "pairs", "auto"]);
-  function comparePieces(left, right) {
-    if (left.cutLength_mm !== right.cutLength_mm) return right.cutLength_mm - left.cutLength_mm;
-    const partName = String(left.partName || "").localeCompare(String(right.partName || ""), "ru");
-    return partName || String(left.moduleId || "").localeCompare(String(right.moduleId || ""), "ru");
+  function comparePieces(left, right2) {
+    if (left.cutLength_mm !== right2.cutLength_mm) return right2.cutLength_mm - left.cutLength_mm;
+    const partName = String(left.partName || "").localeCompare(String(right2.partName || ""), "ru");
+    return partName || String(left.moduleId || "").localeCompare(String(right2.moduleId || ""), "ru");
   }
   function stableValue(value) {
     if (Array.isArray(value)) return value.map(stableValue);
@@ -7313,7 +8313,7 @@
     });
     let sequence2 = 1;
     const candidates2 = [];
-    Array.from(buckets.entries()).sort(([left], [right]) => left.localeCompare(right)).forEach(([, bucketMembers]) => {
+    Array.from(buckets.entries()).sort(([left], [right2]) => left.localeCompare(right2)).forEach(([, bucketMembers]) => {
       const remaining = [...bucketMembers].sort(comparePieces);
       const take = (index) => remaining.splice(index, 1)[0];
       while (remaining.length) {
@@ -7372,8 +8372,8 @@
     });
     let sequence2 = 1;
     const candidates2 = [];
-    Array.from(compatible.entries()).sort(([left], [right]) => left.localeCompare(right)).forEach(([, members]) => {
-      members.sort((left, right) => left._sourceIndex - right._sourceIndex);
+    Array.from(compatible.entries()).sort(([left], [right2]) => left.localeCompare(right2)).forEach(([, members]) => {
+      members.sort((left, right2) => left._sourceIndex - right2._sourceIndex);
       const memberLength = Math.max(0, clampNumber(members[0]?.cutLength_mm, 0));
       const fitMax = Math.floor((availableLength + tool + 1e-3) / Math.max(0.1, memberLength + tool));
       const groupMax = Math.min(configuredMax, fitMax);
@@ -7536,9 +8536,9 @@
       });
       const rows = [];
       const leftovers = [];
-      Array.from(bySize.values()).sort((a, b) => b[0].cutLength_mm - a[0].cutLength_mm).forEach((same) => {
-        while (columnCount > 1 && same.length >= columnCount) rows.push(same.splice(0, columnCount));
-        leftovers.push(...same);
+      Array.from(bySize.values()).sort((a, b) => b[0].cutLength_mm - a[0].cutLength_mm).forEach((same2) => {
+        while (columnCount > 1 && same2.length >= columnCount) rows.push(same2.splice(0, columnCount));
+        leftovers.push(...same2);
       });
       rows.forEach((row) => {
         const rowLength = row[0].cutLength_mm;
@@ -7692,11 +8692,11 @@
 
   // src/domain/sheet-nesting.js
   var SINGLE_SHEET_SIZE_MM = 5770;
-  function comparePieces2(left, right) {
-    if (left.cutLength_mm !== right.cutLength_mm) return right.cutLength_mm - left.cutLength_mm;
-    if (left.stripWidth_mm !== right.stripWidth_mm) return right.stripWidth_mm - left.stripWidth_mm;
-    const partName = String(left.partName || "").localeCompare(String(right.partName || ""), "ru");
-    return partName || String(left.moduleId || "").localeCompare(String(right.moduleId || ""), "ru");
+  function comparePieces2(left, right2) {
+    if (left.cutLength_mm !== right2.cutLength_mm) return right2.cutLength_mm - left.cutLength_mm;
+    if (left.stripWidth_mm !== right2.stripWidth_mm) return right2.stripWidth_mm - left.stripWidth_mm;
+    const partName = String(left.partName || "").localeCompare(String(right2.partName || ""), "ru");
+    return partName || String(left.moduleId || "").localeCompare(String(right2.moduleId || ""), "ru");
   }
   function planSheetNesting(pieces, settings = {}) {
     const sheetSize = Math.max(1, clampNumber(settings.sheetSize_mm, SINGLE_SHEET_SIZE_MM));
@@ -8526,7 +9526,7 @@
   function groupStripLayouts(layouts = []) {
     const groups2 = [];
     layouts.forEach((layout2) => {
-      const canonicalCuts = layout2.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, group: cutChipGroup(cut) })).sort((left, right) => left.cutLength_mm - right.cutLength_mm || left.group.localeCompare(right.group));
+      const canonicalCuts = layout2.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, group: cutChipGroup(cut) })).sort((left, right2) => left.cutLength_mm - right2.cutLength_mm || left.group.localeCompare(right2.group));
       const signature2 = JSON.stringify({
         material: layout2.material,
         stripWidth_mm: layout2.stripWidth_mm,
@@ -8549,7 +9549,7 @@
       if (!map.has(key)) map.set(key, { key, material: layout2.material, stripWidth_mm: layout2.stripWidth_mm, usableLength_mm: layout2.usableLength_mm, layouts: [] });
       map.get(key).layouts.push(layout2);
     });
-    return Array.from(map.values()).sort((left, right) => left.material === right.material ? right.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right.material, "ru"));
+    return Array.from(map.values()).sort((left, right2) => left.material === right2.material ? right2.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right2.material, "ru"));
   }
   function isCutInactive(checklist, group, index) {
     return Boolean(checklist?.cuts?.[cutKey(group, index)]);
@@ -8630,7 +9630,7 @@
       section: activeSection ? {
         title: sectionTitle(activeSection),
         stripsCount: activeSection.layouts.length,
-        groups: groupStripLayouts(activeSection.layouts).sort((left, right) => Number(isStripInactive(checklist, left)) - Number(isStripInactive(checklist, right)) || left.startStripNo - right.startStripNo).map((group) => groupModel(group, checklist, filters)).filter((group) => group.cuts.length)
+        groups: groupStripLayouts(activeSection.layouts).sort((left, right2) => Number(isStripInactive(checklist, left)) - Number(isStripInactive(checklist, right2)) || left.startStripNo - right2.startStripNo).map((group) => groupModel(group, checklist, filters)).filter((group) => group.cuts.length)
       } : null
     };
   }
@@ -9729,8 +10729,8 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       field2.hidden = !cheburashka;
     });
     if (refs.bottomInput) refs.bottomInput.checked = Boolean(module.bottomModule);
-    const baseHeight = refs.card.querySelector?.("[data-module-base-height]");
-    if (baseHeight) baseHeight.textContent = `\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430: ${Math.round((module.height_mm + (module.combina ? module.combina.base_mm || 0 : moduleSupportHeight(module))) * 10) / 10} \u043C\u043C`;
+    const baseHeight2 = refs.card.querySelector?.("[data-module-base-height]");
+    if (baseHeight2) baseHeight2.textContent = `\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430: ${Math.round((module.height_mm + (module.combina ? module.combina.base_mm || 0 : moduleSupportHeight(module))) * 10) / 10} \u043C\u043C`;
     const focused = refs.card.ownerDocument?.activeElement;
     refs.card.querySelectorAll("[data-field]").forEach((input2) => {
       const field2 = input2.dataset.field;
@@ -9901,6 +10901,34 @@ ${result.validation.errors.slice(0, 5).join("\n")}
         link.remove();
         later(() => windowRef.URL.revokeObjectURL(url), 1e3);
       },
+      /** SVG → PNG в размере width × height точек. */
+      svgToPng(svg, width, height) {
+        return new Promise((resolve, reject) => {
+          const image = new windowRef.Image();
+          image.onerror = () => reject(new Error("SVG image failed to load."));
+          image.onload = () => {
+            try {
+              const canvas = this.createCanvas(width, height);
+              canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+              canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("PNG is empty.")), "image/png");
+            } catch (error) {
+              reject(error);
+            }
+          };
+          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        });
+      },
+      /** Отправка файла через системное окно; null, если браузер так не умеет. */
+      fileSharer(type) {
+        const { navigator, File } = windowRef;
+        const pack3 = (blob, name2) => ({ files: [new File([blob], name2, { type })] });
+        try {
+          if (!navigator?.share || !navigator.canShare?.(pack3(new windowRef.Blob(["x"]), "x.png"))) return null;
+        } catch {
+          return null;
+        }
+        return (blob, name2) => navigator.share(pack3(blob, name2));
+      },
       readFileAsText(file) {
         if (typeof file.text === "function") return file.text();
         return new Promise((resolve, reject) => {
@@ -10027,17 +11055,17 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     if ((Number(module.width_mm) || 0) >= LEG_CENTER_MIN_WIDTH_MM) centres.splice(1, 0, x + scaledWidth / 2);
     return centres;
   }
-  function buildModuleLegGeometry(module, { x, top, scaledWidth, scale, legHeight }) {
+  function buildModuleLegGeometry(module, { x, top: top2, scaledWidth, scale, legHeight }) {
     const plateWidth = Math.min(55 * scale, scaledWidth / 3);
     const postWidth = Math.max(0.6, Math.min(31 * scale, scaledWidth / 4));
     const footWidth = Math.min(48 * scale, scaledWidth / 3.5);
     const plateHeight = Math.min(legHeight * 0.18, 18 * scale);
     const footHeight = Math.min(legHeight * 0.18, 18 * scale);
     const postHeight = Math.max(0, legHeight - plateHeight - footHeight);
-    const footTop = top + legHeight - footHeight;
+    const footTop = top2 + legHeight - footHeight;
     return buildLegCentres(module, x, scaledWidth, scale).flatMap((centre) => [
-      { centre, part: "plate", x: centre - plateWidth / 2, y: top, width: plateWidth, height: plateHeight },
-      { centre, part: "post", x: centre - postWidth / 2, y: top + plateHeight, width: postWidth, height: postHeight },
+      { centre, part: "plate", x: centre - plateWidth / 2, y: top2, width: plateWidth, height: plateHeight },
+      { centre, part: "post", x: centre - postWidth / 2, y: top2 + plateHeight, width: postWidth, height: postHeight },
       { centre, part: "foot", x: centre - footWidth / 2, y: footTop, width: footWidth, height: footHeight }
     ]);
   }
@@ -10132,7 +11160,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       commands.push(board(innerX, innerY, innerWidth, Math.min(innerHeight, Math.max(thickness2, (MODULE_TYPE_RAIL_HEIGHTS_MM[moduleType] || 0) * scale))));
     }
     if (moduleType === MODULE_TYPE_CABINET) {
-      buildModulePreviewOffsets(module, innerY, innerHeight, thickness2, options.workingShelfGaps || []).forEach((top) => commands.push(board(innerX, top, innerWidth, thickness2)));
+      buildModulePreviewOffsets(module, innerY, innerHeight, thickness2, options.workingShelfGaps || []).forEach((top2) => commands.push(board(innerX, top2, innerWidth, thickness2)));
       const parts = partitionLayout(module, innerX, innerWidth, thickness2, Number(options.materialThicknessMm) || 16.5);
       parts.partitions.forEach((position2) => commands.push(board(position2, innerY, thickness2, innerHeight)));
       for (const section of sectionLayout(module, Number(options.materialThicknessMm) || 16.5)) {
@@ -10322,17 +11350,17 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     if (!(w > 0 && h > 0 && r >= 0 && 2 * r <= Math.min(w, h))) {
       throw new Error("\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043A\u043E\u043D\u0442\u0443\u0440\u0430.");
     }
-    const right = x + w, top = y + h;
-    if (!r) return [[x, y], [right, y], [right, top], [x, top]];
+    const right2 = x + w, top2 = y + h;
+    if (!r) return [[x, y], [right2, y], [right2, top2], [x, top2]];
     const arc = Math.tan(Math.PI / 8);
     return [
       [x + r, y],
-      [right - r, y, arc],
-      [right, y + r],
-      [right, top - r, arc],
-      [right - r, top],
-      [x + r, top, arc],
-      [x, top - r],
+      [right2 - r, y, arc],
+      [right2, y + r],
+      [right2, top2 - r, arc],
+      [right2 - r, top2],
+      [x + r, top2, arc],
+      [x, top2 - r],
       [x, y + r, arc]
     ].filter((_, i) => i % 2 || (i % 4 === 0 ? w : h) > 2 * r);
   }
@@ -11274,7 +12302,7 @@ ${xrefOffset}
     const select = document.querySelector("#drawer-slide-system");
     if (!select) return null;
     return Array.from(select.options).find(
-      (option2) => option2.value === value && [DRAWER_SLIDE_DTC, DRAWER_SLIDE_GRASS].includes(option2.dataset.drawerSlideBase)
+      (option3) => option3.value === value && [DRAWER_SLIDE_DTC, DRAWER_SLIDE_GRASS].includes(option3.dataset.drawerSlideBase)
     ) || null;
   }
   function drawerSlideBaseSystem2(value) {
@@ -12084,6 +13112,10 @@ ${problems.join("\n")}
   function openCombina(groupId) {
     const group = groupId ? collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId) : null;
     if (groupId && !group) return;
+    if (group?.free) {
+      openBlocks(groupId);
+      return;
+    }
     const id = group?.id || `combina:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     openCombinaEditor({ documentRef: document, group, thickness: state.materialThickness_mm, onSave(draft, open) {
       const previous = group ? group.modules : [];
@@ -12116,6 +13148,82 @@ ${problems.join("\n")}
       } else if (state.activePage !== "visual") browserIo.nextFrame(() => elements.combinaOverviews?.scrollIntoView({ behavior: "smooth", block: "start" }));
       return true;
     } });
+  }
+  function openPicture(groupId, view = combinaViewModes.get(groupId) || "front") {
+    const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
+    if (!group) return;
+    const thickness2 = state.materialThickness_mm, outer = combinaOuterDimensions(group);
+    const views = {
+      "3d": () => ({ caption: "3D", svg: renderCombinaIsometric(group, { project: state, settings: drawerSlideCalculationSettings(state.drawerSlideSystem) }) }),
+      front: () => ({ caption: "\u0411\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", svg: renderCombinaSvg(group, { thickness: thickness2, geometry: combinaGeometry }) }),
+      fronts: () => ({ caption: "\u0421 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438", svg: renderCombinaFrontsSvg(group, { project: state, thickness: thickness2, geometry: combinaGeometry }) })
+    };
+    const subtitle = `${outer.width} \xD7 ${outer.height} \xD7 ${outer.depth} \u043C\u043C${group.trim?.enabled ? " \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : ""}`;
+    openCombinaPicture({
+      documentRef: document,
+      group,
+      initial: view,
+      draw: (kind) => buildCombinaPicture({ title: [state.projectName, group.name].filter(Boolean).join(" \xB7 "), subtitle, views: (kind === "both" ? ["front", "fronts"] : [kind]).map((key) => views[key]()) }),
+      toPng: (picture) => browserIo.svgToPng(picture.svg, picture.pngWidth, picture.pngHeight),
+      save: (blob, name2) => browserIo.downloadBlob(blob, name2),
+      share: browserIo.fileSharer("image/png"),
+      onError: (message) => browserIo.alert(message)
+    });
+  }
+  function openBlocks(groupId, selectedId = null) {
+    const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
+    if (!group) return;
+    openCombinaBlocks({
+      documentRef: document,
+      group,
+      thickness: state.materialThickness_mm,
+      selectedId,
+      nextId: (ids) => createNextModuleId([...state.modules, ...ids.map((id) => ({ id }))]),
+      renderIsometric: (preview, selection) => renderCombinaIsometric(preview, { project: state, settings: drawerSlideCalculationSettings(state.drawerSlideSystem), selection, interactive: true }),
+      onSave: (blocks) => applyBlocks(group, blocks, `\u0411\u043B\u043E\u043A\u0438: ${group.name}`)
+    });
+  }
+  function applyBlocks(group, blocks, label) {
+    if (!blocks) return "\u0421\u043E\u0441\u0435\u0434\u043D\u0435\u043C\u0443 \u0431\u043B\u043E\u043A\u0443 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043C\u0435\u0441\u0442\u0430.";
+    let result;
+    try {
+      result = modulesFromBlocks(blocks, { group, thickness: state.materialThickness_mm, makeModule(block, created) {
+        return { ...createDefaultModule(state.modules.length + created.length), id: block.id };
+      } });
+    } catch (error) {
+      return error.message;
+    }
+    const { removed } = result, configured = (m) => m.shelves_count || m.partitions_count || hasSectionShelves(m) || m.drawers?.length || m.shelfGuides?.length || m.facadeScheme || Object.keys(m.openingFacadeSchemes || {}).length;
+    const affected = result.modules.filter((m) => {
+      const old = group.modules.find((p) => p.id === m.id);
+      return old && (old.height_mm !== m.height_mm || old.width_mm !== m.width_mm || old.depth_mm !== m.depth_mm) && configured(old);
+    });
+    const plan = planModuleDeletion(state, removed.map((m) => m.id)), lines = [];
+    if (removed.length) {
+      const lost = removed.filter(configured).map((m) => m.id);
+      lines.push(`\u0411\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u043A\u043E\u0440\u043F\u0443\u0441\u0430: ${removed.map((m) => m.id).join(", ")}.${lost.length ? ` \u0412\u043C\u0435\u0441\u0442\u0435 \u0441 \u043D\u0438\u043C\u0438 \u043F\u0440\u043E\u043F\u0430\u0434\u0443\u0442 \u043F\u043E\u043B\u043A\u0438, \u044F\u0449\u0438\u043A\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B: ${lost.join(", ")}.` : ""}`);
+      if (plan.removedCustomCount) lines.push(`\u0423\u0434\u0430\u043B\u044F\u0442\u0441\u044F \u0441\u0432\u044F\u0437\u0430\u043D\u043D\u044B\u0435 \u0440\u0443\u0447\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438: ${plan.removedCustomCount}.`);
+    }
+    if (affected.length) lines.push(`\u0418\u0437\u043C\u0435\u043D\u044F\u0442\u0441\u044F \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432: ${affected.map((m) => m.id).join(", ")}. \u041F\u0440\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0438 \u0432\u044B\u0441\u043E\u0442\u044B \u0437\u0430\u0437\u043E\u0440\u044B \u043F\u043E\u043B\u043E\u043A \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u044B\u0432\u0430\u044E\u0442\u0441\u044F; \u043F\u0435\u0440\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u044F\u0449\u0438\u043A\u0438, \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B.`);
+    if (lines.length && !browserIo.confirm([...lines, "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C?"].join("\n\n"))) return false;
+    historyManager();
+    const previousIds = new Set(group.modules.map((m) => m.id)), index = state.modules.findIndex((m) => previousIds.has(m.id));
+    const rest = state.modules.filter((m) => !previousIds.has(m.id));
+    rest.splice(Math.max(0, index), 0, ...result.modules);
+    state.modules = rest;
+    state.combinaVoids = [...(state.combinaVoids || []).filter((v) => v.combina?.id !== group.id), ...result.voids];
+    if (removed.length) Object.assign(state, { customDetails: plan.customDetails, detailOverrides: plan.detailOverrides, excludedDetailIds: plan.excludedDetailIds });
+    const valid = new Set(state.modules.map((m) => m.id));
+    state.selectedModuleIds = (state.selectedModuleIds || []).filter((id) => valid.has(id));
+    if (!valid.has(state.shelfActiveModuleId)) selectWorkspaceModule(state, result.modules[0].id);
+    state.cutChecklist = { strips: {}, cuts: {} };
+    Object.assign(visualUi, { shelfIndex: null, openingIndex: null });
+    visualCommit(label);
+    return true;
+  }
+  function applyBlockEdit(group, label, edit) {
+    const result = applyBlocks(group, edit(blocksFromCombina(group)), label);
+    return result === false ? "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u043E." : result;
   }
   function deleteProjectModules(ids = [], groupIds = []) {
     const plan = planModuleDeletion(state, ids, groupIds);
@@ -12180,10 +13288,12 @@ ${broken.join("\n")}`);
       thickness: state.materialThickness_mm,
       geometry: combinaGeometry,
       onEdit: openCombina,
+      onBlocks: openBlocks,
+      onPicture: openPicture,
       onFronts: openCombinaFronts,
       onFrontsSheet: openCombinaFrontsSheet,
       renderFronts: (group) => renderCombinaFrontsSvg(group, { project: state, thickness: state.materialThickness_mm, geometry: combinaGeometry }),
-      renderFrontTable: (group) => group.fronts ? renderFrontPartsTable(combinaFrontSummary(group)) : "",
+      renderFrontTable: (group) => group.fronts || group.boards || group.trim?.enabled ? renderFrontPartsTable(combinaFrontSummary(group)) : "",
       onOpen: openModuleCard,
       viewMode: (group) => combinaViewModes.get(group.id) || "front",
       renderIsometric: (group) => renderCombinaIsometric(group, { project: state, settings: drawerSlideCalculationSettings(state.drawerSlideSystem), interactive: true }),
@@ -12327,13 +13437,13 @@ ${broken.join("\n")}`);
     });
   }
   function combinaFrontsPdfPage(group) {
-    if (!group.fronts) return "";
-    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { project: state, thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
+    if (!group.fronts && !group.boards && !group.trim?.enabled) return "";
+    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts ? "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438" : "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { project: state, thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
   }
   function buildProjectPdfHtml(options = state.pdfSettings) {
     const settings = sanitizePdfSettings(options);
     const details = calculateDetails();
-    const groupPages = collectCombinas(state.modules, state.combinaVoids).map((group) => `<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height} \u043C\u043C` : ""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div></section>${combinaFrontsPdfPage(group)}`).join("");
+    const groupPages = collectCombinas(state.modules, state.combinaVoids).map((group) => `<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height} \u043C\u043C` : ""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div></section>${combinaFrontsPdfPage(group)}`).join("");
     const modulePages = settings.modules ? groupPages + state.modules.map((module) => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
     const drillingPages = renderProjectDrillingPages(state, { geometry: combinaGeometry, selected: settings.drilling });
     return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });
@@ -13042,6 +14152,7 @@ ${broken.join("\n")}`);
     const base = combinaFloorModuleBase(group, module?.id);
     if (!base || !["legs", "pads", "body"].includes(value)) return "\u041E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0438\u0436\u043D\u0435\u043C\u0443 \u0448\u043A\u0430\u0444\u0443.";
     if (value === base.mode) return true;
+    if (group.free) return applyBlockEdit(group, `\u041E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435 \xB7 ${module.id}`, (blocks) => blocks.map((b) => b.id === module.id ? { ...b, base: value } : b));
     const draft = draftFromCombina(group, { bottomUp: true });
     draft.columns[base.index].baseMode = value;
     return visualApplyDraft(group, draft, `\u041E\u0441\u043D\u043E\u0432\u0430\u043D\u0438\u0435 \xB7 ${module.id}`);
@@ -13063,6 +14174,7 @@ ${broken.join("\n")}`);
       const key = kind === "height" ? "height_mm" : "width_mm", n = kind === "height" ? round1(value - moduleSupportHeight(module)) : value;
       return visualBodyField(module, key, n);
     }
+    if (group.free) return applyBlockEdit(group, `\u0418\u0437\u043C\u0435\u043D\u0451\u043D \u0440\u0430\u0437\u043C\u0435\u0440: ${group.name}`, (blocks) => kind === "width" ? resizeLayoutWidth(blocks, value) : kind === "height" ? resizeLayoutHeight(blocks, value) : resizeBlock(blocks, group.baseline[index]?.module.id, "x", value));
     const draft = draftFromCombina(group, { bottomUp: true });
     if (kind === "column") {
       if (!draft.columns[index]) return "\u041A\u043E\u043B\u043E\u043D\u043A\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430.";
@@ -13118,6 +14230,10 @@ ${broken.join("\n")}`);
     if (!["width_mm", "height_mm", "depth_mm"].includes(key) || value > 1e5 || value <= (key === "depth_mm" ? 0 : 2 * t)) return "\u0420\u0430\u0437\u043C\u0435\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u0435\u043D.";
     if (m[key] === value) return true;
     const group = getCombinaForModule(m);
+    if (group?.free) return applyBlockEdit(group, `\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B \xB7 ${m.id}`, (blocks) => {
+      const block = blocks.find((b) => b.id === m.id);
+      return key === "depth_mm" ? blocks.map((b) => b === block ? { ...b, depth: value } : b) : key === "width_mm" ? resizeBlock(blocks, m.id, "x", value) : resizeBlock(blocks, m.id, "y", blockSlotHeight(block, value));
+    });
     if (group) {
       if (key === "width_mm") return visualDimensionValue(group, m, "column", m.combina.column, value);
       const draft = draftFromCombina(group, { bottomUp: true }), col = draft.columns[m.combina.column], row = col?.rowIds.indexOf(m.id);
@@ -13322,8 +14438,8 @@ ${broken.join("\n")}`);
       },
       dimension(kind, index) {
         if (!m || !group) return;
-        const v = kind === "height" ? group.height : kind === "column" ? group.columns[index]?.width : group.width;
-        openVisualDimension(document, { label: kind === "height" ? "\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430, \u0431\u0435\u0437 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u043B\u0430\u043D\u043A\u0438" : kind === "column" ? `\u0428\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u043B\u043E\u043D\u043A\u0438 ${index + 1}` : "\u0428\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u0431\u0435\u0437 \u043F\u043B\u0430\u043D\u043E\u043A", value: v, submit: (n) => visualDimensionValue(actual, m, kind, index, n) });
+        const v = kind === "height" ? group.height : kind === "column" ? (group.baseline || group.columns)[index]?.width : group.width;
+        openVisualDimension(document, { label: kind === "height" ? "\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430, \u0431\u0435\u0437 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u043B\u0430\u043D\u043A\u0438" : kind === "column" ? `\u0428\u0438\u0440\u0438\u043D\u0430 ${group.free ? "\u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0431\u043B\u043E\u043A\u0430" : "\u043A\u043E\u043B\u043E\u043D\u043A\u0438"} ${index + 1}` : "\u0428\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u0431\u0435\u0437 \u043F\u043B\u0430\u043D\u043E\u043A", value: v, submit: (n) => visualDimensionValue(actual, m, kind, index, n) });
       },
       field(key, value) {
         if (!m) return;
@@ -13373,6 +14489,13 @@ ${broken.join("\n")}`);
             browserIo.alert(r);
             renderVisualPage();
           }
+          return;
+        }
+        if (key === "align") {
+          if (!m.combina) return;
+          if (value === "back") m.combina.depthAlign = "back";
+          else delete m.combina.depthAlign;
+          visualCommit(`\u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u043F\u043E \u0433\u043B\u0443\u0431\u0438\u043D\u0435 \xB7 ${m.id}`);
           return;
         }
         if (key === "back") {
@@ -13434,6 +14557,14 @@ ${broken.join("\n")}`);
         }
         if (action === "combina-fronts") {
           if (actual) openCombinaFronts(actual.id);
+          return;
+        }
+        if (action === "picture") {
+          if (actual) openPicture(actual.id, visualUi.view === "3d" ? "3d" : "front");
+          return;
+        }
+        if (action === "blocks") {
+          if (actual) openBlocks(actual.id, m.id);
           return;
         }
         if (action === "drawer-set") {
@@ -13672,11 +14803,11 @@ ${broken.join("\n")}`);
           const select = document.createElement("select");
           select.dataset.moduleCombinaBase = module.id;
           for (const [value, text3] of combinaBaseOptions(base.mode)) {
-            const option2 = document.createElement("option");
-            option2.value = value;
-            option2.textContent = text3;
-            option2.selected = value === base.mode;
-            select.append(option2);
+            const option3 = document.createElement("option");
+            option3.value = value;
+            option3.textContent = text3;
+            option3.selected = value === base.mode;
+            select.append(option3);
           }
           const hint = document.createElement("small");
           hint.dataset.moduleBaseHeight = "";

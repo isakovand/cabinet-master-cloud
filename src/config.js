@@ -125,3 +125,6 @@ export const DEFAULT_MODULE_DIMENSIONS_MM = {
   height: 780,
   depth: 580
 };
+
+// Толщины, которые предлагаются кнопками для щитов и закрывных планок.
+export const TRIM_THICKNESSES = Object.freeze([16.5, 17, 18]);

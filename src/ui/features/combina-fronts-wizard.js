@@ -1,7 +1,7 @@
 import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM, HINGES_MAX } from "../../domain/combina-front-settings.js";
 import { sanitizeCombinaTrim } from "../../domain/combina.js";
 import {
-  INNER_GAPS, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
+  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
 } from "../../domain/combina-fronts.js";
 import { hingeMeasure } from "../../domain/hinges.js";
 import { drawerSetOpenings, needsAxisOffset, setFrontHeight } from "../../domain/drawer-sets.js";
@@ -26,7 +26,7 @@ export function renderFrontPartsTable({ rows, problems = [], notes = [], hinges 
   const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
   if (pdf) return `${table}${list}<p class="pdf-footer-note">Размеры готовых деталей, кромка не вычтена.</p>`;
   const count = rows.reduce((sum, row) => sum + row.qty, 0);
-  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>Фасады и планки · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
+  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => ["board", "trim"].includes(row.scope)) && !problems.length ? "Планки и щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
 }
 
 export function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {
@@ -56,11 +56,11 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
         <div data-cf-cell></div>
-        <details class="vc-advanced"><summary>Бока и карниз</summary><div data-cf-trim></div></details>
+        <details class="vc-advanced"><summary>Бока и верх</summary><div data-cf-trim></div></details>
         <details class="vc-advanced"><summary>Материал и толщина · <span data-cf-material-title></span></summary><div data-cf-material></div></details>
         <details class="vc-advanced"><summary>Зазоры · <span data-cf-gap-title></span></summary><div class="ds-offsets">
-          ${[["gap_mm", "Между фасадами"], ["side_mm", "От боковых планок"], ["top_mm", "От карниза"], ["bottom_mm", "Снизу"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
-          <p class="vc-hint">Где планки или карниза нет, фасад идёт вровень с корпусом.</p></div></details>
+          ${[["gap_mm", "Между фасадами"], ["side_mm", "От боковых планок"], ["top_mm", "От верхней планки"], ["bottom_mm", "Снизу"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
+          <p class="vc-hint">Где планки нет, фасад идёт вровень с корпусом.</p></div></details>
       </div>
       <div class="drawer-set-preview" data-cf-preview></div>
       <div class="drawer-set-result" role="status"><div class="vc-errors" data-cf-error hidden></div><div data-cf-note></div></div>
@@ -75,12 +75,12 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     const drawersOk = moduleSupportsDrawers(module), drawers = item.kind === "drawers" || item.kind === "mixed";
     const count = drawers ? item.rows.filter(row => row.guide).length : 0;
     const leaves = item.doors ?? autoLeaves(cell.width);
-    const above = cells.find(other => other.columnIndex === cell.columnIndex && other.level === cell.level + 1);
+    const above = alignedCell(cells, cell, -1);
     const existing = innerSets(module).reduce((sum, set) => sum + set.count, 0), innerCount = item.inner?.count ?? existing;
     const openings = drawerSetOpenings(module, project), scope = item.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
     q("[data-cf-cell]").innerHTML = `<div class="cf-cell">
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="Предыдущий корпус"${index ? "" : " disabled"}>‹</button>
-        <div><strong>Колонка ${cell.columnIndex + 1} · корпус ${cell.level}</strong><small>${escapeHtml(selected)} · ${mm(cell.width)} × ${mm(module.height_mm)} мм</small></div>
+        <div><strong>${group.free ? `Блок ${index + 1} из ${cells.length}` : `Колонка ${cell.columnIndex + 1} · корпус ${cell.level}`}</strong><small>${escapeHtml(selected)} · ${mm(cell.width)} × ${mm(module.height_mm)} мм</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="Следующий корпус"${index < cells.length - 1 ? "" : " disabled"}>›</button></div>
       <div class="vc-field"><span id="cf-kind">Чем закрыть снаружи</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || above)
         .map(([kind, label]) => press("data-cf-kind", kind ?? "", label, item.kind === kind, !drawersOk && (kind === "drawers" || kind === "mixed"))).join("")}</div></div>
@@ -99,8 +99,8 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   }
   function renderTrim() {
     q("[data-cf-trim]").innerHTML = opening
-      ? `<p class="vc-hint">Размер изделия задан по проёму. Если поменять планки, изменится ширина корпусов, поэтому бока и карниз настраиваются в «Разбивке».</p><button type="button" class="button button-light" data-cf-breakdown>Открыть «Разбивку»</button>`
-      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные планки</label>${draft.trim ? renderTrimFields(draft.trim) : ""}`;
+      ? `<p class="vc-hint">Размер изделия задан по проёму. Если поменять планки, изменится ширина корпусов, поэтому бока и верх настраиваются в «Разбивке».</p><button type="button" class="button button-light" data-cf-breakdown>Открыть «Разбивку»</button>`
+      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные планки</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
   }
   function renderMaterial() {
     const { outer, inner } = draft.settings;

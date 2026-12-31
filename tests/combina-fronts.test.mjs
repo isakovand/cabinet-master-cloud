@@ -188,7 +188,7 @@ test("each side is chosen on its own and changes the outer size", () => {
   const trim = sanitizeCombinaTrim({ enabled: true, left: { type: "panel", thickness_mm: 18 }, right: { type: "return" }, top: false });
   assert.deepEqual(combinaOuterDimensions({ width: 1000, height: 2000, depth: 580, trim }), { width: 1036, height: 2000, depth: 580 });
   assert.equal(trim.right.size_mm, 70);
-  // Старый проект с одной общей шириной читается как два ушка.
+  // Старый проект с одной общей шириной читается как две планки на уголке.
   assert.deepEqual(combinaTrimEdges({ enabled: true, side_mm: 40, top_mm: 20 }), { left: { type: "ear", size_mm: 40, width: 40 }, right: { type: "ear", size_mm: 40, width: 40 }, top: 20, stepped: false });
   const draft = { dimensionMode: "opening", width: 0, trim: { enabled: true, left: { type: "ear", size_mm: 30 }, right: { type: "none" } }, columns: [{ width: 0 }] };
   setCombinaInputWidth(draft, 1500);
@@ -201,6 +201,40 @@ test("each side is chosen on its own and changes the outer size", () => {
   assert.match(renderCombinaIsometric(groupOf(p), { project: p }), /data-combina-trim="behind"/);
 });
 
+test("a plank, a deeper wall and a top strip may differ side by side", () => {
+  const trim = sanitizeCombinaTrim({ enabled: true, left: { type: "panel", thickness_mm: 16.5, over_mm: 20 }, right: { type: "return", size_mm: 70, thickness_mm: 17 }, top_mm: 30 });
+  assert.deepEqual(sanitizeCombinaTrim(JSON.parse(JSON.stringify(trim))), trim);
+  assert.deepEqual(combinaOuterDimensions({ width: 1000, height: 2000, depth: 580, trim }), { width: 1033.5, height: 2030, depth: 600 });
+  assert.equal(sanitizeCombinaTrim({ ...trim, left: { type: "panel", over_mm: 0 } }).left.over_mm, 0);
+  const p = product([{ width: 600, rows: [2000] }]);
+  apply(p, draft => { draft.trim = trim; });
+  const depth = groupOf(p).depth;
+  assert.deepEqual(combinaFrontParts(groupOf(p), p, null).filter(part => part.scope === "trim").map(part => [part.name, part.width_mm, part.height_mm, part.material]), [
+    ["Боковая стенка левая", depth + 20, 2130, "Фасад 16.5 мм"], ["Планка в глубину правая", 70, 2130, "Фасад 17 мм"],
+    ["Планка на уголке верхняя", 600, 30, "Фасад 18 мм"]]);
+  const iso = renderCombinaIsometric(groupOf(p), { project: p });
+  // Лицо планки вынесено на толщину фасада: 18 мм вперёд по проекции.
+  assert.ok(iso.split('data-trim="top"')[1].includes(`matrix(1 0.15 0 1 -8.1 ${Math.round((-groupOf(p).height + 0.24 * 18) * 10) / 10})`));
+  assert.ok(iso.indexOf('data-trim="right"') > iso.indexOf('data-trim="top"'), "the right side covers the end of the top strip");
+  const draft = draftFromCombina(groupOf(p), { bottomUp: true });
+  draft.trim.left.over_mm = "";
+  assert.match(validateCombina(draft, 17).join(), /Вынос/);
+});
+
+test("closing planks are listed and drawn even before the facades are set up", () => {
+  const p = product([{ width: 600, rows: [1500] }, { width: 600, rows: [2000] }], { differentHeights: true });
+  for (const module of p.modules) module.combina.trim = sanitizeCombinaTrim({ enabled: true, mode: "stepped", left: { type: "panel", over_mm: 20 }, right: { type: "ear", size_mm: 40 }, top_mm: 30 });
+  const group = groupOf(p), parts = combinaFrontParts(group, p, null), depth = group.depth;
+  assert.equal(group.fronts, undefined);
+  assert.deepEqual(parts.map(part => [part.name, part.width_mm, part.height_mm]), [
+    ["Боковая стенка левая", depth + 20, 1630], ["Планка на уголке правая", 40, 2130],
+    ["Планка на уголке у ступени", 40, 500], ["Планка на уголке верхняя", 600, 30], ["Планка на уголке верхняя", 600, 30]]);
+  assert.equal(new Set(parts.map(part => part.id)).size, 5);
+  const svg = renderCombinaFrontsSvg(group);
+  assert.ok(svg.includes(`>${depth + 20} × 1630<`) && svg.includes(">600 × 30<"));
+  assert.doesNotMatch(svg, /Планка|стенка|Щит/);
+});
+
 test("materials are separate and reach the cutting only when asked", () => {
   const p = product([{ width: 600, rows: [2000] }]), id = p.modules[0].id;
   apply(p, draft => {
@@ -209,14 +243,14 @@ test("materials are separate and reach the cutting only when asked", () => {
     Object.assign(draft.settings.outer, { name: "МДФ эмаль", thickness_mm: 22 });
   });
   const parts = combinaFrontParts(groupOf(p), p, null);
-  assert.deepEqual([...new Set(parts.map(part => `${part.scope}: ${part.material}`))], ["outer: МДФ эмаль 22 мм", "inner: ЛДСП 17 мм", "trim: МДФ эмаль 22 мм"]);
+  assert.deepEqual([...new Set(parts.map(part => `${part.scope}: ${part.material}`))], ["outer: МДФ эмаль 22 мм", "inner: ЛДСП 17 мм", "trim: МДФ эмаль 22 мм", "trim: МДФ эмаль 18 мм"]);
   // Полная боковина доходит до лицевой плоскости фасадов и до верха карниза, с ножками 100 мм.
   assert.deepEqual(parts.filter(part => part.scope === "trim").map(part => [part.name, part.width_mm, part.height_mm]),
-    [["Ушко левое", 30, 2130], ["Боковина правая", 602, 2130], ["Карниз, верхняя планка", 600, 30]]);
+    [["Планка на уголке левая", 30, 2130], ["Боковая стенка правая", 602, 2130], ["Планка на уголке верхняя", 600, 30]]);
   const names = () => calculateExtendedDetails(p).nestingPieces.filter(piece => piece.detailId.includes(":front")).map(piece => piece.material);
   assert.deepEqual(names(), ["ЛДСП 17 мм", "ЛДСП 17 мм"]);
   apply(p, draft => { draft.settings.outer.cut = true; Object.assign(draft.settings.inner, { mode: "own", name: "Дуб", thickness_mm: 16, cut: true }); });
-  assert.deepEqual([...new Set(names())].sort(), ["Дуб 16 мм", "МДФ эмаль 22 мм"]);
+  assert.deepEqual([...new Set(names())].sort(), ["Дуб 16 мм", "МДФ эмаль 18 мм", "МДФ эмаль 22 мм"]);
   assert.equal(summarizeFrontParts(combinaFrontParts(groupOf(p), p, null)).find(row => row.name === "Внутренний фасад ящика").qty, 2);
   assert.match(renderCombinaFrontsSvg(groupOf(p)), /data-front="door"/);
 });
