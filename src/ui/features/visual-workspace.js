@@ -1,13 +1,14 @@
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
 import { renderCombinaSvg } from "../../renderers/combina-svg.js";
+import { renderCombinaFrontsSvg } from "../../renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "../../renderers/combina-isometric.js";
 import { hasBottomPanel, canEditBottomPanel, rearRailCount, standaloneBaseMode, moduleSupportHeight } from "../../domain/cabinet-base.js";
 import { combinaDepth, combinaFloorModuleBase, combinaBaseOptions, combinaDepthAlign, combinaSetback } from "../../domain/combina.js";
 import { visualShelfOpenings } from "../../domain/visual-shelves.js";
 import { calculateShelfDrilling, hangerOpeningIndices, canFitHanger } from "../../domain/drilling.js";
 
-export const VISUAL_TABS=[["body","Корпус"],["shelves","Полки"],["drawers","Ящики"],["facades","Фасады"],["guides","Присадка"]];
+export const VISUAL_TABS=[["body","Корпус"],["shelves","Полки"],["drawers","Ящики"],["facades","Двери и фасады"],["guides","Присадка"]];
 const esc=escapeHtml;
 const button=(text,attrs="",active=false,primary=false)=>`<button type="button" class="button ${primary?"button-primary":"button-light"}${active?" is-selected":""}" ${attrs}>${esc(text)}</button>`;
 const numberField=(label,key,value)=>`<label class="field"><span>${esc(label)}</span><input type="number" inputmode="decimal" step="0.1" min="${["shelfCount","partitions_count"].includes(key)?0:0.1}" data-visual-field="${key}" value="${esc(value)}"></label>`;
@@ -23,6 +24,7 @@ export function standaloneVisualGroup(module) {
 export function visualWorkspaceDrawing(group,module,project,ui,geometry,settings) {
   if(!group)return "";
   if(ui.view==="3d")return renderCombinaIsometric(group,{project,settings,selectedId:module?.id,interactive:true});
+  if(ui.view==="fronts"&&group.fronts)return renderCombinaFrontsSvg(group,{project,thickness:project.materialThickness_mm,geometry,interactive:true,selectedId:module?.id});
   return renderCombinaSvg(group,{thickness:project.materialThickness_mm,selectedId:module?.id,interactive:true,geometry,visualEditor:ui});
 }
 function tree(groups,standalone,module){
@@ -41,7 +43,7 @@ function bodyPanel(m,group,project){
    </section>
    ${combo?`<label class="field"><span>Выровнять по глубине</span><select data-visual-construction="align">${option("front","По лицу",combinaDepthAlign(m)==="front")}${option("back","По задней стенке",combinaDepthAlign(m)==="back")}</select>${combinaDepthAlign(m)==="back"||m.depth_mm<group.depth?`<small>Отступ от лица изделия: ${combinaSetback(group,m)} мм</small>`:""}</label>`:""}
    ${m.type==="cabinet"?numberField("Перегородки","partitions_count",m.partitions_count||0):""}</div>
-   <div class="visual-panel-actions">${combo?button("Разбить или объединить блоки",'data-visual-action="blocks"',false,true)+(group.free?"":button("Разделить шкаф по высоте",'data-visual-action="split-row"')+button("Разделить колонку",'data-visual-action="split-column"')+button("Разбивка и проёмы",'data-visual-action="breakdown"'))+button("Фасады изделия",'data-visual-action="combina-fronts"'):""}${button("Все настройки корпуса",'data-visual-action="classic-body"')}</div>`;
+   <div class="visual-panel-actions">${combo?button("Разбить или объединить блоки",'data-visual-action="blocks"',false,true)+(group.free?"":button("Разделить шкаф по высоте",'data-visual-action="split-row"')+button("Разделить колонку",'data-visual-action="split-column"')+button("Разбивка и проёмы",'data-visual-action="breakdown"'))+button("Двери и фасады",'data-visual-action="combina-fronts"'):""}${button("Все настройки корпуса",'data-visual-action="classic-body"')}</div>`;
 }
 function shelfPanel(m,project,ui){
  const marks=calculateShelfDrilling(m,project).marksTop, openings=visualShelfOpenings(m,project);
@@ -67,7 +69,7 @@ export function renderVisualWorkspace({host,project,groups,module,group,ui,histo
  host.innerHTML=`<header class="visual-workspace-toolbar"><div><h1>Визуальный редактор</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("↶ Отмена",`data-visual-action="undo" ${history.canUndo()?"":"disabled"}`)}${button("↷ Повтор",`data-visual-action="redo" ${history.canRedo()?"":"disabled"}`)}${button("История",'data-visual-action="history"')}${button("Габариты",'data-visual-action="dimensions"',false)}${button("PDF",'data-visual-action="pdf"')}${module?.combina?button("Картинка",'data-visual-action="picture"'):""}${button("Обычный режим",'data-visual-action="classic"')}</div></header>
  <div class="visual-workspace-grid">
  <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>Изделия</h2>${button("+",'data-visual-action="create" aria-label="Создать изделие"',false,true)}</div><label class="field visual-mobile-select"><span>Выбранный корпус</span><select data-visual-module-list ${module?"":"disabled"}>${choose||'<option>Нет корпусов</option>'}</select></label><div class="visual-tree"><label class="field"><span>Поиск корпуса</span><input data-visual-search placeholder="Номер или название"></label>${tree(groups,standalone,module)}</div>${button("+ Добавить изделие",'data-visual-action="create"',false,true)}</aside>
- <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group?`${group.width} × ${group.height} × ${combinaDepth(group)} мм · от пола`:"Добавьте изделие"}</small></div><div class="visual-view-tabs">${button("Спереди",'data-visual-view="front"',ui.view!=="3d")}${button("3D",'data-visual-view="3d"',ui.view==="3d")}</div><div class="visual-mobile-history">${button("↶",`data-visual-action="undo" aria-label="Отменить последнее действие" ${history.canUndo()?"":"disabled"}`)}${button("↷",`data-visual-action="redo" aria-label="Повторить действие" ${history.canRedo()?"":"disabled"}`)}${button("⋯",'data-visual-action="history" aria-label="История проекта"')}</div></div>
+ <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group?`${group.width} × ${group.height} × ${combinaDepth(group)} мм · от пола`:"Добавьте изделие"}</small></div><div class="visual-view-tabs">${button("Спереди",'data-visual-view="front"',ui.view!=="3d"&&!(ui.view==="fronts"&&group?.fronts))}${group?.fronts?button("Фасады",'data-visual-view="fronts"',ui.view==="fronts"):""}${button("3D",'data-visual-view="3d"',ui.view==="3d")}</div><div class="visual-mobile-history">${button("↶",`data-visual-action="undo" aria-label="Отменить последнее действие" ${history.canUndo()?"":"disabled"}`)}${button("↷",`data-visual-action="redo" aria-label="Повторить действие" ${history.canRedo()?"":"disabled"}`)}${button("⋯",'data-visual-action="history" aria-label="История проекта"')}</div></div>
  <div class="visual-drawing" data-visual-drawing>${group?visualWorkspaceDrawing(group,module,project,ui,geometry,settings):'<div class="empty">Начните с выбора размеров и разбивки изделия.</div>'}</div>
  ${group?`<div class="visual-dim-chips">${button(`Ш ${group.width}`,'data-visual-dim="width"')}${button(`В ${group.height}`,'data-visual-dim="height"')}${(group.baseline||group.columns).length>1?(group.baseline||group.columns).map((c,i)=>button(`${group.free?"Низ ":"К"}${i+1} · ${c.width}`,`data-visual-dim="column" data-visual-column="${i}"`)).join(""):""}</div><p class="visual-drawing-note">Нажмите на корпус, полку, проём или размер. Точные размеры показаны в мм.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">Удалить модули…</button>${module?.combina?'<button type="button" class="button button-light button-delete" data-visual-action="delete-group">Удалить комбину</button>':""}</div>`:""}</section>
  <section class="visual-inspector">${module?`<div class="visual-inspector-head"><h2>${module.combina&&!group.free?`Колонка ${module.combina.column+1} · `:""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="Настройки корпуса">${VISUAL_TABS.map(([v,l])=>button(l,`data-visual-tab="${v}" aria-pressed="${ui.tab===v}"`,ui.tab===v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>`:'<div class="empty">Создайте изделие или откройте существующий корпус.</div>'}</section></div><div data-visual-history-host hidden></div>`;
@@ -89,6 +91,8 @@ export function renderVisualWorkspace({host,project,groups,module,group,ui,histo
   if(shelf){callbacks.shelf(shelf.dataset.visualModule,Number(shelf.dataset.visualShelf));return;}
   const gap=target.closest("[data-visual-opening]");
   if(gap){callbacks.opening(gap.dataset.visualModule,Number(gap.dataset.visualOpening));return;}
+  const front=target.closest("[data-front-cell]");
+  if(front){callbacks.select(front.dataset.frontCell);return;}
   const cabinet=target.closest("[data-combina-module]");
   if(cabinet)callbacks.select(cabinet.dataset.combinaModule);
  };

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sanitizeFrontSettings, sanitizeModuleFront } from "../src/domain/combina-front-settings.js";
-import { collectCombinas, modulesFromCombina } from "../src/domain/combina.js";
+import { collectCombinas, combinaFromModule, modulesFromCombina } from "../src/domain/combina.js";
 import { buildCombinaFronts, combinaFrontNotes, combinaFrontProblems, combinaHinges, draftCombinaFronts } from "../src/domain/combina-fronts.js";
 import { HINGE_CLEARANCE_MM, hingeCount, hingeMeasure, placeHinges, wallObstacles } from "../src/domain/hinges.js";
 import { buildFrontsSheet, renderFrontsSheetHtml, sheetNumber } from "../src/exports/fronts-sheet.js";
 import { renderCombinaFrontsSvg } from "../src/renderers/combina-fronts-svg.js";
+import { describeFronts, renderFrontsPanel } from "../src/ui/features/fronts-panel.js";
 
 let serial = 0;
 const makeModule = () => ({ id: `m${++serial}`, type: "cabinet", qty: 1, shelves_count: 0, partitions_count: 0, shelfGaps_mm: [], shelfGapLocks: [], shelfGuides: [], shelfGuidesEnabled: false, drawers: [] });
@@ -148,4 +149,35 @@ test("a door whose hinge hits a shelf is not hidden among the same sound doors",
   assert.match(svg, /Не сверлить, проверьте петли: Ф2</);
   // Снятая с листа деталь в предупреждение не попадает.
   assert.doesNotMatch(buildFrontsSheet(groupOf(p), p, null, { skip: doors[1].ids }).pages.join(""), /Не сверлить/);
+});
+
+test("a standalone cabinet becomes a one-cabinet product with doors and keeps its size", () => {
+  for (const extra of [{ bottomModule: true }, {}, { openBottomRearRail: true, height_mm: 893 }]) {
+    const own = { ...makeModule(), id: "solo", width_mm: 500, height_mm: 800, depth_mm: 560, shelves_count: 1, ...extra };
+    const p = product([{ width: 500, rows: [900] }]);
+    p.modules.push(combinaFromModule(own, "one"));
+    const group = collectCombinas(p.modules, p.combinaVoids).find(item => item.id === "one"), cell = group.columns[0].cells[0];
+    assert.deepEqual([group.width, cell.module.height_mm, cell.module.shelves_count], [500, own.height_mm, 1]);
+    assert.equal(group.height, own.height_mm + (extra.bottomModule ? 100 : extra.openBottomRearRail ? 7 : 0));
+    const draft = draftCombinaFronts(group);
+    draft.trim = null;
+    const result = buildCombinaFronts(p, "one", draft, null);
+    assert.deepEqual(result.errors, []);
+    const door = result.plan.fronts[0];
+    assert.equal(door.kind, "door");
+    assert.ok(door.y + door.h <= 800);
+    assert.match(describeFronts(result.modules.at(-1), result.group, p), /^Сейчас: 1 дверь, 2 петли\.$/);
+    assert.equal(own.combina, undefined);
+  }
+});
+
+test("the fronts tab offers doors before anything is set up", () => {
+  const p = product([{ width: 500, rows: [900] }]), host = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
+  renderFrontsPanel(host, { module: p.modules[0], group: groupOf(p), project: p });
+  assert.match(host.innerHTML, /button-primary" data-fronts-kind="doors">Двери</);
+  assert.match(host.innerHTML, /пока нет/);
+  apply(p, draft => { draft.cells.m1.kind = "drawers"; draft.cells.m1.rows = null; });
+  renderFrontsPanel(host, { module: p.modules[0], group: groupOf(p), project: p });
+  assert.match(host.innerHTML, /3 фасада ящиков/);
+  assert.match(host.innerHTML, /Лист фасадов/);
 });

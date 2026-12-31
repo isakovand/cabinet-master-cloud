@@ -29,16 +29,17 @@ export function renderFrontPartsTable({ rows, problems = [], notes = [], hinges 
   return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => ["board", "trim"].includes(row.scope)) && !problems.length ? "Планки и щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
 }
 
-export function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {
+export function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown, moduleId = "", kind = "", trimByDefault = true } = {}) {
   documentRef.querySelector(".combina-fronts-dialog")?.remove();
   const draft = draftCombinaFronts(group), opening = group.dimensionMode === "opening";
+  if (!trimByDefault && !group.trim) draft.trim = null;
   const cells = group.columns.flatMap((column, columnIndex) => [...column.cells].reverse().filter(cell => !cell.module.empty)
     .map(cell => ({ ...cell, columnIndex, level: column.cells.length - column.cells.indexOf(cell) })));
   const askOffset = needsAxisOffset(project, settings), offsets = { next: null, last: null };
   const savedOffset = group.modules.flatMap(module => [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]).map(scheme => scheme?.rows?.filter(row => row.offset > 0)).find(rows => rows?.length);
   if (savedOffset) Object.assign(offsets, { next: savedOffset[0].offset, last: savedOffset.at(-1).offset });
   const idPrefix = Date.now().toString(36), previousFocus = documentRef.activeElement;
-  let selected = cells[0]?.module.id, result = null, shownHinges = null;
+  let selected = (cells.find(cell => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null;
   // Свой материал не теряется, пока переключают варианты.
   const thicknessField = (scope, value) => {
     const own = !FRONT_THICKNESSES_MM.includes(value);
@@ -51,7 +52,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog";
   dialog.setAttribute("aria-labelledby", "combina-fronts-title");
   dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-fronts-title">Фасады изделия</h2><p>${escapeHtml(group.name)} · ${mm(group.width)} × ${mm(group.height)} мм</p></div>
+    <header class="visual-create-head"><div><h2 id="combina-fronts-title">Двери и фасады</h2><p>${escapeHtml(group.name)} · ${mm(group.width)} × ${mm(group.height)} мм</p></div>
       <button class="vc-close" type="button" data-cf-close aria-label="Закрыть">×</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
@@ -153,6 +154,11 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       return `<label class="vc-field"><span>Петля ${index + 1}<small> · от ${from === "top" ? "верха" : "низа"}, мм</small></span><input type="number" min="1" step="10" value="${offset}" data-cf-hinge-mark="${index}" data-from="${from}"${hinge.bad[index] ? ' aria-invalid="true"' : ""}></label>`; }).join("")}
       ${differs ? '<p class="vc-hint">У створок разные полки, поэтому петли стоят по-разному. Показана первая створка, ручной размер применится ко всем.</p>' : ""}`;
   }
+  function setKind(item, next) {
+    if (next === item.kind) return;
+    item.kind = next;
+    if (next === "drawers" || next === "mixed") { item.rows = drawerRows(next, item.rows?.filter(row => row.guide).length || (next === "mixed" ? 2 : 3)); item.inner = null; }
+  }
   /** Что исчезнет из корпусов при сохранении: ящики считаются по корпусам, а не по схемам. */
   function replacements() {
     return cells.flatMap(({ module }) => {
@@ -183,10 +189,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     else if (data.frontCell) select(data.frontCell);
     else if (data.cfStep) select(cells[cells.indexOf(current()) + Number(data.cfStep)].module.id);
     else if (data.cfKind !== undefined) {
-      const kind = data.cfKind || null;
-      if (kind === item.kind) return;
-      item.kind = kind;
-      if (kind === "drawers" || kind === "mixed") { item.rows = drawerRows(kind, item.rows?.filter(row => row.guide).length || (kind === "mixed" ? 2 : 3)); item.inner = null; }
+      setKind(item, data.cfKind || null);
       refresh();
     }
     else if (data.cfLeaves) { item.doors = Number(data.cfLeaves); refresh(); }
@@ -246,6 +249,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     onApply?.(result);
     close();
   });
+  if (kind && draft.cells[selected]) setKind(draft.cells[selected], kind);
   renderTrim(); renderMaterial();
   documentRef.body.append(dialog);
   refresh();

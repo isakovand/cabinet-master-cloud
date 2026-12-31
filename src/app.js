@@ -13,7 +13,7 @@ import { openVisualCreate } from "./ui/features/visual-create.js";
 import { renderVisualWorkspace, standaloneVisualGroup, openVisualDimension } from "./ui/features/visual-workspace.js";
 import { selectWorkspaceModule } from "./domain/workspace-selection.js";
 import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
-import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, combinaDepth, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
+import { collectCombinas, combinaFromModule, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, combinaDepth, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
 import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, combinaHinges, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
 import { blocksFromCombina, blockSlotHeight, modulesFromBlocks } from "./domain/combina-blocks.js";
@@ -22,6 +22,7 @@ import { buildCombinaPicture } from "./exports/combina-picture.js";
 import { openCombinaPicture } from "./ui/features/combina-picture-dialog.js";
 import { openCombinaBlocks } from "./ui/features/combina-blocks-editor.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
+import { renderFrontsPanel } from "./ui/features/fronts-panel.js";
 import { openFrontsSheet } from "./ui/features/fronts-sheet-dialog.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
@@ -1065,7 +1066,7 @@ function facadeProblemLines(project = state) {
 
 function facadeExportStop() {
   const problems = facadeProblemLines();
-  return problems.length ? `Экспорт остановлен, в фасадах есть ошибки:\n${problems.join("\n")}\n\nИсправьте их кнопкой «Фасады» у составного изделия или отмените изменение, после которого они появились.` : "";
+  return problems.length ? `Экспорт остановлен, в фасадах есть ошибки:\n${problems.join("\n")}\n\nИсправьте их кнопкой «Двери и фасады» у составного изделия или отмените изменение, после которого они появились.` : "";
 }
 
 // Одна сетка на всё изделие, поэтому ошибка фасадов останавливает выпуск целиком.
@@ -1375,16 +1376,26 @@ function refreshCombinaOverviews() {
 }
 
 
-function openCombinaFronts(groupId){
+function openCombinaFronts(groupId,{moduleId="",kind=""}={}){
   const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
-  if(!group)return;
-  openCombinaFrontsWizard({documentRef:document,group,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),
-    onEditBreakdown(){openCombina(groupId);},
+  if(group)showFrontsWizard(group,state,{moduleId,kind,onEditBreakdown(){openCombina(groupId);}});
+}
+/** Двери одного корпуса. Отдельный шкаф становится изделием из одного корпуса, только когда фасады сохранили. */
+function openModuleFronts(module,kind=""){
+  if(module.combina){openCombinaFronts(module.combina.id,{moduleId:module.id,kind});return;}
+  if(module.qty>1){browserIo.alert("Двери считаются для одного шкафа. Поставьте количество 1.");return;}
+  const id=`combina:${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+  const project={...state,modules:state.modules.map(m=>m.id===module.id?combinaFromModule(m,id):m)};
+  showFrontsWizard(collectCombinas(project.modules,project.combinaVoids).find(g=>g.id===id),project,{moduleId:module.id,kind,trimByDefault:false});
+}
+function showFrontsWizard(group,project,options){
+  openCombinaFrontsWizard({documentRef:document,group,project,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),...options,
     onApply(result){
       state.modules=result.modules;
       state.combinaVoids=result.voids;
       state.cutChecklist={strips:{},cuts:{}};
-      combinaViewModes.set(groupId,"fronts");
+      combinaViewModes.set(group.id,"fronts");
+      visualUi.view="fronts";
       pendingHistoryLabel=`Фасады: ${group.name}`;
       rerender();
     }});
@@ -2428,8 +2439,8 @@ function renderVisualPage(){
   if(m)visualUi.sectionIndex=sectionShelvesUi.open?(sectionLayout(m,state.materialThickness_mm)[sectionShelvesUi.index]?sectionShelvesUi.index:0):null;
   const callbacks={
     select:visualSelect,
-    view(v){visualUi.view=v==="3d"?"3d":"front";renderVisualPage();},
-    tab(v){visualUi.tab=v;visualUi.advanced=false;renderVisualPage();},
+    view(v){visualUi.view=["3d","fronts"].includes(v)?v:"front";renderVisualPage();},
+    tab(v){visualUi.tab=v;visualUi.advanced=false;if(v==="facades"&&visualUi.view==="front")visualUi.view="fronts";else if(["shelves","guides"].includes(v)&&visualUi.view==="fronts")visualUi.view="front";renderVisualPage();},
     shelf(id,index){selectWorkspaceModule(state,id);Object.assign(visualUi,{tab:"shelves",shelfIndex:index,openingIndex:null,advanced:false});saveState();renderVisualPage();},
     opening(id,index){selectWorkspaceModule(state,id);Object.assign(visualUi,{tab:visualUi.tab==="facades"?"facades":"shelves",openingIndex:index,shelfIndex:null,advanced:false});saveState();renderVisualPage();},
     hanger(index,enabled){if(!m)return;toggleModuleHanger(m,index,enabled);renderVisualPage();},
@@ -2482,7 +2493,7 @@ function renderVisualPage(){
       if(!m)return;
       if(action==="delete-group"&&actual){deleteProjectModules([],[actual.id]);return;}
       if(action==="delete-picker"){openModuleDeletionPicker(m);return;}
-      if(action==="combina-fronts"){if(actual)openCombinaFronts(actual.id);return;}
+      if(action==="combina-fronts"){if(actual)openCombinaFronts(actual.id,{moduleId:m.id});return;}
       if(action==="picture"){if(actual)openPicture(actual.id,visualUi.view==="3d"?"3d":"front");return;}
       if(action==="blocks"){if(actual)openBlocks(actual.id,m.id);return;}
       if(action==="drawer-set"){if(m)openDrawerSet(m,visualUi.openingIndex);return;}
@@ -2510,8 +2521,10 @@ function renderVisualPage(){
   if(m&&refs?.embedded){
     if(visualUi.tab==="drawers")renderDrawerWorkspace({moduleListHost:document.createElement("div"),editorHost:refs.embedded,embedded:true});
     else if(visualUi.tab==="facades"){
-      renderFacadeEditor(refs.embedded,m,state,()=>{const saved=saveState(`Фасады · ${m.id}`);syncMainModuleCard(m);refreshCombinaOverviews();renderDrawerWorkspace();renderVisualPage();return saved;},()=>{visualCommit(`Фасады и направляющие · ${m.id}`);},drawerSlideCalculationSettings(state.drawerSlideSystem),{openingIndex:visualUi.openingIndex,onScopeChange:index=>{visualUi.openingIndex=index;}});
-      const details=refs.embedded.querySelector("details");if(details)details.open=true;
+      const panel=document.createElement("div"),manual=document.createElement("div");refs.embedded.append(panel,manual);
+      renderFrontsPanel(panel,{module:m,group:actual,project:state,onOpen:kind=>openModuleFronts(m,kind),onSheet:()=>openCombinaFrontsSheet(actual.id)});
+      renderFacadeEditor(manual,m,state,()=>{const saved=saveState(`Фасады · ${m.id}`);syncMainModuleCard(m);refreshCombinaOverviews();renderDrawerWorkspace();renderVisualPage();return saved;},()=>{visualCommit(`Фасады и направляющие · ${m.id}`);},drawerSlideCalculationSettings(state.drawerSlideSystem),{openingIndex:visualUi.openingIndex,onScopeChange:index=>{visualUi.openingIndex=index;}});
+      const details=refs.embedded.querySelector("details");if(details)details.open=visualUi.openingIndex!==null||(!!m.facadeScheme&&!isManagedFront(m));
     }else if(visualUi.tab==="guides")renderGuideEditor(m,refs.embedded,{forceOpen:true});
     else if(visualUi.tab==="shelves"){
       const back=document.createElement("button");back.type="button";back.className="button button-light";back.textContent="К полкам на чертеже";back.onclick=()=>{visualUi.advanced=false;renderVisualPage();};refs.embedded.appendChild(back);
@@ -2747,6 +2760,7 @@ function renderModules() {
         saveState();
         renderModuleTools();
       },
+      onDoors: () => openModuleFronts(module),
       onCopy: () => {
         const clone = cloneModuleWithNewId(module);
         state.modules.splice(index + 1, 0, clone);

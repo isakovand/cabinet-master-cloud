@@ -1,4 +1,4 @@
-import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight } from "./cabinet-base.js";
+import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight, standaloneBaseMode } from "./cabinet-base.js";
 import { round1 } from "../utils.js";
 import { sanitizeFrontSettings } from "./combina-front-settings.js";
 import { blocksOverlap, isFloorBlock, layoutHeight, layoutSections, layoutSkyline, layoutWidth } from "./block-layout.js";
@@ -435,6 +435,13 @@ export function draftFromCombina(group,{bottomUp=false}={}) {
   // Facade rules belong to the product and survive every change of its layout.
   if(group.fronts) draft.fronts=structuredClone(group.fronts);
   return draft;
+}
+
+/** Отдельный шкаф как изделие из одного корпуса: размеры, полки и ящики не меняются. */
+export function combinaFromModule(module, id) {
+  const base=standaloneBaseMode(module);
+  return {...structuredClone(module),qty:1,combina:{id,name:String(module.id).slice(0,80),column:0,row:0,dimensionMode:"cabinet",
+    defaultDepth_mm:module.depth_mm,baseMode:base,base_mm:COMBINA_BASE_HEIGHTS[base],...(base==="pads"?{extension_mm:BASE_SIDE_EXTENSION_MM}:{})}};
 }
 
 export function modulesFromCombina(draft, { id, previous = [], makeModule, thickness }) {

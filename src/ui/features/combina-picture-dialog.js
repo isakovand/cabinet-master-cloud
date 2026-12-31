@@ -13,7 +13,7 @@ export function openCombinaPicture({ documentRef = document, group, initial = "f
   dialog.setAttribute("aria-labelledby", "combina-picture-title");
   dialog.innerHTML = `<div class="visual-create-form"><header class="visual-create-head"><div><h2 id="combina-picture-title">Картинка изделия</h2><p>${escapeHtml(group.name)}</p></div><button class="vc-close" type="button" data-cp="close" aria-label="Закрыть">×</button></header>
     <div class="combina-picture-body"><div class="combina-picture-kinds" role="group" aria-label="Вид на картинке">${COMBINA_PICTURES.map(([value, label]) => `<button type="button" class="button button-light" data-cp-kind="${value}"${ready(value) ? "" : " disabled"}>${label}</button>`).join("")}</div>
-      ${group.fronts ? "" : '<p class="vc-hint">Виды с фасадами появятся, когда вы настроите фасады изделия кнопкой «Фасады».</p>'}
+      ${group.fronts ? "" : '<p class="vc-hint">Виды с фасадами появятся, когда вы настроите фасады изделия кнопкой «Двери и фасады».</p>'}
       <img data-cp-image alt=""></div>
     <footer class="visual-create-footer">${share ? '<button type="button" class="button button-light" data-cp="share">Поделиться</button>' : ""}<button type="button" class="button button-primary" data-cp="save">Сохранить PNG</button></footer></div>`;
   const image = dialog.querySelector("[data-cp-image]");

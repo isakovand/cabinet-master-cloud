@@ -2273,6 +2273,20 @@
     if (group.fronts) draft.fronts = structuredClone(group.fronts);
     return draft;
   }
+  function combinaFromModule(module, id) {
+    const base = standaloneBaseMode(module);
+    return { ...structuredClone(module), qty: 1, combina: {
+      id,
+      name: String(module.id).slice(0, 80),
+      column: 0,
+      row: 0,
+      dimensionMode: "cabinet",
+      defaultDepth_mm: module.depth_mm,
+      baseMode: base,
+      base_mm: COMBINA_BASE_HEIGHTS[base],
+      ...base === "pads" ? { extension_mm: BASE_SIDE_EXTENSION_MM } : {}
+    } };
+  }
   function modulesFromCombina(draft, { id, previous = [], makeModule, thickness: thickness2 }) {
     const errors = validateCombina(draft, thickness2);
     if (errors.length) throw new Error(errors.join("\n"));
@@ -4150,6 +4164,83 @@
     return notes;
   }
 
+  // src/renderers/combina-fronts-svg.js
+  var number = (value) => String(round1(value)).replace(".", ",");
+  var px = (value) => Math.round(value * 100) / 100;
+  function sizeLabel(front, scale) {
+    const text3 = `${number(front.w)} \xD7 ${number(front.h)}`, w = front.w * scale, h = front.h * scale;
+    const x = px((front.x + front.w / 2) * scale), y = px((front.y + front.h / 2) * scale);
+    const length = text3.length * 0.56, flat = Math.min(22, w * 0.92 / length, h * 0.7), upright = Math.min(22, h * 0.92 / length, w * 0.6);
+    const turn = flat < 14 && upright > flat, font = turn ? upright : flat;
+    if (font < 5) return "";
+    return `<text class="cf-size" x="${x}" y="${y}" font-size="${px(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${x} ${y})"` : ""}>${text3}</text>`;
+  }
+  var PLATE_FONT = 17;
+  var PLATE_PAD = 30;
+  function plateLabel(part, scale) {
+    const { kind, x, y, w, h } = part.at, text3 = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
+    const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
+    if (text3.length * PLATE_FONT * 0.56 > length * 0.96) return "";
+    const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
+    const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
+    return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text3}</text>`;
+  }
+  function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = /* @__PURE__ */ new Set() } = {}) {
+    const plan = planCombinaFronts(group), W2 = Number(group.width), H2 = Number(group.height);
+    if (!(W2 > 0 && H2 > 0)) return "";
+    const trim = combinaTrimGeometry(group), scale = Math.min(700 / (trim?.width || W2), 670 / (trim?.height || H2));
+    const s = (value) => px(value * scale), out = [];
+    const box2 = (x, y, w, h, attrs) => `<rect x="${s(x)}" y="${s(y)}" width="${s(Math.max(0, w))}" height="${s(Math.max(0, h))}" ${attrs}/>`;
+    const cells = group.columns.flatMap((column) => column.cells);
+    for (const cell of cells) {
+      const body = cell.bodyHeight ?? cell.height;
+      if (cell.module.board) {
+        out.push(box2(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${boardPaint(cell.module.board).edge}" stroke="${boardPaint(cell.module.board).ink}" stroke-width=".7"`));
+        continue;
+      }
+      if (cell.module.empty) {
+        out.push(box2(cell.x, cell.y, cell.width, body, 'fill="none" stroke="#a3a7aa" stroke-dasharray="4 4"'));
+        continue;
+      }
+      out.push(box2(cell.x, cell.y, cell.width, body, 'fill="#ecebe4" stroke="#8b918b"'));
+      if (cell.base_mm) out.push(box2(cell.x, cell.y + body, cell.width, cell.base_mm, 'fill="#cfd2cd" stroke="none"'));
+    }
+    if (trim) for (const plank of trim.entries) out.push(`<path data-trim="${plank.kind}" d="${trimOutline(plank)}" transform="scale(${scale})" fill="#d9ddde" stroke="#4a5050" stroke-width=".8" vector-effect="non-scaling-stroke"/>`);
+    for (const front of plan?.fronts || []) {
+      const drawer = front.kind === "drawer";
+      out.push(box2(front.x, front.y, front.w, front.h, `data-front="${front.kind}" fill="${drawer ? "#e4eee3" : "#fffefa"}" stroke="#38694e" stroke-width="1.3"`));
+      if (front.kind === "door") {
+        const edge = front.hinge === "right" ? front.x + front.w : front.x, far = front.hinge === "right" ? front.x : front.x + front.w;
+        out.push(`<path data-hinge="${front.hinge}" d="M${s(far)} ${s(front.y)}L${s(edge)} ${s(front.y + front.h / 2)}L${s(far)} ${s(front.y + front.h)}" fill="none" stroke="#9db3a3" stroke-width=".9" stroke-dasharray="6 4"/>`);
+      } else if (drawer) out.push(`<path d="M${s(front.x + front.w * 0.38)} ${s(front.y) + 6}H${s(front.x + front.w * 0.62)}" stroke="#38694e" stroke-width="2" stroke-linecap="round"/>`);
+    }
+    if (project) for (const [front, hinge] of combinaHinges(group, project, plan).hinges) {
+      const inset = Math.min(plan.settings.cup_mm, front.w / 2), x = hinge.side === "right" ? front.x + front.w - inset : front.x + inset;
+      hinge.marks.forEach((mark, index) => out.push(`<circle data-hinge-cup="${hinge.side}" cx="${s(x)}" cy="${s(front.y + mark)}" r="${px(Math.max(3.2, 17.5 * scale))}" fill="${hinge.bad[index] ? "#f6d5d0" : "#fffefa"}" stroke="${hinge.bad[index] ? "#c0392b" : "#16806f"}" stroke-width="1.5"/>`));
+    }
+    if (geometry) for (const cell of cells) {
+      if (cell.module.empty || !innerSets(cell.module).length) continue;
+      let shape;
+      try {
+        shape = geometry(cell.module)?.facadePlan;
+      } catch {
+        shape = null;
+      }
+      for (const front of shape && !shape.error ? shape.fronts : [])
+        out.push(box2(cell.x + (front.left ?? shape.left), cell.y + front.top, front.width ?? shape.width, front.height, 'data-front="inner" fill="none" stroke="#b0713a" stroke-width="1.1" stroke-dasharray="3 3"'));
+    }
+    for (const front of plan?.fronts || []) out.push(sizeLabel(front, scale));
+    for (const cell of cells) {
+      if (cell.module.empty) continue;
+      const id = cell.module.id, active = id === selectedId, bad = problemIds.has(id);
+      if (!interactive && !bad) continue;
+      out.push(box2(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="\u041A\u043E\u0440\u043F\u0443\u0441 ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? 0.14 : active ? 0.09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
+    }
+    for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale));
+    const pad = 8, room = (side) => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(trim?.left || 0), right2 = s(trim?.right || 0), top2 = s(trim?.top || 0);
+    return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W2) + left + right2 + room("left") + room("right"))} ${px(s(H2) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
+  }
+
   // src/renderers/module-isometric.js
   var previewClearance = 10;
   function placeDrawers(drawers, openings, clearance, depth = Infinity) {
@@ -4544,7 +4635,7 @@
   }
 
   // src/ui/features/visual-workspace.js
-  var VISUAL_TABS = [["body", "\u041A\u043E\u0440\u043F\u0443\u0441"], ["shelves", "\u041F\u043E\u043B\u043A\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["facades", "\u0424\u0430\u0441\u0430\u0434\u044B"], ["guides", "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430"]];
+  var VISUAL_TABS = [["body", "\u041A\u043E\u0440\u043F\u0443\u0441"], ["shelves", "\u041F\u043E\u043B\u043A\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["facades", "\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B"], ["guides", "\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430"]];
   var esc = escapeHtml;
   var button = (text3, attrs = "", active = false, primary = false) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}${active ? " is-selected" : ""}" ${attrs}>${esc(text3)}</button>`;
   var numberField = (label, key, value) => `<label class="field"><span>${esc(label)}</span><input type="number" inputmode="decimal" step="0.1" min="${["shelfCount", "partitions_count"].includes(key) ? 0 : 0.1}" data-visual-field="${key}" value="${esc(value)}"></label>`;
@@ -4559,6 +4650,7 @@
   function visualWorkspaceDrawing(group, module, project, ui, geometry, settings) {
     if (!group) return "";
     if (ui.view === "3d") return renderCombinaIsometric(group, { project, settings, selectedId: module?.id, interactive: true });
+    if (ui.view === "fronts" && group.fronts) return renderCombinaFrontsSvg(group, { project, thickness: project.materialThickness_mm, geometry, interactive: true, selectedId: module?.id });
     return renderCombinaSvg(group, { thickness: project.materialThickness_mm, selectedId: module?.id, interactive: true, geometry, visualEditor: ui });
   }
   function tree(groups2, standalone, module) {
@@ -4577,7 +4669,7 @@
    </section>
    ${combo ? `<label class="field"><span>\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C \u043F\u043E \u0433\u043B\u0443\u0431\u0438\u043D\u0435</span><select data-visual-construction="align">${option("front", "\u041F\u043E \u043B\u0438\u0446\u0443", combinaDepthAlign(m) === "front")}${option("back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439 \u0441\u0442\u0435\u043D\u043A\u0435", combinaDepthAlign(m) === "back")}</select>${combinaDepthAlign(m) === "back" || m.depth_mm < group.depth ? `<small>\u041E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043B\u0438\u0446\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F: ${combinaSetback(group, m)} \u043C\u043C</small>` : ""}</label>` : ""}
    ${m.type === "cabinet" ? numberField("\u041F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438", "partitions_count", m.partitions_count || 0) : ""}</div>
-   <div class="visual-panel-actions">${combo ? button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u0438\u043B\u0438 \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C \u0431\u043B\u043E\u043A\u0438", 'data-visual-action="blocks"', false, true) + (group.free ? "" : button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0448\u043A\u0430\u0444 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", 'data-visual-action="split-row"') + button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u043A\u043E\u043B\u043E\u043D\u043A\u0443", 'data-visual-action="split-column"') + button("\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430 \u0438 \u043F\u0440\u043E\u0451\u043C\u044B", 'data-visual-action="breakdown"')) + button("\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F", 'data-visual-action="combina-fronts"') : ""}${button("\u0412\u0441\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430", 'data-visual-action="classic-body"')}</div>`;
+   <div class="visual-panel-actions">${combo ? button("\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u0438\u043B\u0438 \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C \u0431\u043B\u043E\u043A\u0438", 'data-visual-action="blocks"', false, true) + (group.free ? "" : button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0448\u043A\u0430\u0444 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", 'data-visual-action="split-row"') + button("\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u043A\u043E\u043B\u043E\u043D\u043A\u0443", 'data-visual-action="split-column"') + button("\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430 \u0438 \u043F\u0440\u043E\u0451\u043C\u044B", 'data-visual-action="breakdown"')) + button("\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B", 'data-visual-action="combina-fronts"') : ""}${button("\u0412\u0441\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430", 'data-visual-action="classic-body"')}</div>`;
   }
   function shelfPanel(m, project, ui) {
     const marks = calculateShelfDrilling(m, project).marksTop, openings = visualShelfOpenings(m, project);
@@ -4604,7 +4696,7 @@
     host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${module?.combina ? button("\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", 'data-visual-action="picture"') : ""}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
  <div class="visual-workspace-grid">
  <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>\u0418\u0437\u0434\u0435\u043B\u0438\u044F</h2>${button("+", 'data-visual-action="create" aria-label="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435"', false, true)}</div><label class="field visual-mobile-select"><span>\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043A\u043E\u0440\u043F\u0443\u0441</span><select data-visual-module-list ${module ? "" : "disabled"}>${choose || "<option>\u041D\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</option>"}</select></label><div class="visual-tree"><label class="field"><span>\u041F\u043E\u0438\u0441\u043A \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><input data-visual-search placeholder="\u041D\u043E\u043C\u0435\u0440 \u0438\u043B\u0438 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"></label>${tree(groups2, standalone, module)}</div>${button("+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435", 'data-visual-action="create"', false, true)}</aside>
- <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
+ <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d" && !(ui.view === "fronts" && group?.fronts))}${group?.fronts ? button("\u0424\u0430\u0441\u0430\u0434\u044B", 'data-visual-view="fronts"', ui.view === "fronts") : ""}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
  <div class="visual-drawing" data-visual-drawing>${group ? visualWorkspaceDrawing(group, module, project, ui, geometry, settings) : '<div class="empty">\u041D\u0430\u0447\u043D\u0438\u0442\u0435 \u0441 \u0432\u044B\u0431\u043E\u0440\u0430 \u0440\u0430\u0437\u043C\u0435\u0440\u043E\u0432 \u0438 \u0440\u0430\u0437\u0431\u0438\u0432\u043A\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</div>'}</div>
  ${group ? `<div class="visual-dim-chips">${button(`\u0428 ${group.width}`, 'data-visual-dim="width"')}${button(`\u0412 ${group.height}`, 'data-visual-dim="height"')}${(group.baseline || group.columns).length > 1 ? (group.baseline || group.columns).map((c, i) => button(`${group.free ? "\u041D\u0438\u0437 " : "\u041A"}${i + 1} \xB7 ${c.width}`, `data-visual-dim="column" data-visual-column="${i}"`)).join("") : ""}</div><p class="visual-drawing-note">\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u043F\u043E\u043B\u043A\u0443, \u043F\u0440\u043E\u0451\u043C \u0438\u043B\u0438 \u0440\u0430\u0437\u043C\u0435\u0440. \u0422\u043E\u0447\u043D\u044B\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0432 \u043C\u043C.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u0438\u2026</button>${module?.combina ? '<button type="button" class="button button-light button-delete" data-visual-action="delete-group">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button>' : ""}</div>` : ""}</section>
  <section class="visual-inspector">${module ? `<div class="visual-inspector-head"><h2>${module.combina && !group.free ? `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${module.combina.column + 1} \xB7 ` : ""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430">${VISUAL_TABS.map(([v, l]) => button(l, `data-visual-tab="${v}" aria-pressed="${ui.tab === v}"`, ui.tab === v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>` : '<div class="empty">\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441.</div>'}</section></div><div data-visual-history-host hidden></div>`;
@@ -4633,6 +4725,11 @@
       const gap2 = target.closest("[data-visual-opening]");
       if (gap2) {
         callbacks.opening(gap2.dataset.visualModule, Number(gap2.dataset.visualOpening));
+        return;
+      }
+      const front = target.closest("[data-front-cell]");
+      if (front) {
+        callbacks.select(front.dataset.frontCell);
         return;
       }
       const cabinet = target.closest("[data-combina-module]");
@@ -4839,7 +4936,7 @@
     dialog.setAttribute("aria-labelledby", "combina-picture-title");
     dialog.innerHTML = `<div class="visual-create-form"><header class="visual-create-head"><div><h2 id="combina-picture-title">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)}</p></div><button class="vc-close" type="button" data-cp="close" aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
     <div class="combina-picture-body"><div class="combina-picture-kinds" role="group" aria-label="\u0412\u0438\u0434 \u043D\u0430 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0435">${COMBINA_PICTURES.map(([value, label]) => `<button type="button" class="button button-light" data-cp-kind="${value}"${ready(value) ? "" : " disabled"}>${label}</button>`).join("")}</div>
-      ${group.fronts ? "" : '<p class="vc-hint">\u0412\u0438\u0434\u044B \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F, \u043A\u043E\u0433\u0434\u0430 \u0432\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0424\u0430\u0441\u0430\u0434\u044B\xBB.</p>'}
+      ${group.fronts ? "" : '<p class="vc-hint">\u0412\u0438\u0434\u044B \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F, \u043A\u043E\u0433\u0434\u0430 \u0432\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B\xBB.</p>'}
       <img data-cp-image alt=""></div>
     <footer class="visual-create-footer">${share ? '<button type="button" class="button button-light" data-cp="share">\u041F\u043E\u0434\u0435\u043B\u0438\u0442\u044C\u0441\u044F</button>' : ""}<button type="button" class="button button-primary" data-cp="save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C PNG</button></footer></div>`;
     const image = dialog.querySelector("[data-cp-image]");
@@ -5251,83 +5348,6 @@
     return dialog;
   }
 
-  // src/renderers/combina-fronts-svg.js
-  var number = (value) => String(round1(value)).replace(".", ",");
-  var px = (value) => Math.round(value * 100) / 100;
-  function sizeLabel(front, scale) {
-    const text3 = `${number(front.w)} \xD7 ${number(front.h)}`, w = front.w * scale, h = front.h * scale;
-    const x = px((front.x + front.w / 2) * scale), y = px((front.y + front.h / 2) * scale);
-    const length = text3.length * 0.56, flat = Math.min(22, w * 0.92 / length, h * 0.7), upright = Math.min(22, h * 0.92 / length, w * 0.6);
-    const turn = flat < 14 && upright > flat, font = turn ? upright : flat;
-    if (font < 5) return "";
-    return `<text class="cf-size" x="${x}" y="${y}" font-size="${px(font)}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${x} ${y})"` : ""}>${text3}</text>`;
-  }
-  var PLATE_FONT = 17;
-  var PLATE_PAD = 30;
-  function plateLabel(part, scale) {
-    const { kind, x, y, w, h } = part.at, text3 = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
-    const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
-    if (text3.length * PLATE_FONT * 0.56 > length * 0.96) return "";
-    const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
-    const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
-    return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text3}</text>`;
-  }
-  function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = /* @__PURE__ */ new Set() } = {}) {
-    const plan = planCombinaFronts(group), W2 = Number(group.width), H2 = Number(group.height);
-    if (!(W2 > 0 && H2 > 0)) return "";
-    const trim = combinaTrimGeometry(group), scale = Math.min(700 / (trim?.width || W2), 670 / (trim?.height || H2));
-    const s = (value) => px(value * scale), out = [];
-    const box2 = (x, y, w, h, attrs) => `<rect x="${s(x)}" y="${s(y)}" width="${s(Math.max(0, w))}" height="${s(Math.max(0, h))}" ${attrs}/>`;
-    const cells = group.columns.flatMap((column) => column.cells);
-    for (const cell of cells) {
-      const body = cell.bodyHeight ?? cell.height;
-      if (cell.module.board) {
-        out.push(box2(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${boardPaint(cell.module.board).edge}" stroke="${boardPaint(cell.module.board).ink}" stroke-width=".7"`));
-        continue;
-      }
-      if (cell.module.empty) {
-        out.push(box2(cell.x, cell.y, cell.width, body, 'fill="none" stroke="#a3a7aa" stroke-dasharray="4 4"'));
-        continue;
-      }
-      out.push(box2(cell.x, cell.y, cell.width, body, 'fill="#ecebe4" stroke="#8b918b"'));
-      if (cell.base_mm) out.push(box2(cell.x, cell.y + body, cell.width, cell.base_mm, 'fill="#cfd2cd" stroke="none"'));
-    }
-    if (trim) for (const plank of trim.entries) out.push(`<path data-trim="${plank.kind}" d="${trimOutline(plank)}" transform="scale(${scale})" fill="#d9ddde" stroke="#4a5050" stroke-width=".8" vector-effect="non-scaling-stroke"/>`);
-    for (const front of plan?.fronts || []) {
-      const drawer = front.kind === "drawer";
-      out.push(box2(front.x, front.y, front.w, front.h, `data-front="${front.kind}" fill="${drawer ? "#e4eee3" : "#fffefa"}" stroke="#38694e" stroke-width="1.3"`));
-      if (front.kind === "door") {
-        const edge = front.hinge === "right" ? front.x + front.w : front.x, far = front.hinge === "right" ? front.x : front.x + front.w;
-        out.push(`<path data-hinge="${front.hinge}" d="M${s(far)} ${s(front.y)}L${s(edge)} ${s(front.y + front.h / 2)}L${s(far)} ${s(front.y + front.h)}" fill="none" stroke="#9db3a3" stroke-width=".9" stroke-dasharray="6 4"/>`);
-      } else if (drawer) out.push(`<path d="M${s(front.x + front.w * 0.38)} ${s(front.y) + 6}H${s(front.x + front.w * 0.62)}" stroke="#38694e" stroke-width="2" stroke-linecap="round"/>`);
-    }
-    if (project) for (const [front, hinge] of combinaHinges(group, project, plan).hinges) {
-      const inset = Math.min(plan.settings.cup_mm, front.w / 2), x = hinge.side === "right" ? front.x + front.w - inset : front.x + inset;
-      hinge.marks.forEach((mark, index) => out.push(`<circle data-hinge-cup="${hinge.side}" cx="${s(x)}" cy="${s(front.y + mark)}" r="${px(Math.max(3.2, 17.5 * scale))}" fill="${hinge.bad[index] ? "#f6d5d0" : "#fffefa"}" stroke="${hinge.bad[index] ? "#c0392b" : "#16806f"}" stroke-width="1.5"/>`));
-    }
-    if (geometry) for (const cell of cells) {
-      if (cell.module.empty || !innerSets(cell.module).length) continue;
-      let shape;
-      try {
-        shape = geometry(cell.module)?.facadePlan;
-      } catch {
-        shape = null;
-      }
-      for (const front of shape && !shape.error ? shape.fronts : [])
-        out.push(box2(cell.x + (front.left ?? shape.left), cell.y + front.top, front.width ?? shape.width, front.height, 'data-front="inner" fill="none" stroke="#b0713a" stroke-width="1.1" stroke-dasharray="3 3"'));
-    }
-    for (const front of plan?.fronts || []) out.push(sizeLabel(front, scale));
-    for (const cell of cells) {
-      if (cell.module.empty) continue;
-      const id = cell.module.id, active = id === selectedId, bad = problemIds.has(id);
-      if (!interactive && !bad) continue;
-      out.push(box2(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="\u041A\u043E\u0440\u043F\u0443\u0441 ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? 0.14 : active ? 0.09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
-    }
-    for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale));
-    const pad = 8, room = (side) => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(trim?.left || 0), right2 = s(trim?.right || 0), top2 = s(trim?.top || 0);
-    return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W2) + left + right2 + room("left") + room("right"))} ${px(s(H2) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
-  }
-
   // src/ui/features/trim-fields.js
   var SIDES = [["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]];
   var input = (label, value, attrs, min = 0.1) => `<label class="field"><span>${label}</span><input type="number" min="${min}" max="300" step="0.1" value="${escapeHtml(value)}" ${attrs}/></label>`;
@@ -5403,15 +5423,16 @@
     const count2 = rows.reduce((sum, row) => sum + row.qty, 0);
     return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => ["board", "trim"].includes(row.scope)) && !problems.length ? "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
   }
-  function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {
+  function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown, moduleId = "", kind = "", trimByDefault = true } = {}) {
     documentRef.querySelector(".combina-fronts-dialog")?.remove();
     const draft = draftCombinaFronts(group), opening = group.dimensionMode === "opening";
+    if (!trimByDefault && !group.trim) draft.trim = null;
     const cells = group.columns.flatMap((column, columnIndex) => [...column.cells].reverse().filter((cell) => !cell.module.empty).map((cell) => ({ ...cell, columnIndex, level: column.cells.length - column.cells.indexOf(cell) })));
     const askOffset = needsAxisOffset(project, settings), offsets = { next: null, last: null };
     const savedOffset = group.modules.flatMap((module) => [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]).map((scheme2) => scheme2?.rows?.filter((row) => row.offset > 0)).find((rows) => rows?.length);
     if (savedOffset) Object.assign(offsets, { next: savedOffset[0].offset, last: savedOffset.at(-1).offset });
     const idPrefix = Date.now().toString(36), previousFocus = documentRef.activeElement;
-    let selected = cells[0]?.module.id, result = null, shownHinges = null;
+    let selected = (cells.find((cell) => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null;
     const thicknessField = (scope, value) => {
       const own = !FRONT_THICKNESSES_MM.includes(value);
       return `<label class="vc-field"><span>\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C</span><select data-cf-thickness="${scope}">${FRONT_THICKNESSES_MM.map((t) => `<option value="${t}"${t === value ? " selected" : ""}>${t}</option>`).join("")}<option value="own"${own ? " selected" : ""}>\u0414\u0440\u0443\u0433\u0430\u044F</option></select></label>
@@ -5422,7 +5443,7 @@
     dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog";
     dialog.setAttribute("aria-labelledby", "combina-fronts-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0424\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)} \xB7 ${mm3(group.width)} \xD7 ${mm3(group.height)} \u043C\u043C</p></div>
+    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</h2><p>${escapeHtml(group.name)} \xB7 ${mm3(group.width)} \xD7 ${mm3(group.height)} \u043C\u043C</p></div>
       <button class="vc-close" type="button" data-cf-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
@@ -5452,7 +5473,7 @@
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index ? "" : " disabled"}>\u2039</button>
         <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm3(cell.width)} \xD7 ${mm3(module.height_mm)} \u043C\u043C</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index < cells.length - 1 ? "" : " disabled"}>\u203A</button></div>
-      <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || above).map(([kind, label]) => press("data-cf-kind", kind ?? "", label, item2.kind === kind, !drawersOk && (kind === "drawers" || kind === "mixed"))).join("")}</div></div>
+      <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind2]) => kind2 !== "joined" || above).map(([kind2, label]) => press("data-cf-kind", kind2 ?? "", label, item2.kind === kind2, !drawersOk && (kind2 === "drawers" || kind2 === "mixed"))).join("")}</div></div>
       ${item2.kind === "joined" ? '<p class="vc-hint">\u042D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u043E\u0435\u0442 \u0434\u0432\u0435\u0440\u044C \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0441\u0442\u043E\u0438\u0442 \u0432\u044B\u0448\u0435.</p>' : ""}
       ${item2.kind === "doors" || item2.kind === "mixed" ? `<div class="vc-field"><span id="cf-leaves">\u0421\u0442\u0432\u043E\u0440\u043E\u043A${item2.doors ? "" : " \xB7 \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435"}</span><div class="ds-counts cf-four" role="group" aria-labelledby="cf-leaves">${Array.from({ length: FRONT_LEAVES_MAX }, (_, i) => press("data-cf-leaves", i + 1, i + 1, leaves === i + 1)).join("")}</div></div>` : ""}
       ${(item2.kind === "doors" || item2.kind === "mixed") && leaves === 1 ? `<div class="vc-field"><span id="cf-hinge">\u041F\u0435\u0442\u043B\u0438</span><div class="vc-toggle" role="group" aria-labelledby="cf-hinge">${press("data-cf-hinge", "left", "\u0421\u043B\u0435\u0432\u0430", item2.hinge !== "right")}${press("data-cf-hinge", "right", "\u0421\u043F\u0440\u0430\u0432\u0430", item2.hinge === "right")}</div></div>` : ""}
@@ -5530,6 +5551,14 @@
       }).join("")}
       ${differs ? '<p class="vc-hint">\u0423 \u0441\u0442\u0432\u043E\u0440\u043E\u043A \u0440\u0430\u0437\u043D\u044B\u0435 \u043F\u043E\u043B\u043A\u0438, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u043F\u0435\u0442\u043B\u0438 \u0441\u0442\u043E\u044F\u0442 \u043F\u043E-\u0440\u0430\u0437\u043D\u043E\u043C\u0443. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u043F\u0435\u0440\u0432\u0430\u044F \u0441\u0442\u0432\u043E\u0440\u043A\u0430, \u0440\u0443\u0447\u043D\u043E\u0439 \u0440\u0430\u0437\u043C\u0435\u0440 \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u043A\u043E \u0432\u0441\u0435\u043C.</p>' : ""}`;
     }
+    function setKind(item2, next) {
+      if (next === item2.kind) return;
+      item2.kind = next;
+      if (next === "drawers" || next === "mixed") {
+        item2.rows = drawerRows(next, item2.rows?.filter((row) => row.guide).length || (next === "mixed" ? 2 : 3));
+        item2.inner = null;
+      }
+    }
     function replacements() {
       return cells.flatMap(({ module }) => {
         const before = module.drawers || [], after = new Set((result.modules.find((item2) => item2.id === module.id)?.drawers || []).map((drawer) => drawer.id));
@@ -5571,13 +5600,7 @@
       } else if (data.frontCell) select(data.frontCell);
       else if (data.cfStep) select(cells[cells.indexOf(current()) + Number(data.cfStep)].module.id);
       else if (data.cfKind !== void 0) {
-        const kind = data.cfKind || null;
-        if (kind === item2.kind) return;
-        item2.kind = kind;
-        if (kind === "drawers" || kind === "mixed") {
-          item2.rows = drawerRows(kind, item2.rows?.filter((row) => row.guide).length || (kind === "mixed" ? 2 : 3));
-          item2.inner = null;
-        }
+        setKind(item2, data.cfKind || null);
         refresh();
       } else if (data.cfLeaves) {
         item2.doors = Number(data.cfLeaves);
@@ -5674,6 +5697,7 @@
       onApply?.(result);
       close();
     });
+    if (kind && draft.cells[selected]) setKind(draft.cells[selected], kind);
     renderTrim();
     renderMaterial();
     documentRef.body.append(dialog);
@@ -5681,6 +5705,32 @@
     dialog.showModal();
     q('[data-cf-kind][aria-pressed="true"]')?.focus({ preventScroll: true });
     return dialog;
+  }
+
+  // src/ui/features/fronts-panel.js
+  var plural = (n, one, few, many) => {
+    const d = n % 10, h = n % 100;
+    return `${n} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`;
+  };
+  function describeFronts(module, group, project) {
+    const front = moduleFront(module), inner = innerSets(module).reduce((sum, set) => sum + set.count, 0);
+    const behind = inner ? `, \u0432\u043D\u0443\u0442\u0440\u0438 ${plural(inner, "\u044F\u0449\u0438\u043A", "\u044F\u0449\u0438\u043A\u0430", "\u044F\u0449\u0438\u043A\u043E\u0432")}` : "";
+    if (!group?.fronts || !front) return `\u0414\u0432\u0435\u0440\u0435\u0439 \u0438 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442${behind}.`;
+    if (front.kind === "joined") return `\u041A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0434\u0432\u0435\u0440\u044C, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0432\u044B\u0448\u0435${behind}.`;
+    const plan = planCombinaFronts(group), own = plan.fronts.filter((item2) => item2.moduleId === module.id);
+    const doors = own.filter((item2) => item2.kind === "door").length, drawers = own.filter((item2) => item2.kind === "drawer").length;
+    const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item2]) => item2.moduleId === module.id).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
+    const text3 = [doors && `${plural(doors, "\u0434\u0432\u0435\u0440\u044C", "\u0434\u0432\u0435\u0440\u0438", "\u0434\u0432\u0435\u0440\u0435\u0439")}, ${plural(hinges, "\u043F\u0435\u0442\u043B\u044F", "\u043F\u0435\u0442\u043B\u0438", "\u043F\u0435\u0442\u0435\u043B\u044C")}`, drawers && plural(drawers, "\u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430", "\u0444\u0430\u0441\u0430\u0434\u0430 \u044F\u0449\u0438\u043A\u043E\u0432", "\u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u044F\u0449\u0438\u043A\u043E\u0432")].filter(Boolean).join(", ");
+    return `\u0421\u0435\u0439\u0447\u0430\u0441: ${text3}${behind}.`;
+  }
+  function renderFrontsPanel(host, { module, group, project, onOpen, onSheet }) {
+    const kind = group?.fronts ? moduleFront(module)?.kind ?? null : null, many = !module.combina && Number(module.qty) > 1;
+    const choices = [["doors", "\u0414\u0432\u0435\u0440\u0438"], ...moduleSupportsDrawers(module) ? [["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"]] : []];
+    host.innerHTML = `<section class="fronts-panel"><h3>\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u0440\u043F\u0443\u0441</h3><p>${escapeHtml(describeFronts(module, group, project))}</p>
+    ${many ? '<p class="facade-error">\u0414\u0432\u0435\u0440\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u043A\u0435 \xAB\u041A\u043E\u0440\u043F\u0443\u0441\xBB \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E 1.</p>' : `<div class="fronts-panel-kinds">${choices.map(([value, label]) => `<button type="button" class="button ${value === "doors" && !kind || value === kind ? "button-primary" : "button-light"}" data-fronts-kind="${value}">${value === kind ? `${label} \xB7 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C` : label}</button>`).join("")}</div>`}
+    ${group?.fronts ? '<button type="button" class="button button-light" data-fronts-sheet>\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>' : ""}</section>`;
+    host.querySelectorAll("[data-fronts-kind]").forEach((button2) => button2.addEventListener("click", () => onOpen(button2.dataset.frontsKind)));
+    host.querySelector("[data-fronts-sheet]")?.addEventListener("click", () => onSheet());
   }
 
   // src/exports/fronts-sheet.js
@@ -6436,7 +6486,7 @@
     if (!host) return;
     host.innerHTML = groups2.map((group) => `<article class="combina-overview">
     <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
-    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button>${group.fronts ? `<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>` : ""}<button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
+    <div class="combina-actions"><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</button>${group.fronts ? `<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>` : ""}<button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>
       <div class="combina-actions"><button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</button><button type="button" class="button button-light" data-combo-rename-cancel>\u041E\u0442\u043C\u0435\u043D\u0430</button></div>
@@ -6970,7 +7020,7 @@
     let revision = 0;
     const input2 = (label, key, value, readonly = false) => `<label class="field"><span>${label}</span><input data-facade="${key}" type="number" min="0" step="0.1" inputmode="decimal" ${readonly ? 'readonly aria-readonly="true"' : ""} value="${Number.isFinite(value) ? value : ""}"></label>`;
     const option3 = (key, name2) => `<option value="${key}">${escapeHtml(name2)}</option>`;
-    host.innerHTML = `<details class="facades"><summary>\u0421\u0445\u0435\u043C\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 <small></small></summary>
+    host.innerHTML = `<details class="facades"><summary>\u0424\u0430\u0441\u0430\u0434\u044B \u044F\u0449\u0438\u043A\u043E\u0432 \u0432\u0440\u0443\u0447\u043D\u0443\u044E <small></small></summary>
     <div class="facade-body">
       <label class="field"><span>\u041E\u0431\u043B\u0430\u0441\u0442\u044C \u0444\u0430\u0441\u0430\u0434\u043E\u0432</span><select data-facade-scope><option value="all" ${!selected ? "selected" : ""}>\u0412\u0435\u0441\u044C \u043A\u043E\u0440\u043F\u0443\u0441</option>${openings.map((o) => `<option value="${o.index}" ${selected?.index === o.index ? "selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \xB7 ${o.clearance} \u043C\u043C${m.openingFacadeSchemes?.[o.index] ? " \xB7 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D" : ""}</option>`).join("")}</select></label>
       <label class="field"><span>\u0428\u0430\u0431\u043B\u043E\u043D \u0438\u043B\u0438 \u043C\u043E\u0434\u0443\u043B\u044C</span><select data-source></select></label>
@@ -10703,6 +10753,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       title: fragment.querySelector(".module-title"),
       previewBox: fragment.querySelector(".module-preview-box"),
       removeButton: fragment.querySelector(".module-remove"),
+      doorsButton: fragment.querySelector(".module-doors"),
       copyButton: fragment.querySelector(".module-copy"),
       saveTemplateButton: fragment.querySelector(".module-save-template"),
       selectInput: fragment.querySelector(".module-select-input"),
@@ -10767,6 +10818,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     });
     refs.selectInput.addEventListener("change", () => callbacks.onSelect?.(refs.selectInput.checked));
     refs.bottomInput?.addEventListener("change", () => callbacks.onBottomToggle?.(refs.bottomInput.checked));
+    refs.doorsButton?.addEventListener("click", () => callbacks.onDoors?.());
     refs.copyButton.addEventListener("click", () => callbacks.onCopy?.());
     refs.saveTemplateButton.addEventListener("click", () => callbacks.onSaveTemplate?.());
     refs.removeButton.addEventListener("click", () => callbacks.onRemove?.());
@@ -12989,7 +13041,7 @@ ${xrefOffset}
     return problems.length ? `\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D, \u0432 \u0444\u0430\u0441\u0430\u0434\u0430\u0445 \u0435\u0441\u0442\u044C \u043E\u0448\u0438\u0431\u043A\u0438:
 ${problems.join("\n")}
 
-\u0418\u0441\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0445 \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0424\u0430\u0441\u0430\u0434\u044B\xBB \u0443 \u0441\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0433\u043E \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0438\u043B\u0438 \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435, \u043F\u043E\u0441\u043B\u0435 \u043A\u043E\u0442\u043E\u0440\u043E\u0433\u043E \u043E\u043D\u0438 \u043F\u043E\u044F\u0432\u0438\u043B\u0438\u0441\u044C.` : "";
+\u0418\u0441\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0445 \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B\xBB \u0443 \u0441\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0433\u043E \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0438\u043B\u0438 \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435, \u043F\u043E\u0441\u043B\u0435 \u043A\u043E\u0442\u043E\u0440\u043E\u0433\u043E \u043E\u043D\u0438 \u043F\u043E\u044F\u0432\u0438\u043B\u0438\u0441\u044C.` : "";
   }
   function blockInvalidFacadeExport() {
     const message = facadeExportStop();
@@ -13317,22 +13369,38 @@ ${broken.join("\n")}`);
       }
     });
   }
-  function openCombinaFronts(groupId) {
+  function openCombinaFronts(groupId, { moduleId = "", kind = "" } = {}) {
     const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
-    if (!group) return;
+    if (group) showFrontsWizard(group, state, { moduleId, kind, onEditBreakdown() {
+      openCombina(groupId);
+    } });
+  }
+  function openModuleFronts(module, kind = "") {
+    if (module.combina) {
+      openCombinaFronts(module.combina.id, { moduleId: module.id, kind });
+      return;
+    }
+    if (module.qty > 1) {
+      browserIo.alert("\u0414\u0432\u0435\u0440\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E 1.");
+      return;
+    }
+    const id = `combina:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const project = { ...state, modules: state.modules.map((m) => m.id === module.id ? combinaFromModule(m, id) : m) };
+    showFrontsWizard(collectCombinas(project.modules, project.combinaVoids).find((g) => g.id === id), project, { moduleId: module.id, kind, trimByDefault: false });
+  }
+  function showFrontsWizard(group, project, options) {
     openCombinaFrontsWizard({
       documentRef: document,
       group,
-      project: state,
+      project,
       settings: drawerSlideCalculationSettings(state.drawerSlideSystem),
-      onEditBreakdown() {
-        openCombina(groupId);
-      },
+      ...options,
       onApply(result) {
         state.modules = result.modules;
         state.combinaVoids = result.voids;
         state.cutChecklist = { strips: {}, cuts: {} };
-        combinaViewModes.set(groupId, "fronts");
+        combinaViewModes.set(group.id, "fronts");
+        visualUi.view = "fronts";
         pendingHistoryLabel = `\u0424\u0430\u0441\u0430\u0434\u044B: ${group.name}`;
         rerender();
       }
@@ -14404,12 +14472,14 @@ ${broken.join("\n")}`);
     const callbacks = {
       select: visualSelect,
       view(v) {
-        visualUi.view = v === "3d" ? "3d" : "front";
+        visualUi.view = ["3d", "fronts"].includes(v) ? v : "front";
         renderVisualPage();
       },
       tab(v) {
         visualUi.tab = v;
         visualUi.advanced = false;
+        if (v === "facades" && visualUi.view === "front") visualUi.view = "fronts";
+        else if (["shelves", "guides"].includes(v) && visualUi.view === "fronts") visualUi.view = "front";
         renderVisualPage();
       },
       shelf(id, index) {
@@ -14556,7 +14626,7 @@ ${broken.join("\n")}`);
           return;
         }
         if (action === "combina-fronts") {
-          if (actual) openCombinaFronts(actual.id);
+          if (actual) openCombinaFronts(actual.id, { moduleId: m.id });
           return;
         }
         if (action === "picture") {
@@ -14637,7 +14707,10 @@ ${broken.join("\n")}`);
     if (m && refs?.embedded) {
       if (visualUi.tab === "drawers") renderDrawerWorkspace({ moduleListHost: document.createElement("div"), editorHost: refs.embedded, embedded: true });
       else if (visualUi.tab === "facades") {
-        renderFacadeEditor(refs.embedded, m, state, () => {
+        const panel = document.createElement("div"), manual = document.createElement("div");
+        refs.embedded.append(panel, manual);
+        renderFrontsPanel(panel, { module: m, group: actual, project: state, onOpen: (kind) => openModuleFronts(m, kind), onSheet: () => openCombinaFrontsSheet(actual.id) });
+        renderFacadeEditor(manual, m, state, () => {
           const saved = saveState(`\u0424\u0430\u0441\u0430\u0434\u044B \xB7 ${m.id}`);
           syncMainModuleCard(m);
           refreshCombinaOverviews();
@@ -14650,7 +14723,7 @@ ${broken.join("\n")}`);
           visualUi.openingIndex = index;
         } });
         const details = refs.embedded.querySelector("details");
-        if (details) details.open = true;
+        if (details) details.open = visualUi.openingIndex !== null || !!m.facadeScheme && !isManagedFront(m);
       } else if (visualUi.tab === "guides") renderGuideEditor(m, refs.embedded, { forceOpen: true });
       else if (visualUi.tab === "shelves") {
         const back = document.createElement("button");
@@ -14919,6 +14992,7 @@ ${broken.join("\n")}`);
           saveState();
           renderModuleTools();
         },
+        onDoors: () => openModuleFronts(module),
         onCopy: () => {
           const clone4 = cloneModuleWithNewId(module);
           state.modules.splice(index + 1, 0, clone4);
