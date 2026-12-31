@@ -43,7 +43,7 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
   let revision = 0;
   const input = (label,key,value,readonly=false) => `<label class="field"><span>${label}</span><input data-facade="${key}" type="number" min="0" step="0.1" inputmode="decimal" ${readonly?'readonly aria-readonly="true"':''} value="${Number.isFinite(value)?value:""}"></label>`;
   const option = (key,name) => `<option value="${key}">${escapeHtml(name)}</option>`;
-  host.innerHTML = `<details class="facades"><summary>Схема фасадов <small></small></summary>
+  host.innerHTML = `<details class="facades"><summary>Фасады ящиков вручную <small></small></summary>
     <div class="facade-body">
       <label class="field"><span>Область фасадов</span><select data-facade-scope><option value="all" ${!selected?"selected":""}>Весь корпус</option>${openings.map(o=>`<option value="${o.index}" ${selected?.index===o.index?"selected":""}>Проём ${o.index+1} · ${o.clearance} мм${m.openingFacadeSchemes?.[o.index]?" · сохранён":""}</option>`).join("")}</select></label>
       <label class="field"><span>Шаблон или модуль</span><select data-source></select></label>
