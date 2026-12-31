@@ -392,3 +392,13 @@
   .combina-blocks-body { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
   .combina-blocks-preview .combina-elevation { max-height: 42dvh; }
 }
+
+/* «Картинка изделия»: выбор вида и сохранение PNG. */
+.combina-picture-dialog { width: min(760px, calc(100vw - 24px)); }
+.combina-picture-body { display: grid; gap: 10px; padding: 12px 18px; min-height: 0; overflow: auto; }
+.combina-picture-body p { margin: 0; }
+.combina-picture-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.combina-picture-kinds .button { min-height: 44px; white-space: normal; }
+.combina-picture-kinds .is-selected { background: var(--accent-soft); border: 2px solid var(--accent); color: var(--accent); }
+.combina-picture-dialog .button:disabled { opacity: .4; }
+.combina-picture-body img { display: block; width: 100%; max-height: 56dvh; object-fit: contain; background: #fff; border: 1px solid var(--panel-border); border-radius: 10px; }

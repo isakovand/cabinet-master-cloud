@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "70fb9e22417e2d9a1d9dd0c9f4de599230b6223a2d33c2519b6843bb4b09f634",
-  "outputHash": "5f8dfe21454577cc8da42227485319feee7ae1ce46d0f00f8e954a86167775a1",
+  "sourceHash": "4560c345f0b6ba03070def33264fc9bd10b73d00eea498af0601831172472d47",
+  "outputHash": "c6bd525938ce3f1c03e236e19a24b6d93016da32ba94e4fc3159093bc41fcf1a",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -41,6 +41,7 @@
     "src/domain/visual-history.js",
     "src/domain/visual-shelves.js",
     "src/domain/workspace-selection.js",
+    "src/exports/combina-picture.js",
     "src/exports/cut-notes.js",
     "src/exports/nesting-dxf.js",
     "src/exports/nesting-svg.js",
@@ -74,6 +75,7 @@
     "src/ui/features/combina-blocks-editor.js",
     "src/ui/features/combina-editor.js",
     "src/ui/features/combina-fronts-wizard.js",
+    "src/ui/features/combina-picture-dialog.js",
     "src/ui/features/details-table.js",
     "src/ui/features/drawer-set-wizard.js",
     "src/ui/features/drawer-workspace.js",

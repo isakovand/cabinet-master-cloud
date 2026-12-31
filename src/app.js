@@ -18,6 +18,8 @@ import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
 import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
 import { blocksFromCombina, blockSlotHeight, modulesFromBlocks } from "./domain/combina-blocks.js";
 import { resizeBlock, resizeLayoutHeight, resizeLayoutWidth } from "./domain/block-layout.js";
+import { buildCombinaPicture } from "./exports/combina-picture.js";
+import { openCombinaPicture } from "./ui/features/combina-picture-dialog.js";
 import { openCombinaBlocks } from "./ui/features/combina-blocks-editor.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
@@ -1243,6 +1245,21 @@ function openCombina(groupId) {
     return true;
   }});
 }
+function openPicture(groupId,view=combinaViewModes.get(groupId)||"front") {
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group)return;
+  const thickness=state.materialThickness_mm,outer=combinaOuterDimensions(group);
+  const views={
+    "3d":()=>({caption:"3D",svg:renderCombinaIsometric(group,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem)})}),
+    front:()=>({caption:"Без фасадов",svg:renderCombinaSvg(group,{thickness,geometry:combinaGeometry})}),
+    fronts:()=>({caption:"С фасадами",svg:renderCombinaFrontsSvg(group,{thickness,geometry:combinaGeometry})})
+  };
+  const subtitle=`${outer.width} × ${outer.height} × ${group.depth} мм${group.trim?.enabled?" с планками":""}`;
+  openCombinaPicture({documentRef:document,group,initial:view,
+    draw:kind=>buildCombinaPicture({title:[state.projectName,group.name].filter(Boolean).join(" · "),subtitle,views:(kind==="both"?["front","fronts"]:[kind]).map(key=>views[key]())}),
+    toPng:picture=>browserIo.svgToPng(picture.svg,picture.pngWidth,picture.pngHeight),
+    save:(blob,name)=>browserIo.downloadBlob(blob,name),share:browserIo.fileSharer("image/png"),onError:message=>browserIo.alert(message)});
+}
 function openBlocks(groupId,selectedId=null) {
   const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
   if(!group)return;
@@ -1336,7 +1353,7 @@ function openModuleDeletionPicker(active){
 const combinaViewModes=new Map();
 function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
-    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onBlocks:openBlocks,onFronts:openCombinaFronts,
+    thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onBlocks:openBlocks,onPicture:openPicture,onFronts:openCombinaFronts,
     renderFronts:group=>renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry}),
     renderFrontTable:group=>group.fronts?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
@@ -2454,6 +2471,7 @@ function renderVisualPage(){
       if(action==="delete-group"&&actual){deleteProjectModules([],[actual.id]);return;}
       if(action==="delete-picker"){openModuleDeletionPicker(m);return;}
       if(action==="combina-fronts"){if(actual)openCombinaFronts(actual.id);return;}
+      if(action==="picture"){if(actual)openPicture(actual.id,visualUi.view==="3d"?"3d":"front");return;}
       if(action==="blocks"){if(actual)openBlocks(actual.id,m.id);return;}
       if(action==="drawer-set"){if(m)openDrawerSet(m,visualUi.openingIndex);return;}
       if(action==="opening-facades"){visualUi.tab="facades";renderVisualPage();return;}

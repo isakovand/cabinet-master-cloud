@@ -3506,7 +3506,7 @@
     const choose = project.modules.map((m) => option(esc(m.id), esc((m.combina?.name ? m.combina.name + " \xB7 " : "") + m.id + " \xB7 " + dims(m)), m.id === module?.id)).join("");
     let panel = "";
     if (module) panel = ui.tab === "body" ? bodyPanel(module, group, project) : ui.tab === "shelves" && !ui.advanced ? shelfPanel(module, project, ui) : "<div data-visual-embedded></div>";
-    host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
+    host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${module?.combina ? button("\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", 'data-visual-action="picture"') : ""}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
  <div class="visual-workspace-grid">
  <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>\u0418\u0437\u0434\u0435\u043B\u0438\u044F</h2>${button("+", 'data-visual-action="create" aria-label="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435"', false, true)}</div><label class="field visual-mobile-select"><span>\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043A\u043E\u0440\u043F\u0443\u0441</span><select data-visual-module-list ${module ? "" : "disabled"}>${choose || "<option>\u041D\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</option>"}</select></label><div class="visual-tree"><label class="field"><span>\u041F\u043E\u0438\u0441\u043A \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><input data-visual-search placeholder="\u041D\u043E\u043C\u0435\u0440 \u0438\u043B\u0438 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"></label>${tree(groups2, standalone, module)}</div>${button("+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435", 'data-visual-action="create"', false, true)}</aside>
  <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
@@ -4479,6 +4479,103 @@
       });
     });
     return { modules, voids, removed: group.modules.filter((m) => !used.has(m.id)) };
+  }
+
+  // src/exports/combina-picture.js
+  var COMBINA_PICTURES = Object.freeze([
+    ["3d", "3D"],
+    ["front", "2D \u0431\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432"],
+    ["fronts", "2D \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"],
+    ["both", "2D \u0431\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"]
+  ]);
+  var NAMES = { "3d": "3D", front: "2D", fronts: "2D-\u0444\u0430\u0441\u0430\u0434\u044B", both: "2D-\u0441-\u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438-\u0438-\u0431\u0435\u0437" };
+  var VIEW_HEIGHT = 1e3;
+  var VIEW_MAX_WIDTH = 1500;
+  var PAD = 40;
+  var GAP = 50;
+  var PNG_SIDE = 2600;
+  var combinaPictureName = (group, kind) => `${String(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430").trim().replace(/[\\/:*?"<>|\s]+/g, "-") || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430"}_${NAMES[kind]}.png`;
+  function placeView(svg, x, y) {
+    const [, box] = svg.match(/^<svg\b[^>]*\bviewBox="([^"]+)"/) || [];
+    if (!box) return null;
+    const [, , w, h] = box.split(/\s+/).map(Number), scale = Math.min(VIEW_HEIGHT / h, VIEW_MAX_WIDTH / w);
+    const width = round1(w * scale), height = round1(h * scale), end = svg.indexOf(">");
+    return { width, height, markup: `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="${box}">${svg.slice(end + 1)}` };
+  }
+  function buildCombinaPicture({ title, subtitle, views }) {
+    const top2 = PAD + 92 + (views.length > 1 ? 40 : 0), placed = [];
+    let x = PAD;
+    for (const view of views) {
+      const item2 = placeView(view.svg, x, top2);
+      if (!item2) continue;
+      placed.push({ ...item2, x, caption: view.caption });
+      x += item2.width + GAP;
+    }
+    if (!placed.length) return null;
+    const size = Math.max(16, Math.min(36, (Math.max(700, x) - 2 * PAD) / (String(title).length * 0.62)));
+    const width = Math.ceil(Math.max(700, x - GAP + PAD)), height = Math.ceil(top2 + Math.max(...placed.map((v) => v.height)) + PAD);
+    const shift = placed.length === 1 ? round1((width - placed[0].width) / 2 - PAD) : 0;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif"><rect width="${width}" height="${height}" fill="#fff"/><text x="${PAD}" y="${PAD + 32}" font-size="${round1(size)}" font-weight="700" fill="#242a27">${escapeHtml(title)}</text><text x="${PAD}" y="${PAD + 68}" font-size="24" fill="#5b625d">${escapeHtml(subtitle)}</text>` + placed.map((v) => (views.length > 1 ? `<text x="${round1(v.x + v.width / 2)}" y="${top2 - 14}" text-anchor="middle" font-size="26" font-weight="700" fill="#242a27">${escapeHtml(v.caption)}</text>` : "") + `<g transform="translate(${shift} 0)">${v.markup}</g>`).join("") + "</svg>";
+    const scale = PNG_SIDE / Math.max(width, height);
+    return { svg, width, height, pngWidth: Math.round(width * scale), pngHeight: Math.round(height * scale) };
+  }
+
+  // src/ui/features/combina-picture-dialog.js
+  var svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  function openCombinaPicture({ documentRef = document, group, initial = "front", draw, toPng, save, share = null, onError }) {
+    documentRef.querySelector(".combina-picture-dialog")?.remove();
+    const ready = (kind2) => !!group.fronts || !["fronts", "both"].includes(kind2);
+    let kind = ready(initial) ? initial : "front", busy = false;
+    const previousFocus = documentRef.activeElement, dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog combina-picture-dialog";
+    dialog.setAttribute("aria-labelledby", "combina-picture-title");
+    dialog.innerHTML = `<div class="visual-create-form"><header class="visual-create-head"><div><h2 id="combina-picture-title">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</h2><p>${escapeHtml(group.name)}</p></div><button class="vc-close" type="button" data-cp="close" aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="combina-picture-body"><div class="combina-picture-kinds" role="group" aria-label="\u0412\u0438\u0434 \u043D\u0430 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0435">${COMBINA_PICTURES.map(([value, label]) => `<button type="button" class="button button-light" data-cp-kind="${value}"${ready(value) ? "" : " disabled"}>${label}</button>`).join("")}</div>
+      ${group.fronts ? "" : '<p class="vc-hint">\u0412\u0438\u0434\u044B \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F, \u043A\u043E\u0433\u0434\u0430 \u0432\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0424\u0430\u0441\u0430\u0434\u044B\xBB.</p>'}
+      <img data-cp-image alt=""></div>
+    <footer class="visual-create-footer">${share ? '<button type="button" class="button button-light" data-cp="share">\u041F\u043E\u0434\u0435\u043B\u0438\u0442\u044C\u0441\u044F</button>' : ""}<button type="button" class="button button-primary" data-cp="save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C PNG</button></footer></div>`;
+    const image = dialog.querySelector("[data-cp-image]");
+    const render = () => {
+      dialog.querySelectorAll("[data-cp-kind]").forEach((b) => {
+        const on = b.dataset.cpKind === kind;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("is-selected", on);
+      });
+      image.src = svgUrl(draw(kind).svg);
+      image.alt = COMBINA_PICTURES.find(([value]) => value === kind)[1];
+    };
+    dialog.addEventListener("click", async (event) => {
+      const button2 = event.target.closest("button");
+      if (!button2 || button2.disabled || busy) return;
+      if (button2.dataset.cpKind) {
+        kind = button2.dataset.cpKind;
+        render();
+        return;
+      }
+      if (button2.dataset.cp === "close") {
+        dialog.close();
+        return;
+      }
+      busy = true;
+      button2.disabled = true;
+      try {
+        const blob = await toPng(draw(kind)), name2 = combinaPictureName(group, kind);
+        await (button2.dataset.cp === "share" ? share : save)(blob, name2);
+      } catch (error) {
+        if (error?.name !== "AbortError") onError?.("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0443. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.");
+      } finally {
+        busy = false;
+        button2.disabled = false;
+      }
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    });
+    documentRef.body.append(dialog);
+    render();
+    dialog.showModal();
+    return dialog;
   }
 
   // src/ui/features/combina-blocks-editor.js
@@ -5544,11 +5641,11 @@
     render();
     return modal;
   }
-  function renderCombinaOverviews({ host, groups: groups2, thickness: thickness2, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onViewChange, onBlocks, onEdit, onOpen, onDissolve, onRename, onDelete }) {
+  function renderCombinaOverviews({ host, groups: groups2, thickness: thickness2, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
     if (!host) return;
     host.innerHTML = groups2.map((group) => `<article class="combina-overview">
     <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
-    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
+    <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>
       <div class="combina-actions"><button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</button><button type="button" class="button button-light" data-combo-rename-cancel>\u041E\u0442\u043C\u0435\u043D\u0430</button></div>
@@ -5594,6 +5691,7 @@
     });
     host.querySelectorAll("[data-combo-quick]").forEach((b) => b.addEventListener("click", () => onOpen(b.closest(".combina-quick-panel").dataset.moduleId, b.dataset.comboQuick)));
     host.querySelectorAll("[data-combo-blocks]").forEach((b) => b.addEventListener("click", () => onBlocks?.(b.dataset.comboBlocks)));
+    host.querySelectorAll("[data-combo-picture]").forEach((b) => b.addEventListener("click", () => onPicture?.(b.dataset.comboPicture)));
     host.querySelectorAll("[data-combo-quick-blocks]").forEach((b) => b.addEventListener("click", () => onBlocks?.(b.dataset.comboQuickBlocks, b.closest(".combina-quick-panel").dataset.moduleId)));
     host.querySelectorAll("[data-combo-view]").forEach((b) => b.addEventListener("click", () => onViewChange?.(b.dataset.comboView, b.dataset.mode)));
     host.querySelectorAll("[data-combo-rename-form]").forEach((form) => {
@@ -10011,6 +10109,34 @@ ${result.validation.errors.slice(0, 5).join("\n")}
         link.remove();
         later(() => windowRef.URL.revokeObjectURL(url), 1e3);
       },
+      /** SVG → PNG в размере width × height точек. */
+      svgToPng(svg, width, height) {
+        return new Promise((resolve, reject) => {
+          const image = new windowRef.Image();
+          image.onerror = () => reject(new Error("SVG image failed to load."));
+          image.onload = () => {
+            try {
+              const canvas = this.createCanvas(width, height);
+              canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+              canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("PNG is empty.")), "image/png");
+            } catch (error) {
+              reject(error);
+            }
+          };
+          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        });
+      },
+      /** Отправка файла через системное окно; null, если браузер так не умеет. */
+      fileSharer(type) {
+        const { navigator, File } = windowRef;
+        const pack2 = (blob, name2) => ({ files: [new File([blob], name2, { type })] });
+        try {
+          if (!navigator?.share || !navigator.canShare?.(pack2(new windowRef.Blob(["x"]), "x.png"))) return null;
+        } catch {
+          return null;
+        }
+        return (blob, name2) => navigator.share(pack2(blob, name2));
+      },
       readFileAsText(file) {
         if (typeof file.text === "function") return file.text();
         return new Promise((resolve, reject) => {
@@ -12231,6 +12357,27 @@ ${problems.join("\n")}
       return true;
     } });
   }
+  function openPicture(groupId, view = combinaViewModes.get(groupId) || "front") {
+    const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
+    if (!group) return;
+    const thickness2 = state.materialThickness_mm, outer = combinaOuterDimensions(group);
+    const views = {
+      "3d": () => ({ caption: "3D", svg: renderCombinaIsometric(group, { project: state, settings: drawerSlideCalculationSettings(state.drawerSlideSystem) }) }),
+      front: () => ({ caption: "\u0411\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", svg: renderCombinaSvg(group, { thickness: thickness2, geometry: combinaGeometry }) }),
+      fronts: () => ({ caption: "\u0421 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438", svg: renderCombinaFrontsSvg(group, { thickness: thickness2, geometry: combinaGeometry }) })
+    };
+    const subtitle = `${outer.width} \xD7 ${outer.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? " \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : ""}`;
+    openCombinaPicture({
+      documentRef: document,
+      group,
+      initial: view,
+      draw: (kind) => buildCombinaPicture({ title: [state.projectName, group.name].filter(Boolean).join(" \xB7 "), subtitle, views: (kind === "both" ? ["front", "fronts"] : [kind]).map((key) => views[key]()) }),
+      toPng: (picture) => browserIo.svgToPng(picture.svg, picture.pngWidth, picture.pngHeight),
+      save: (blob, name2) => browserIo.downloadBlob(blob, name2),
+      share: browserIo.fileSharer("image/png"),
+      onError: (message) => browserIo.alert(message)
+    });
+  }
   function openBlocks(groupId, selectedId = null) {
     const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
     if (!group) return;
@@ -12350,6 +12497,7 @@ ${broken.join("\n")}`);
       geometry: combinaGeometry,
       onEdit: openCombina,
       onBlocks: openBlocks,
+      onPicture: openPicture,
       onFronts: openCombinaFronts,
       renderFronts: (group) => renderCombinaFrontsSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry }),
       renderFrontTable: (group) => group.fronts ? renderFrontPartsTable(combinaFrontSummary(group)) : "",
@@ -13599,6 +13747,10 @@ ${broken.join("\n")}`);
         }
         if (action === "combina-fronts") {
           if (actual) openCombinaFronts(actual.id);
+          return;
+        }
+        if (action === "picture") {
+          if (actual) openPicture(actual.id, visualUi.view === "3d" ? "3d" : "front");
           return;
         }
         if (action === "blocks") {
