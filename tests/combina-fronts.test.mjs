@@ -231,7 +231,8 @@ test("closing planks are listed and drawn even before the facades are set up", (
     ["Планка на уголке у ступени", 40, 500], ["Планка на уголке верхняя", 600, 30], ["Планка на уголке верхняя", 600, 30]]);
   assert.equal(new Set(parts.map(part => part.id)).size, 5);
   const svg = renderCombinaFrontsSvg(group);
-  assert.ok(svg.includes(`>Боковая стенка ${depth + 20} × 1630<`) && svg.includes(">600 × 30<"));
+  assert.ok(svg.includes(`>${depth + 20} × 1630<`) && svg.includes(">600 × 30<"));
+  assert.doesNotMatch(svg, /Планка|стенка|Щит/);
 });
 
 test("materials are separate and reach the cutting only when asked", () => {

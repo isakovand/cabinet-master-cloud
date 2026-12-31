@@ -18,13 +18,12 @@ function sizeLabel(front, scale) {
 }
 
 const PLATE_FONT = 17, PLATE_PAD = 30;
-/** Планки, стенки и щиты уже своих подписей: бока и верх подписаны снаружи, щиты поверх. */
+/** Планки, стенки и щиты уже своих подписей: размеры боков и верха стоят снаружи, щиты поверх. */
 function plateLabel(part, scale) {
-  const { kind, x, y, w, h } = part.at, size = `${number(part.width_mm)} × ${number(part.height_mm)}`;
+  const { kind, x, y, w, h } = part.at, text = `${number(part.width_mm)} × ${number(part.height_mm)}`;
   const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
-  // В узком месте остаётся только размер; если и он не помещается, деталь есть в таблице.
-  const text = [`${part.name.replace(/ (горизонтальный|вертикальный|левая|правая|верхняя|у ступени)$/, "")} ${size}`, size].find(t => t.length * PLATE_FONT * .56 <= length * .96);
-  if (!text) return "";
+  // Названия есть в таблице, на схеме только размер. В совсем узком месте нет и его.
+  if (text.length * PLATE_FONT * .56 > length * .96) return "";
   const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
   const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
   return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text}</text>`;

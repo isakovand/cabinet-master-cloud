@@ -5253,10 +5253,9 @@
   var PLATE_FONT = 17;
   var PLATE_PAD = 30;
   function plateLabel(part, scale) {
-    const { kind, x, y, w, h } = part.at, size = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
+    const { kind, x, y, w, h } = part.at, text3 = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
     const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
-    const text3 = [`${part.name.replace(/ (горизонтальный|вертикальный|левая|правая|верхняя|у ступени)$/, "")} ${size}`, size].find((t) => t.length * PLATE_FONT * 0.56 <= length * 0.96);
-    if (!text3) return "";
+    if (text3.length * PLATE_FONT * 0.56 > length * 0.96) return "";
     const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
     const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
     return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text3}</text>`;
