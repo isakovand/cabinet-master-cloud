@@ -27,9 +27,12 @@ export async function importSeparateCloudProject(
       method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ document: value, importHash, source: 'file_import', ...(allowDuplicate ? { allowDuplicate: true } : {}) })
     });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || 'Не удалось импортировать проект.');
-    return body as ImportResult;
+    const body = await response.json().catch(() => null) as (Partial<ImportResult> & { error?: unknown }) | null;
+    if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : 'Не удалось импортировать проект.');
+    if (!body || typeof body.id !== 'string' || !body.id || typeof body.name !== 'string' || typeof body.deduplicated !== 'boolean') {
+      throw new Error('Не удалось получить результат импорта проекта.');
+    }
+    return { id: body.id, name: body.name, deduplicated: body.deduplicated };
   }, confirm);
   if (cancelled) return null;
   if (!result?.id || result.deduplicated) throw new Error('Не удалось создать отдельный проект.');

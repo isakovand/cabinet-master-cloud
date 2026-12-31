@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { importWithDuplicateConfirmation } from '../lib/project-import';
+import { importWithDuplicateConfirmation, importSeparateCloudProject } from '../lib/project-import';
 
 const document = { data: { projectName: 'Шкаф', modules: [] } };
 const duplicate = { id: 'old', name: 'Шкаф', deduplicated: true };
@@ -33,4 +33,11 @@ test('подтверждение повторного импорта созда�
   }, name => { assert.equal(name, 'Шкаф'); return true; });
   assert.deepEqual(calls, [false, true]);
   assert.deepEqual(result, { result: fresh, cancelled: false });
+});
+
+test('отдельный импорт сообщает об ошибке сервера или некорректном ответе', async () => {
+  await assert.rejects(importSeparateCloudProject(document, () => false,
+    async () => Response.json({ error: 'Ошибка сервера' }, { status: 400 })), /Ошибка сервера/);
+  await assert.rejects(importSeparateCloudProject(document, () => false,
+    async () => Response.json({ id: 'new', name: 'Шкаф' })), /Не удалось получить результат импорта проекта/);
 });
