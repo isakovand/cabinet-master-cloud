@@ -384,7 +384,7 @@ export function combinaBoardParts(group, project) {
     const beside = other => !other.module.empty && (flat ? near(cellEnd(cell), other.y) && overlapX(other, cell)
       : near(other.x, cell.x + cell.width) && other.y < cellEnd(cell) - 0.05 && cellEnd(other) > cell.y + 0.05);
     const owner = (cells.find(beside) ?? cells.find(other => !other.module.empty)).module.id;
-    return { id: `auto:${owner}:board:${board.id}`, moduleId: owner, name: flat ? "Планка горизонтальная" : "Планка вертикальная",
+    return { id: `auto:${owner}:board:${board.id}`, moduleId: owner, name: flat ? "Щит горизонтальный" : "Щит вертикальный",
       width_mm: boardDepth(group, cell.module), height_mm: round1(flat ? cell.width : cell.height), qty: 1,
       material: `${body ? "ЛДСП" : outer.name} ${round1(thickness)} мм`, cut: body || outer.cut, scope: "board" };
   });

@@ -2712,6 +2712,63 @@
     return lines.join("");
   }
 
+  // src/renderers/module-appearance.js
+  var palettes = [
+    ["gray", "\u0421\u0435\u0440\u044B\u0439", "#b4b6b8", "#69717a", "#ced3d8", "#eff1f3"],
+    ["graphite", "\u0413\u0440\u0430\u0444\u0438\u0442", "#646970", "#39404a", "#acb1bb", "#e2e5eb"],
+    ["ivory", "\u0421\u043B\u043E\u043D\u043E\u0432\u0430\u044F \u043A\u043E\u0441\u0442\u044C", "#e3dac6", "#9b8058", "#e6dac5", "#faf4e9"]
+  ];
+  function moduleAppearance(value) {
+    const style = value?.style === "matte" ? "matte" : "drawing";
+    const palette2 = palettes.some(([key]) => key === value?.palette) ? value.palette : "gray";
+    return { style, palette: palette2 };
+  }
+  var sequence = 0;
+  function modulePaint(value) {
+    const { style, palette: palette2 } = moduleAppearance(value);
+    const matte = style === "matte";
+    const [, , base, edge, side, top2] = palettes.find(([name2]) => name2 === palette2);
+    if (!matte) return {
+      ink: "#242d34",
+      edge,
+      side,
+      top: top2,
+      paper: "#fff",
+      back: top2,
+      rear: side,
+      defs: ""
+    };
+    const prefix = "cm-mat-" + ++sequence + "-";
+    const defs = [];
+    const tone = (amount) => {
+      const target = amount > 0 ? 255 : 0;
+      return "rgb(" + base.slice(1).match(/../g).map((hex) => {
+        const n = parseInt(hex, 16);
+        return Math.round(n + (target - n) * Math.abs(amount));
+      }).join(",") + ")";
+    };
+    function gradient(name2, stops, x = 1, y = 0) {
+      const id = prefix + name2;
+      defs.push(`<linearGradient id="${id}" x2="${x}" y2="${y}">${stops.map(([at, v]) => `<stop offset="${at}" stop-color="${tone(v)}"/>`).join("")}</linearGradient>`);
+      return "url(#" + id + ")";
+    }
+    const front = gradient("front", [[0, 0.35], [1, 0.08]], 0.7, 1);
+    return {
+      ink: "#242b31",
+      outline: tone(-0.56),
+      paper: front,
+      edge: front,
+      side: gradient("side", [[0, -0.14], [1, -0.29]]),
+      inner: gradient("inner", [[0, -0.08], [0.84, -0.28], [1, -0.51]]),
+      top: gradient("top", [[0, 0.34], [1, 0.12]], 0.5, 1),
+      back: gradient("back", [[0, -0.57], [0.44, -0.26], [1, -0.16]], 0, 1),
+      rear: gradient("rear", [[0, -0.42], [1, -0.1]], 0, 1),
+      floor: gradient("floor", [[0, -0.49], [0.48, -0.06], [1, 0.21]], -0.08, 1),
+      defs: "<defs>" + defs.join("") + "</defs>"
+    };
+  }
+  var BOARD_PAINT = Object.freeze({ top: "#e3c49a", side: "#b98d5a", edge: "#c99a63", ink: "#6f4e2a" });
+
   // src/renderers/combina-svg.js
   function combinaTrimGeometry(group) {
     if (!group?.trim?.enabled) return null;
@@ -2787,7 +2844,7 @@
       };
       if (m.board) {
         const setback = combinaSetback(group, m);
-        lines.push(rect(x, y, w, slotH, `data-part="board"${setback ? ` data-setback="${setback}"` : ""} fill="${drillingSheet ? "#eceeee" : m.id === selectedId ? "#9fc7b4" : "#c9b394"}" stroke="#3d4547" stroke-width=".7"`));
+        lines.push(rect(x, y, w, slotH, `data-part="board"${setback ? ` data-setback="${setback}"` : ""} fill="${drillingSheet ? "#eceeee" : m.id === selectedId ? "#9fc7b4" : BOARD_PAINT.edge}" stroke="${drillingSheet ? "#a3a7aa" : BOARD_PAINT.ink}" stroke-width=".7"`));
         continue;
       }
       if (m.empty) {
@@ -2888,7 +2945,7 @@
       const on = selection.has(cell.module.id);
       if (cell.module.board) {
         const x2 = cell.x * scale, y2 = cell.y * scale, w2 = cell.width * scale, h2 = cell.height * scale, px2 = Math.max(0, 22 - w2) / 2, py = Math.max(0, 22 - h2) / 2;
-        lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="\u041F\u043B\u0430\u043D\u043A\u0430, ${cell.width} \xD7 ${cell.height} \u043C\u043C">` + rect(x2 - px2, y2 - py, w2 + 2 * px2, h2 + 2 * py, 'fill="transparent" stroke="none" pointer-events="all"') + (on ? rect(x2 - 2, y2 - 2, w2 + 4, h2 + 4, 'fill="#16806f" stroke="#16806f" stroke-width="2" pointer-events="none"') : "") + "</g>");
+        lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="\u0429\u0438\u0442, ${cell.width} \xD7 ${cell.height} \u043C\u043C">` + rect(x2 - px2, y2 - py, w2 + 2 * px2, h2 + 2 * py, 'fill="transparent" stroke="none" pointer-events="all"') + (on ? rect(x2 - 2, y2 - 2, w2 + 4, h2 + 4, 'fill="#16806f" stroke="#16806f" stroke-width="2" pointer-events="none"') : "") + "</g>");
         continue;
       }
       const x = cell.x * scale, y = cell.y * scale, w = cell.width * scale, h = cell.height * scale, r = Math.min(13, w / 4, h / 4);
@@ -3860,7 +3917,7 @@
       return {
         id: `auto:${owner}:board:${board2.id}`,
         moduleId: owner,
-        name: flat ? "\u041F\u043B\u0430\u043D\u043A\u0430 \u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u0430\u044F" : "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u0430\u044F",
+        name: flat ? "\u0429\u0438\u0442 \u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0429\u0438\u0442 \u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439",
         width_mm: boardDepth(group, cell.module),
         height_mm: round1(flat ? cell.width : cell.height),
         qty: 1,
@@ -3897,62 +3954,6 @@
         notes.push({ moduleId: module.id, text: `\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u0438 \u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u0444\u0430\u0441\u0430\u0434 ${inner.thickness_mm} \u043C\u043C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 ${round1(depth)} \u043C\u043C.` });
     }
     return notes;
-  }
-
-  // src/renderers/module-appearance.js
-  var palettes = [
-    ["gray", "\u0421\u0435\u0440\u044B\u0439", "#b4b6b8", "#69717a", "#ced3d8", "#eff1f3"],
-    ["graphite", "\u0413\u0440\u0430\u0444\u0438\u0442", "#646970", "#39404a", "#acb1bb", "#e2e5eb"],
-    ["ivory", "\u0421\u043B\u043E\u043D\u043E\u0432\u0430\u044F \u043A\u043E\u0441\u0442\u044C", "#e3dac6", "#9b8058", "#e6dac5", "#faf4e9"]
-  ];
-  function moduleAppearance(value) {
-    const style = value?.style === "matte" ? "matte" : "drawing";
-    const palette2 = palettes.some(([key]) => key === value?.palette) ? value.palette : "gray";
-    return { style, palette: palette2 };
-  }
-  var sequence = 0;
-  function modulePaint(value) {
-    const { style, palette: palette2 } = moduleAppearance(value);
-    const matte = style === "matte";
-    const [, , base, edge, side, top2] = palettes.find(([name2]) => name2 === palette2);
-    if (!matte) return {
-      ink: "#242d34",
-      edge,
-      side,
-      top: top2,
-      paper: "#fff",
-      back: top2,
-      rear: side,
-      defs: ""
-    };
-    const prefix = "cm-mat-" + ++sequence + "-";
-    const defs = [];
-    const tone = (amount) => {
-      const target = amount > 0 ? 255 : 0;
-      return "rgb(" + base.slice(1).match(/../g).map((hex) => {
-        const n = parseInt(hex, 16);
-        return Math.round(n + (target - n) * Math.abs(amount));
-      }).join(",") + ")";
-    };
-    function gradient(name2, stops, x = 1, y = 0) {
-      const id = prefix + name2;
-      defs.push(`<linearGradient id="${id}" x2="${x}" y2="${y}">${stops.map(([at, v]) => `<stop offset="${at}" stop-color="${tone(v)}"/>`).join("")}</linearGradient>`);
-      return "url(#" + id + ")";
-    }
-    const front = gradient("front", [[0, 0.35], [1, 0.08]], 0.7, 1);
-    return {
-      ink: "#242b31",
-      outline: tone(-0.56),
-      paper: front,
-      edge: front,
-      side: gradient("side", [[0, -0.14], [1, -0.29]]),
-      inner: gradient("inner", [[0, -0.08], [0.84, -0.28], [1, -0.51]]),
-      top: gradient("top", [[0, 0.34], [1, 0.12]], 0.5, 1),
-      back: gradient("back", [[0, -0.57], [0.44, -0.26], [1, -0.16]], 0, 1),
-      rear: gradient("rear", [[0, -0.42], [1, -0.1]], 0, 1),
-      floor: gradient("floor", [[0, -0.49], [0.48, -0.06], [1, 0.21]], -0.08, 1),
-      defs: "<defs>" + defs.join("") + "</defs>"
-    };
   }
 
   // src/renderers/module-isometric.js
@@ -4264,7 +4265,7 @@
         const setback2 = combinaSetback(group, module), near2 = setback2 - (module.board.flush && !setback2 ? boardFrontThickness(group) : 0), far = setback2 + module.depth_mm;
         const at = (x2, y2, z) => [round1(x2 + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x2 + y2 - height - DEPTH_SLOPE * z)];
         const face = (coords) => coords.map((c) => at(...c).join(",")).join(" ");
-        const { x, y } = cell, X = x + w, Y = y + h, paint = modulePaint(project.moduleAppearance), active2 = selection ? selection.has(module.id) : module.id === selectedId;
+        const { x, y } = cell, X = x + w, Y = y + h, paint = BOARD_PAINT, active2 = selection ? selection.has(module.id) : module.id === selectedId;
         for (const corner of [[x, y, near2], [X, Y, near2], [X, y, far], [x, y, far]]) {
           const [u, v] = at(...corner);
           xMin = Math.min(xMin, u);
@@ -4272,7 +4273,7 @@
           yMin = Math.min(yMin, v);
           yMax = Math.max(yMax, v);
         }
-        lines.push(`<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u041F\u043B\u0430\u043D\u043A\u0430"` : ""} stroke="${active2 ? "#16806f" : paint.outline || paint.ink}" stroke-width="${active2 ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near2], [X, y, near2], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near2], [X, Y, near2], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near2], [X, y, near2], [X, Y, near2], [x, Y, near2]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+        lines.push(`<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u0429\u0438\u0442"` : ""} stroke="${active2 ? "#16806f" : paint.ink}" stroke-width="${active2 ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near2], [X, y, near2], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near2], [X, Y, near2], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near2], [X, y, near2], [X, Y, near2], [x, Y, near2]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
         continue;
       }
       if (module.empty) {
@@ -4523,7 +4524,7 @@
   }
   function validateBlocks(blocks, thickness2 = 17) {
     const min = 2 * (Number(thickness2) || 17), errors = [];
-    if (new Set(blocks.filter((b) => b.board).map((b) => b.board.id)).size !== blocks.filter((b) => b.board).length) errors.push("\u041D\u043E\u043C\u0435\u0440\u0430 \u043F\u043B\u0430\u043D\u043E\u043A \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0442\u0441\u044F.");
+    if (new Set(blocks.filter((b) => b.board).map((b) => b.board.id)).size !== blocks.filter((b) => b.board).length) errors.push("\u041D\u043E\u043C\u0435\u0440\u0430 \u0449\u0438\u0442\u043E\u0432 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0442\u0441\u044F.");
     if (!blocks.some((b) => !b.empty)) errors.push("\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u0434\u043E\u043B\u0436\u0435\u043D \u043E\u0441\u0442\u0430\u0432\u0430\u0442\u044C\u0441\u044F \u0445\u043E\u0442\u044F \u0431\u044B \u043E\u0434\u0438\u043D \u043A\u043E\u0440\u043F\u0443\u0441.");
     if (blocks.length > COMBINA_BLOCKS_MAX) errors.push(`\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u043D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 ${COMBINA_BLOCKS_MAX} \u0431\u043B\u043E\u043A\u043E\u0432.`);
     const sections = layoutSections(blocks);
@@ -4533,7 +4534,7 @@
     for (const block of blocks) {
       const w = block.w, h = round1(blockBodyHeight(block) - extensionOf(block));
       if (block.empty ? w > 0 && h > 0 : w > min && h > min) continue;
-      errors.push(`${block.board ? "\u041F\u043B\u0430\u043D\u043A\u0430" : block.empty ? "\u041F\u0440\u043E\u0451\u043C" : block.id}: ${w} \xD7 ${h} \u043C\u043C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u0430\u043B\u043E, ${block.empty ? "\u0440\u0430\u0437\u043C\u0435\u0440 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F" : `\u043D\u0443\u0436\u043D\u043E \u0431\u043E\u043B\u044C\u0448\u0435 ${min} \u043C\u043C`}.`);
+      errors.push(`${block.board ? "\u0429\u0438\u0442" : block.empty ? "\u041F\u0440\u043E\u0451\u043C" : block.id}: ${w} \xD7 ${h} \u043C\u043C \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u0430\u043B\u043E, ${block.empty ? "\u0440\u0430\u0437\u043C\u0435\u0440 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F" : `\u043D\u0443\u0436\u043D\u043E \u0431\u043E\u043B\u044C\u0448\u0435 ${min} \u043C\u043C`}.`);
     }
     return errors;
   }
@@ -4692,6 +4693,7 @@
 
   // src/ui/features/combina-blocks-editor.js
   var PARTS_MAX = 6;
+  var BOARD_THICKNESSES = [16, 18, 22, 25, 38];
   var mm2 = (value) => String(round1(value)).replace(".", ",");
   var blockWord = (n) => n % 10 === 1 && n % 100 !== 11 ? "\u0431\u043B\u043E\u043A" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "\u0431\u043B\u043E\u043A\u0430" : "\u0431\u043B\u043E\u043A\u043E\u0432";
   function splitSizes(total, count2, fixed = []) {
@@ -4762,7 +4764,7 @@
       while (used.has(`p${n}`)) n += 1;
       const valid = board2.thickness > 0 && board2.depth > 0;
       const next = valid ? addBoard(blocks, selected, board2.side, { ...board2, id: `p${n}`, key: `board:p${n}` }) : null;
-      return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness2) : [valid ? "\u0417\u0434\u0435\u0441\u044C \u043F\u043B\u0430\u043D\u043A\u0430 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F." : "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u043E\u043B\u0449\u0438\u043D\u0443 \u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u043F\u043B\u0430\u043D\u043A\u0438."] };
+      return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness2) : [valid ? "\u0417\u0434\u0435\u0441\u044C \u0449\u0438\u0442 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F." : "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u043E\u043B\u0449\u0438\u043D\u0443 \u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u0449\u0438\u0442\u0430."] };
     }
     const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C." : `\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u043C: \u041B\u0414\u0421\u041F ${mm2(size)} \u043C\u043C.` : group.fronts?.outer.cut ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438." : "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043F\u043B\u0430\u043D\u043E\u043A. \u0412 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043F\u043E\u0439\u0434\u0451\u0442, \u0435\u0441\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0435\u0433\u043E \u0434\u043B\u044F \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.";
     const choice2 = (attr, value, label, on, disabled = false) => `<button type="button" ${attr}="${value}" aria-pressed="${on}"${disabled ? " disabled" : ""}>${label}</button>`;
@@ -4795,7 +4797,7 @@
       const items = chosen(), rect = selectionRect(blocks, selected);
       if (board2) {
         const flat = board2.side === "top" || board2.side === "bottom";
-        return `<h3>\u041F\u043B\u0430\u043D\u043A\u0430 ${mm2(flat ? rect.w : rect.h)} \u043C\u043C</h3>
+        return `<h3>\u0429\u0438\u0442 ${mm2(flat ? rect.w : rect.h)} \u043C\u043C</h3>
         <div class="vc-field"><span id="cb-side">\u0421 \u043A\u0430\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0431\u043B\u043E\u043A\u043E\u0432</span><div class="ds-counts cf-four" role="group" aria-labelledby="cb-side">${[["top", "\u0421\u0432\u0435\u0440\u0445\u0443"], ["bottom", "\u0421\u043D\u0438\u0437\u0443"], ["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]].map(([v, l]) => choice2("data-cb-side", v, l, board2.side === v, v === "bottom" && isFloorBlock(rect))).join("")}</div></div>
         <div class="vc-dimensions cb-pair">${field2("board-thickness", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", board2.thickness)}${field2("board-depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", board2.depth)}</div>
         ${boardFields(board2)}
@@ -4804,11 +4806,11 @@
       }
       if (items.length === 1 && items[0].board) {
         const b = items[0], flat = b.board.dir === "h";
-        return `<h3>\u041F\u043B\u0430\u043D\u043A\u0430 ${flat ? "\u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u0430\u044F" : "\u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u0430\u044F"} \xB7 ${mm2(flat ? b.w : b.h)} \u043C\u043C</h3>
+        return `<h3>\u0429\u0438\u0442 ${flat ? "\u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439"} \xB7 ${mm2(flat ? b.w : b.h)} \u043C\u043C</h3>
         <div class="vc-dimensions cb-pair">${field2(flat ? "slot-height" : "width", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", flat ? b.h : b.w)}${field2("depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", b.depth)}</div>
-        ${boardFields({ ...b.board, align: b.align, depth: b.depth })}
+        ${boardFields({ ...b.board, align: b.align, depth: b.depth, thickness: flat ? b.h : b.w })}
         <p class="vc-hint">${boardHint(b.board, flat ? b.h : b.w)}</p>
-        <div class="cb-actions">${button2("board-remove", "\u0423\u0431\u0440\u0430\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0443")}${button2("clear", "\u0421\u043D\u044F\u0442\u044C \u0432\u044B\u0431\u043E\u0440")}</div>`;
+        <div class="cb-actions">${button2("board-remove", "\u0423\u0431\u0440\u0430\u0442\u044C \u0449\u0438\u0442")}${button2("clear", "\u0421\u043D\u044F\u0442\u044C \u0432\u044B\u0431\u043E\u0440")}</div>`;
       }
       if (split2) {
         const { sizes } = splitResult(), wide = split2.axis === "x";
@@ -4826,15 +4828,17 @@
       return `<h3>${title}</h3>
       ${rect ? "" : '<p class="vc-hint">\u0412\u043C\u0435\u0441\u0442\u0435 \u044D\u0442\u0438 \u0431\u043B\u043E\u043A\u0438 \u043D\u0435 \u0434\u0430\u044E\u0442 \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439 \u0438\u043B\u0438 \u0441\u043D\u0438\u043C\u0438\u0442\u0435 \u043B\u0438\u0448\u043D\u0438\u0439.</p>'}
       <div class="cb-actions">${button2("merge", "\u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C", { disabled: !rect || !!one })}${button2("split", "\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043D\u0430\u2026", { primary: true, disabled: !rect })}</div>
-      <div class="cb-actions">${button2("board", "+ \u041F\u043B\u0430\u043D\u043A\u0430", { disabled: !rect })}</div>
+      <div class="cb-actions">${button2("board", "+ \u0429\u0438\u0442", { disabled: !rect })}</div>
       ${one ? `<div class="vc-dimensions cb-pair">${field2("width", "\u0428\u0438\u0440\u0438\u043D\u0430, \u043C\u043C", one.w)}${field2("height", "\u0412\u044B\u0441\u043E\u0442\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043C\u043C", blockBodyHeight(one))}</div>
         <label class="vc-check"><input type="checkbox" data-cb-empty${one.empty ? " checked" : ""}> \u041F\u0440\u043E\u0451\u043C, \u0431\u0435\u0437 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</label>
         <p class="vc-hint">\u0427\u0442\u043E\u0431\u044B \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C, \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0435\u0449\u0451 \u0438 \u043D\u0430 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439 \u0431\u043B\u043E\u043A.</p>` : ""}
       ${depthFields(items)}
       <div class="cb-actions">${button2("clear", "\u0421\u043D\u044F\u0442\u044C \u0432\u044B\u0431\u043E\u0440")}</div>`;
     }
+    const usualThickness = (material) => material === "body" ? bodyThickness : frontThickness;
     function boardFields(b) {
-      return `<div class="vc-field"><span id="cb-material">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice2("data-cb-material", "front", "\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B", b.material !== "body")}${choice2("data-cb-material", "body", "\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441", b.material === "body")}</div></div>
+      return `<div class="ds-counts cb-counts" role="group" aria-label="\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0449\u0438\u0442\u0430, \u043C\u043C">${BOARD_THICKNESSES.map((t) => choice2("data-cb-thickness", t, t, Math.abs(b.thickness - t) < 0.05)).join("")}</div>
+      <div class="vc-field"><span id="cb-material">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice2("data-cb-material", "front", "\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B", b.material !== "body")}${choice2("data-cb-material", "body", "\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441", b.material === "body")}</div></div>
       ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice2("data-cb-align", "front", "\u041F\u043E \u043B\u0438\u0446\u0443", b.align !== "back")}${choice2("data-cb-align", "back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439", b.align === "back")}</div></div>` : ""}
       ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm2(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
     }
@@ -4942,7 +4946,7 @@
         const next = removeBoard(blocks, chosen()[0].key);
         if (next) change(next, []);
         else {
-          message = "\u041F\u043B\u0430\u043D\u043A\u0443 \u043D\u0435 \u0443\u0431\u0440\u0430\u0442\u044C: \u0440\u044F\u0434\u043E\u043C \u0441 \u043D\u0435\u0439 \u043D\u0435\u0442 \u0440\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0440\u0430\u044F. \u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u0435 \u0435\u0451 \u0441 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u043C\u0438 \u0431\u043B\u043E\u043A\u0430\u043C\u0438.";
+          message = "\u0429\u0438\u0442 \u043D\u0435 \u0443\u0431\u0440\u0430\u0442\u044C: \u0440\u044F\u0434\u043E\u043C \u0441 \u043D\u0438\u043C \u043D\u0435\u0442 \u0440\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0440\u0430\u044F. \u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u0435 \u0435\u0433\u043E \u0441 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u043C\u0438 \u0431\u043B\u043E\u043A\u0430\u043C\u0438.";
           refresh();
         }
       },
@@ -4967,9 +4971,11 @@
         refresh();
       } else if (target.dataset.cbSide) editBoard({ side: target.dataset.cbSide });
       else if (target.dataset.cbMaterial) {
-        const body = target.dataset.cbMaterial === "body";
-        editBoard({ material: target.dataset.cbMaterial, thickness: body ? bodyThickness : frontThickness });
-      } else if (target.dataset.cbAlign && (board2 || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
+        const { cbMaterial: material } = target.dataset, item2 = chosen()[0], now = board2 ?? { material: item2.board.material, thickness: item2.board.dir === "h" ? item2.h : item2.w };
+        const usual = Math.abs(now.thickness - usualThickness(now.material)) < 0.05;
+        editBoard({ material, ...usual ? { thickness: usualThickness(material) } : {} });
+      } else if (target.dataset.cbThickness) editBoard({ thickness: Number(target.dataset.cbThickness) });
+      else if (target.dataset.cbAlign && (board2 || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
       else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
       else if (target.dataset.cbAxis) {
         split2 = { ...split2, axis: target.dataset.cbAxis, fixed: [] };
@@ -5050,7 +5056,7 @@
     for (const cell of cells) {
       const body = cell.bodyHeight ?? cell.height;
       if (cell.module.board) {
-        out.push(box(cell.x, cell.y, cell.width, cell.height, 'data-part="board" fill="#c9b394" stroke="#3d4547" stroke-width=".7"'));
+        out.push(box(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${BOARD_PAINT.edge}" stroke="${BOARD_PAINT.ink}" stroke-width=".7"`));
         continue;
       }
       if (cell.module.empty) {
@@ -5150,7 +5156,7 @@
     const list = issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
     if (pdf) return `${table}${list}<p class="pdf-footer-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p>`;
     const count2 = rows.reduce((sum, row) => sum + row.qty, 0);
-    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => row.scope === "board") && !problems.length ? "\u041F\u043B\u0430\u043D\u043A\u0438" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
+    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => row.scope === "board") && !problems.length ? "\u0429\u0438\u0442\u044B" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
   }
   function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {
     documentRef.querySelector(".combina-fronts-dialog")?.remove();
@@ -12825,7 +12831,7 @@ ${broken.join("\n")}`);
   }
   function combinaFrontsPdfPage(group) {
     if (!group.fronts && !group.boards) return "";
-    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts ? "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438" : "\u041F\u043B\u0430\u043D\u043A\u0438"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style>${group.fronts ? `<div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>` : ""}${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
+    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts ? "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438" : "\u0429\u0438\u0442\u044B"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style>${group.fronts ? `<div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>` : ""}${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
   }
   function buildProjectPdfHtml(options = state.pdfSettings) {
     const settings = sanitizePdfSettings(options);

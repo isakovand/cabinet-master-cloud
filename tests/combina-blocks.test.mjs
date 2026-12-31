@@ -7,6 +7,7 @@ import { alignedCell, combinaFrontParts, frontCutParts, planCombinaFronts } from
 import { sanitizeFrontSettings } from "../src/domain/combina-front-settings.js";
 import { renderCombinaSvg, combinaTrimGeometry } from "../src/renderers/combina-svg.js";
 import { renderCombinaIsometric } from "../src/renderers/combina-isometric.js";
+import { BOARD_PAINT } from "../src/renderers/module-appearance.js";
 import { splitSizes } from "../src/ui/features/combina-blocks-editor.js";
 
 const T = 17;
@@ -220,13 +221,13 @@ test("планка под верхним рядом забирает толщи�
   assert.deepEqual([next.free, next.height, next.width, next.boards.length, next.voids.length], [true, 2315, 1800, 1, 0]);
   const project = { materialThickness_mm: T, modules: result.modules, combinaVoids: result.voids };
   const [part] = combinaFrontParts(next, project, {});
-  assert.deepEqual([part.name, part.width_mm, part.height_mm, part.material, part.cut, part.moduleId], ["Планка горизонтальная", 550, 1200, "Фасад 18 мм", false, "m3"]);
+  assert.deepEqual([part.name, part.width_mm, part.height_mm, part.material, part.cut, part.moduleId], ["Щит горизонтальный", 550, 1200, "Фасад 18 мм", false, "m3"]);
   assert.equal(frontCutParts(project, {}).length, 0);
   result.voids[0].board = { ...result.voids[0].board, material: "body", flush: true };
   const [cut] = frontCutParts(project, {});
   assert.deepEqual([cut.width_mm, cut.material], [568, "ЛДСП 18 мм"]);
-  assert.match(renderCombinaSvg(next), /data-part="board"/);
-  assert.match(renderCombinaIsometric(next, { project: { ...project, backPanelThickness_mm: 3 }, settings: {} }), /data-part="board"/);
+  assert.match(renderCombinaSvg(next), new RegExp(`data-part="board" fill="${BOARD_PAINT.edge}"`));
+  assert.match(renderCombinaIsometric(next, { project: { ...project, backPanelThickness_mm: 3 }, settings: {} }), new RegExp(`data-part="board"[\\s\\S]*fill="${BOARD_PAINT.top}"`));
 });
 
 test("сдвиг стыка переносит планку, не меняя её толщину", () => {

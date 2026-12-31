@@ -2,7 +2,7 @@ import { renderAdjustableLegIso } from "./adjustable-leg.js";
 import { combinaSetback } from "../domain/combina.js";
 import { boardFrontThickness } from "../domain/combina-fronts.js";
 import { combinaTrimGeometry, trimOutline } from "./combina-svg.js";
-import { modulePaint } from "./module-appearance.js";
+import { BOARD_PAINT, modulePaint } from "./module-appearance.js";
 import { renderModuleIsometric } from "./module-isometric.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
@@ -83,12 +83,12 @@ export function renderCombinaIsometric(group, {
       const setback = combinaSetback(group, module), near = setback - (module.board.flush && !setback ? boardFrontThickness(group) : 0), far = setback + module.depth_mm;
       const at = (x, y, z) => [round1(x + DEPTH_SHIFT * z), round1(FRONT_SLOPE * x + y - height - DEPTH_SLOPE * z)];
       const face = coords => coords.map(c => at(...c).join(",")).join(" ");
-      const { x, y } = cell, X = x + w, Y = y + h, paint = modulePaint(project.moduleAppearance), active = selection ? selection.has(module.id) : module.id === selectedId;
+      const { x, y } = cell, X = x + w, Y = y + h, paint = BOARD_PAINT, active = selection ? selection.has(module.id) : module.id === selectedId;
       for (const corner of [[x, y, near], [X, Y, near], [X, y, far], [x, y, far]]) {
         const [u, v] = at(...corner);
         xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v);
       }
-      lines.push(`<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Планка"` : ""} stroke="${active ? "#16806f" : paint.outline || paint.ink}" stroke-width="${active ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near], [X, y, near], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near], [X, Y, near], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near], [X, y, near], [X, Y, near], [x, Y, near]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
+      lines.push(`<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Щит"` : ""} stroke="${active ? "#16806f" : paint.ink}" stroke-width="${active ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near], [X, y, near], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near], [X, Y, near], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near], [X, y, near], [X, Y, near], [x, Y, near]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
       continue;
     }
     if(module.empty){

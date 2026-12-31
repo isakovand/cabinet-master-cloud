@@ -24,7 +24,7 @@ export function renderFrontPartsTable({ rows, problems = [], notes = [] }, { pdf
   const list = issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
   if (pdf) return `${table}${list}<p class="pdf-footer-note">Размеры готовых деталей, кромка не вычтена.</p>`;
   const count = rows.reduce((sum, row) => sum + row.qty, 0);
-  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => row.scope === "board") && !problems.length ? "Планки" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
+  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => row.scope === "board") && !problems.length ? "Щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
 }
 
 export function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown } = {}) {

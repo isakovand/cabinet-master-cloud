@@ -47,3 +47,6 @@ export function modulePaint(value) {
     defs:"<defs>"+defs.join("")+"</defs>"
   };
 }
+
+/** Щит между корпусами: древесный тон, чтобы не сливался с корпусами при любой их окраске. */
+export const BOARD_PAINT = Object.freeze({ top: "#e3c49a", side: "#b98d5a", edge: "#c99a63", ink: "#6f4e2a" });

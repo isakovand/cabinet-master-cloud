@@ -1488,7 +1488,7 @@ function buildModulePdfPage(module) {
 
 function combinaFrontsPdfPage(group){
   if(!group.fronts&&!group.boards)return "";
-  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":"Планки"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style>${group.fronts?`<div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>`:""}${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
+  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":"Щиты"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style>${group.fronts?`<div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>`:""}${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
 }
 
 function buildProjectPdfHtml(options = state.pdfSettings) {

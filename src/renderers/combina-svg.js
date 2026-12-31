@@ -6,6 +6,7 @@ import { renderDrillingAnnotations } from "./drilling-annotations.js";
 import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
+import { BOARD_PAINT } from "./module-appearance.js";
 import { TRIM_SIDE_DEFAULTS, combinaSetback, combinaTrimEdges } from "../domain/combina.js";
 
 // Shared visual trim geometry: these are display-only face rectangles,
@@ -83,7 +84,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
     };
     if(m.board){
       const setback=combinaSetback(group,m);
-      lines.push(rect(x,y,w,slotH,`data-part="board"${setback?` data-setback="${setback}"`:""} fill="${drillingSheet?"#eceeee":m.id===selectedId?"#9fc7b4":"#c9b394"}" stroke="#3d4547" stroke-width=".7"`));
+      lines.push(rect(x,y,w,slotH,`data-part="board"${setback?` data-setback="${setback}"`:""} fill="${drillingSheet?"#eceeee":m.id===selectedId?"#9fc7b4":BOARD_PAINT.edge}" stroke="${drillingSheet?"#a3a7aa":BOARD_PAINT.ink}" stroke-width=".7"`));
       continue;
     }
     if(m.empty){
@@ -186,7 +187,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
     if(cell.module.board) {
       // A board is thinner than a finger: its touch area extends to both sides.
       const x=cell.x*scale,y=cell.y*scale,w=cell.width*scale,h=cell.height*scale,px=Math.max(0,22-w)/2,py=Math.max(0,22-h)/2;
-      lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="Планка, ${cell.width} × ${cell.height} мм">`
+      lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="Щит, ${cell.width} × ${cell.height} мм">`
         +rect(x-px,y-py,w+2*px,h+2*py,'fill="transparent" stroke="none" pointer-events="all"')+(on?rect(x-2,y-2,w+4,h+4,'fill="#16806f" stroke="#16806f" stroke-width="2" pointer-events="none"'):"")+"</g>");
       continue;
     }

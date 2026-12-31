@@ -1,6 +1,7 @@
 import { innerSets, planCombinaFronts } from "../domain/combina-fronts.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
+import { BOARD_PAINT } from "./module-appearance.js";
 import { combinaTrimGeometry, trimOutline } from "./combina-svg.js";
 
 const number = value => String(round1(value)).replace(".", ",");
@@ -26,7 +27,7 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
   const cells = group.columns.flatMap(column => column.cells);
   for (const cell of cells) {
     const body = cell.bodyHeight ?? cell.height;
-    if (cell.module.board) { out.push(box(cell.x, cell.y, cell.width, cell.height, 'data-part="board" fill="#c9b394" stroke="#3d4547" stroke-width=".7"')); continue; }
+    if (cell.module.board) { out.push(box(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${BOARD_PAINT.edge}" stroke="${BOARD_PAINT.ink}" stroke-width=".7"`)); continue; }
     if (cell.module.empty) { out.push(box(cell.x, cell.y, cell.width, body, 'fill="none" stroke="#a3a7aa" stroke-dasharray="4 4"')); continue; }
     out.push(box(cell.x, cell.y, cell.width, body, 'fill="#ecebe4" stroke="#8b918b"'));
     if (cell.base_mm) out.push(box(cell.x, cell.y + body, cell.width, cell.base_mm, 'fill="#cfd2cd" stroke="none"'));

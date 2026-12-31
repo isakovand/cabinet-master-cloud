@@ -7,6 +7,7 @@ import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
 
 const PARTS_MAX = 6;
+const BOARD_THICKNESSES = [16, 18, 22, 25, 38];
 const mm = value => String(round1(value)).replace(".", ",");
 const blockWord = n => n % 10 === 1 && n % 100 !== 11 ? "блок" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "блока" : "блоков";
 
@@ -64,7 +65,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     let n = 1; while (used.has(`p${n}`)) n += 1;
     const valid = board.thickness > 0 && board.depth > 0;
     const next = valid ? addBoard(blocks, selected, board.side, { ...board, id: `p${n}`, key: `board:p${n}` }) : null;
-    return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness) : [valid ? "Здесь планка не помещается." : "Введите толщину и глубину планки."] };
+    return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness) : [valid ? "Здесь щит не помещается." : "Введите толщину и глубину щита."] };
   }
   const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "Попадёт в раскрой вместе с корпусом." : `Попадёт в раскрой отдельным материалом: ЛДСП ${mm(size)} мм.`
     : group.fronts?.outer.cut ? "Попадёт в раскрой вместе с фасадами." : "Попадёт в список фасадов и планок. В раскрой пойдёт, если включить его для материала фасадов.";
@@ -91,7 +92,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     const items = chosen(), rect = selectionRect(blocks, selected);
     if (board) {
       const flat = board.side === "top" || board.side === "bottom";
-      return `<h3>Планка ${mm(flat ? rect.w : rect.h)} мм</h3>
+      return `<h3>Щит ${mm(flat ? rect.w : rect.h)} мм</h3>
         <div class="vc-field"><span id="cb-side">С какой стороны выбранных блоков</span><div class="ds-counts cf-four" role="group" aria-labelledby="cb-side">${[["top", "Сверху"], ["bottom", "Снизу"], ["left", "Слева"], ["right", "Справа"]].map(([v, l]) => choice("data-cb-side", v, l, board.side === v, v === "bottom" && isFloorBlock(rect))).join("")}</div></div>
         <div class="vc-dimensions cb-pair">${field("board-thickness", "Толщина, мм", board.thickness)}${field("board-depth", "Глубина, мм", board.depth)}</div>
         ${boardFields(board)}
@@ -100,11 +101,11 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     }
     if (items.length === 1 && items[0].board) {
       const b = items[0], flat = b.board.dir === "h";
-      return `<h3>Планка ${flat ? "горизонтальная" : "вертикальная"} · ${mm(flat ? b.w : b.h)} мм</h3>
+      return `<h3>Щит ${flat ? "горизонтальный" : "вертикальный"} · ${mm(flat ? b.w : b.h)} мм</h3>
         <div class="vc-dimensions cb-pair">${field(flat ? "slot-height" : "width", "Толщина, мм", flat ? b.h : b.w)}${field("depth", "Глубина, мм", b.depth)}</div>
-        ${boardFields({ ...b.board, align: b.align, depth: b.depth })}
+        ${boardFields({ ...b.board, align: b.align, depth: b.depth, thickness: flat ? b.h : b.w })}
         <p class="vc-hint">${boardHint(b.board, flat ? b.h : b.w)}</p>
-        <div class="cb-actions">${button("board-remove", "Убрать планку")}${button("clear", "Снять выбор")}</div>`;
+        <div class="cb-actions">${button("board-remove", "Убрать щит")}${button("clear", "Снять выбор")}</div>`;
     }
     if (split) {
       const { sizes } = splitResult(), wide = split.axis === "x";
@@ -123,15 +124,17 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     return `<h3>${title}</h3>
       ${rect ? "" : '<p class="vc-hint">Вместе эти блоки не дают прямоугольник. Добавьте соседний или снимите лишний.</p>'}
       <div class="cb-actions">${button("merge", "Объединить", { disabled: !rect || !!one })}${button("split", "Разбить на…", { primary: true, disabled: !rect })}</div>
-      <div class="cb-actions">${button("board", "+ Планка", { disabled: !rect })}</div>
+      <div class="cb-actions">${button("board", "+ Щит", { disabled: !rect })}</div>
       ${one ? `<div class="vc-dimensions cb-pair">${field("width", "Ширина, мм", one.w)}${field("height", "Высота корпуса, мм", blockBodyHeight(one))}</div>
         <label class="vc-check"><input type="checkbox" data-cb-empty${one.empty ? " checked" : ""}> Проём, без корпуса</label>
         <p class="vc-hint">Чтобы объединить, нажмите ещё и на соседний блок.</p>` : ""}
       ${depthFields(items)}
       <div class="cb-actions">${button("clear", "Снять выбор")}</div>`;
   }
+  const usualThickness = material => material === "body" ? bodyThickness : frontThickness;
   function boardFields(b) {
-    return `<div class="vc-field"><span id="cb-material">Материал</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice("data-cb-material", "front", "Как фасады", b.material !== "body")}${choice("data-cb-material", "body", "Как корпус", b.material === "body")}</div></div>
+    return `<div class="ds-counts cb-counts" role="group" aria-label="Толщина щита, мм">${BOARD_THICKNESSES.map(t => choice("data-cb-thickness", t, t, Math.abs(b.thickness - t) < 0.05)).join("")}</div>
+      <div class="vc-field"><span id="cb-material">Материал</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice("data-cb-material", "front", "Как фасады", b.material !== "body")}${choice("data-cb-material", "body", "Как корпус", b.material === "body")}</div></div>
       ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice("data-cb-align", "front", "По лицу", b.align !== "back")}${choice("data-cb-align", "back", "По задней", b.align === "back")}</div></div>` : ""}
       ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> Вровень с фасадами, +${mm(frontThickness)} мм к глубине</label>`}`;
   }
@@ -204,7 +207,7 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     },
     "board-cancel"() { board = null; message = ""; render(); },
     "board-apply"() { const { result } = boardResult(); if (result) change(result.blocks, result.keys); },
-    "board-remove"() { const next = removeBoard(blocks, chosen()[0].key); if (next) change(next, []); else { message = "Планку не убрать: рядом с ней нет ровного края. Объедините её с соседними блоками."; refresh(); } },
+    "board-remove"() { const next = removeBoard(blocks, chosen()[0].key); if (next) change(next, []); else { message = "Щит не убрать: рядом с ним нет ровного края. Объедините его с соседними блоками."; refresh(); } },
     "split-cancel"() { split = null; render(); },
     "split-apply"() { const { result } = splitResult(); if (result) change(result.blocks, result.keys); }
   };
@@ -218,9 +221,12 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     if (target.dataset.cbView) { view = target.dataset.cbView; refresh(); }
     else if (target.dataset.cbSide) editBoard({ side: target.dataset.cbSide });
     else if (target.dataset.cbMaterial) {
-      const body = target.dataset.cbMaterial === "body";
-      editBoard({ material: target.dataset.cbMaterial, thickness: body ? bodyThickness : frontThickness });
+      // Своя толщина остаётся, обычная меняется вместе с материалом.
+      const { cbMaterial: material } = target.dataset, item = chosen()[0], now = board ?? { material: item.board.material, thickness: item.board.dir === "h" ? item.h : item.w };
+      const usual = Math.abs(now.thickness - usualThickness(now.material)) < 0.05;
+      editBoard({ material, ...(usual ? { thickness: usualThickness(material) } : {}) });
     }
+    else if (target.dataset.cbThickness) editBoard({ thickness: Number(target.dataset.cbThickness) });
     else if (target.dataset.cbAlign && (board || chosen()[0]?.board)) editBoard({ align: target.dataset.cbAlign });
     else if (target.dataset.cbAlign) editCabinets({ align: target.dataset.cbAlign });
     else if (target.dataset.cbAxis) { split = { ...split, axis: target.dataset.cbAxis, fixed: [] }; render(); }

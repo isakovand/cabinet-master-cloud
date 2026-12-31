@@ -23,7 +23,7 @@ export function blocksFromCombina(group) {
 
 export function validateBlocks(blocks, thickness = 17) {
   const min = 2 * (Number(thickness) || 17), errors = [];
-  if (new Set(blocks.filter(b => b.board).map(b => b.board.id)).size !== blocks.filter(b => b.board).length) errors.push("Номера планок повторяются.");
+  if (new Set(blocks.filter(b => b.board).map(b => b.board.id)).size !== blocks.filter(b => b.board).length) errors.push("Номера щитов повторяются.");
   if (!blocks.some(b => !b.empty)) errors.push("В изделии должен оставаться хотя бы один корпус.");
   if (blocks.length > COMBINA_BLOCKS_MAX) errors.push(`В изделии может быть не больше ${COMBINA_BLOCKS_MAX} блоков.`);
   const sections = layoutSections(blocks);
@@ -33,7 +33,7 @@ export function validateBlocks(blocks, thickness = 17) {
   for (const block of blocks) {
     const w = block.w, h = round1(blockBodyHeight(block) - extensionOf(block));
     if (block.empty ? w > 0 && h > 0 : w > min && h > min) continue;
-    errors.push(`${block.board ? "Планка" : block.empty ? "Проём" : block.id}: ${w} × ${h} мм слишком мало, ${block.empty ? "размер должен быть больше нуля" : `нужно больше ${min} мм`}.`);
+    errors.push(`${block.board ? "Щит" : block.empty ? "Проём" : block.id}: ${w} × ${h} мм слишком мало, ${block.empty ? "размер должен быть больше нуля" : `нужно больше ${min} мм`}.`);
   }
   return errors;
 }
