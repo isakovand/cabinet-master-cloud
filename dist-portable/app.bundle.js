@@ -1942,7 +1942,16 @@
   }
   function combinaOuterDimensions(group) {
     const { left, right: right2, top: top2 } = combinaTrimEdges(group?.trim);
-    return { width: round1(group.width + left.width + right2.width), height: round1(group.height + top2), depth: round1(group.depth + Math.max(left.over_mm || 0, right2.over_mm || 0)) };
+    return { width: round1(group.width + left.width + right2.width), height: round1(group.height + top2), depth: combinaDepth(group, Math.max(left.over_mm || 0, right2.over_mm || 0)) };
+  }
+  function combinaDepth(group, over = 0) {
+    let near2 = -over, far = Number(group.depth);
+    for (const board2 of group.boards || []) {
+      const at = combinaSetback(group, board2);
+      near2 = Math.min(near2, at);
+      far = Math.max(far, at + Number(board2.depth_mm));
+    }
+    return round1(far - near2);
   }
   function combinaInputDimensions(draft) {
     const envelope = combinaOuterDimensions({ width: Number(draft.width), height: combinaDraftOuterHeight(draft), depth: Number(draft.depth), trim: draft.trim });
@@ -1987,7 +1996,7 @@
     }
   }
   var combinaDepthAlign = (module) => module?.combina?.depthAlign === "back" ? "back" : "front";
-  var combinaSetback = (group, module) => combinaDepthAlign(module) === "back" && (!module.empty || module.board) ? round1(Math.max(0, group.depth - module.depth_mm)) : 0;
+  var combinaSetback = (group, module) => combinaDepthAlign(module) === "back" && (!module.empty || module.board) ? round1(Math.max(module.board ? -Infinity : 0, group.depth - module.depth_mm)) : 0;
   function sanitizeBlockPosition(value) {
     const x = value?.x_mm, y = value?.y_mm;
     return [x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1e5) ? { x_mm: round1(x), y_mm: round1(y) } : null;
@@ -3740,6 +3749,7 @@
         marks,
         signed: marks.map((mark) => signedMark(mark, front.h)),
         bad: problems.map(Boolean),
+        issues: problems,
         manual: Boolean(manual),
         autoCount,
         half: Boolean(wall) && wall.overlay < t * 0.65,
@@ -4594,7 +4604,7 @@
     host.innerHTML = `<header class="visual-workspace-toolbar"><div><h1>\u0412\u0438\u0437\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</h1><p>${esc(project.projectName)}</p></div><div class="visual-toolbar-actions">${button("\u21B6 \u041E\u0442\u043C\u0435\u043D\u0430", `data-visual-action="undo" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7 \u041F\u043E\u0432\u0442\u043E\u0440", `data-visual-action="redo" ${history.canRedo() ? "" : "disabled"}`)}${button("\u0418\u0441\u0442\u043E\u0440\u0438\u044F", 'data-visual-action="history"')}${button("\u0413\u0430\u0431\u0430\u0440\u0438\u0442\u044B", 'data-visual-action="dimensions"', false)}${button("PDF", 'data-visual-action="pdf"')}${module?.combina ? button("\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", 'data-visual-action="picture"') : ""}${button("\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C", 'data-visual-action="classic"')}</div></header>
  <div class="visual-workspace-grid">
  <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>\u0418\u0437\u0434\u0435\u043B\u0438\u044F</h2>${button("+", 'data-visual-action="create" aria-label="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435"', false, true)}</div><label class="field visual-mobile-select"><span>\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043A\u043E\u0440\u043F\u0443\u0441</span><select data-visual-module-list ${module ? "" : "disabled"}>${choose || "<option>\u041D\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</option>"}</select></label><div class="visual-tree"><label class="field"><span>\u041F\u043E\u0438\u0441\u043A \u043A\u043E\u0440\u043F\u0443\u0441\u0430</span><input data-visual-search placeholder="\u041D\u043E\u043C\u0435\u0440 \u0438\u043B\u0438 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"></label>${tree(groups2, standalone, module)}</div>${button("+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435", 'data-visual-action="create"', false, true)}</aside>
- <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
+ <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group ? `${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C \xB7 \u043E\u0442 \u043F\u043E\u043B\u0430` : "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435"}</small></div><div class="visual-view-tabs">${button("\u0421\u043F\u0435\u0440\u0435\u0434\u0438", 'data-visual-view="front"', ui.view !== "3d")}${button("3D", 'data-visual-view="3d"', ui.view === "3d")}</div><div class="visual-mobile-history">${button("\u21B6", `data-visual-action="undo" aria-label="\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canUndo() ? "" : "disabled"}`)}${button("\u21B7", `data-visual-action="redo" aria-label="\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435" ${history.canRedo() ? "" : "disabled"}`)}${button("\u22EF", 'data-visual-action="history" aria-label="\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043F\u0440\u043E\u0435\u043A\u0442\u0430"')}</div></div>
  <div class="visual-drawing" data-visual-drawing>${group ? visualWorkspaceDrawing(group, module, project, ui, geometry, settings) : '<div class="empty">\u041D\u0430\u0447\u043D\u0438\u0442\u0435 \u0441 \u0432\u044B\u0431\u043E\u0440\u0430 \u0440\u0430\u0437\u043C\u0435\u0440\u043E\u0432 \u0438 \u0440\u0430\u0437\u0431\u0438\u0432\u043A\u0438 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</div>'}</div>
  ${group ? `<div class="visual-dim-chips">${button(`\u0428 ${group.width}`, 'data-visual-dim="width"')}${button(`\u0412 ${group.height}`, 'data-visual-dim="height"')}${(group.baseline || group.columns).length > 1 ? (group.baseline || group.columns).map((c, i) => button(`${group.free ? "\u041D\u0438\u0437 " : "\u041A"}${i + 1} \xB7 ${c.width}`, `data-visual-dim="column" data-visual-column="${i}"`)).join("") : ""}</div><p class="visual-drawing-note">\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u043F\u043E\u043B\u043A\u0443, \u043F\u0440\u043E\u0451\u043C \u0438\u043B\u0438 \u0440\u0430\u0437\u043C\u0435\u0440. \u0422\u043E\u0447\u043D\u044B\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0432 \u043C\u043C.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043C\u043E\u0434\u0443\u043B\u0438\u2026</button>${module?.combina ? '<button type="button" class="button button-light button-delete" data-visual-action="delete-group">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button>' : ""}</div>` : ""}</section>
  <section class="visual-inspector">${module ? `<div class="visual-inspector-head"><h2>${module.combina && !group.free ? `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${module.combina.column + 1} \xB7 ` : ""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430">${VISUAL_TABS.map(([v, l]) => button(l, `data-visual-tab="${v}" aria-pressed="${ui.tab === v}"`, ui.tab === v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>` : '<div class="empty">\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441.</div>'}</section></div><div data-visual-history-host hidden></div>`;
@@ -5028,8 +5038,9 @@
       return `<div class="ds-counts cf-four" role="group" aria-label="\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0449\u0438\u0442\u0430, \u043C\u043C">${TRIM_THICKNESSES.map((t) => choice2("data-cb-thickness", t, mm2(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice2("data-cb-thickness", "own", "\u0421\u0432\u043E\u044F", !TRIM_THICKNESSES.some((t) => Math.abs(b.thickness - t) < 0.05))}</div>
       ${colorField(b)}
       <div class="vc-field"><span id="cb-material">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice2("data-cb-material", "front", "\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B", b.material !== "body")}${choice2("data-cb-material", "body", "\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441", b.material === "body")}</div></div>
-      ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice2("data-cb-align", "front", "\u041F\u043E \u043B\u0438\u0446\u0443", b.align !== "back")}${choice2("data-cb-align", "back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439", b.align === "back")}</div></div>` : ""}
-      ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm2(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
+      ${b.depth !== totalDepth() ? `<div class="vc-field"><span id="cb-board-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice2("data-cb-align", "front", "\u041F\u043E \u043B\u0438\u0446\u0443", b.align !== "back")}${choice2("data-cb-align", "back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439", b.align === "back")}</div></div>` : ""}
+      ${b.depth > totalDepth() ? `<p class="vc-hint">\u0429\u0438\u0442 \u0433\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u043D\u0430 ${mm2(b.depth - totalDepth())} \u043C\u043C \u0438 \u0432\u044B\u0441\u0442\u0443\u043F\u0430\u0435\u0442 ${b.align === "back" ? "\u0432\u043F\u0435\u0440\u0451\u0434" : "\u043D\u0430\u0437\u0430\u0434, \u043A \u0441\u0442\u0435\u043D\u0435"}.</p>` : ""}
+      ${b.align === "back" && b.depth !== totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm2(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
     }
     function editBoard(patch) {
       if (board2) {
@@ -5055,8 +5066,9 @@
     const editCabinets = (patch) => change(blocks.map((b) => selected.has(b.key) && !b.empty ? { ...b, ...patch } : b));
     function refresh() {
       const pending = splitResult() ?? boardResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness2);
-      q("[data-cb-size]").textContent = `${group.name} \xB7 ${mm2(layoutWidth(shown))} \xD7 ${mm2(layoutHeight(shown))} \u043C\u043C`;
-      const preview = previewGroup(group, shown), selection = new Set(pending?.result?.keys ?? selected);
+      const preview = previewGroup(group, shown);
+      q("[data-cb-size]").textContent = `${group.name} \xB7 ${mm2(layoutWidth(shown))} \xD7 ${mm2(layoutHeight(shown))} \xD7 ${mm2(combinaDepth(preview))} \u043C\u043C`;
+      const selection = new Set(pending?.result?.keys ?? selected);
       q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness: thickness2, selection });
       dialog.querySelectorAll("[data-cb-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
       pending?.sizes?.forEach((size, i) => {
@@ -5682,15 +5694,16 @@
   var DIM = 6.5;
   var TEXT = 3.4;
   var BLUE = "#1583b8";
+  var RED = "#c0392b";
   var f = (value) => Math.round(value * 100) / 100;
   var sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
   var LETTERS = { trim: "\u041F", board: "\u0429" };
   function frontSheetItems(parts, skip = []) {
     const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0 }, off = new Set(skip);
     for (const part of parts) {
-      const marks = part.hinge?.marks ?? [], plank = part.scope in LETTERS;
+      const marks = part.hinge?.marks ?? [], issues2 = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
       const name2 = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
-      const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks].join("|");
+      const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks, ...issues2].join("|");
       let item2 = items.get(key);
       if (!item2) {
         const letter = LETTERS[part.scope] ?? "\u0424";
@@ -5705,9 +5718,11 @@
           side: part.hinge?.side ?? null,
           marks,
           bad: part.hinge?.bad ?? [],
+          issues: issues2,
           qty: 0,
           total: 0,
           ids: [],
+          owners: [],
           modules: [],
           fronts: [],
           places: []
@@ -5716,6 +5731,7 @@
       }
       item2.total += part.qty;
       item2.ids.push(part.id);
+      if (!item2.owners.includes(part.moduleId)) item2.owners.push(part.moduleId);
       if (off.has(part.id)) continue;
       item2.qty += part.qty;
       if (!item2.modules.includes(part.moduleId)) item2.modules.push(part.moduleId);
@@ -5733,16 +5749,21 @@
     return { measures, depth: Math.max(levels.top, levels.bottom) * DIM };
   }
   var textWidth = (text3, size) => String(text3).length * size * 0.56;
+  var hingeIssues = (item2, unit) => item2.marks.flatMap((mark, index) => {
+    if (!item2.issues[index]) return [];
+    const { from, offset } = hingeMeasure(mark, item2.h);
+    return `\u041F\u0435\u0442\u043B\u044F ${sheetNumber(offset, unit)} \u043E\u0442 ${from === "top" ? "\u0432\u0435\u0440\u0445\u0430" : "\u043D\u0438\u0437\u0430"} ${item2.issues[index]}`;
+  });
   var captionLines = (item2) => [`${item2.code} \xB7 ${item2.qty} \u0448\u0442.`, item2.name, item2.modules.length > 4 ? `${item2.modules.slice(0, 4).join(", ")}\u2026` : item2.modules.join(", ")];
-  function box(item2, scale) {
+  function box(item2, scale, unit) {
     const w = item2.w / scale, h = item2.h / scale, left = item2.side === "left" ? hingeLevels(item2).depth : 0, right2 = item2.side === "right" ? hingeLevels(item2).depth : 0;
     const before = item2.side === "right" ? DIM + 2 : left + 2, after = item2.side === "right" ? right2 + 2 : DIM + 2;
     const caption = Math.max(...captionLines(item2).map((line2, index) => textWidth(line2, index ? 2.6 : TEXT)));
-    const inner = before + w + after, width = Math.max(inner, caption + 2);
-    return { item: item2, w, h, x0: before + (width - inner) / 2, width, height: h + 22 };
+    const issues2 = hingeIssues(item2, unit), inner = before + w + after, width = Math.max(inner, caption + 2, ...issues2.map((line2) => textWidth(line2, 2.6) + 2));
+    return { item: item2, w, h, x0: before + (width - inner) / 2, width, height: h + 22 + issues2.length * 3.6 };
   }
-  function pack(items, scale) {
-    const boxes = items.map((item2) => box(item2, scale)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
+  function pack(items, scale, unit) {
+    const boxes = items.map((item2) => box(item2, scale, unit)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
     if (boxes.some((b) => b.width > AREA.w || b.height > AREA.h)) return null;
     const pages = [];
     let page = null, shelf = null, column = null;
@@ -5767,10 +5788,10 @@
     }
     return pages;
   }
-  function layout(items) {
+  function layout(items, unit) {
     let best = null;
     for (const scale of SCALES) {
-      const pages = pack(items, scale);
+      const pages = pack(items, scale, unit);
       if (!pages) continue;
       if (pages.length === 1) return best && scale > 25 ? best : { scale, pages };
       if (scale <= 20 && (!best || pages.length < best.pages.length)) best = { scale, pages };
@@ -5800,6 +5821,7 @@
     const label = n(item2.w), fits2 = textWidth(label, TEXT) < w - 1;
     out.push(fits2 ? text((left + right2) / 2, dimY - 1, label) : text(right2 + 1.8, dimY + 1.2, label, { anchor: "start" }));
     captionLines(item2).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + index * 3.6 + (index ? 0.4 : 0), value, index ? { size: 2.6, fill: "#555" } : { weight: 700, size: TEXT })));
+    hingeIssues(item2, options.unit).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + (captionLines(item2).length + index) * 3.6 + 0.4, value, { size: 2.6, weight: 700, fill: RED })));
     if (options.grain && !item2.plank && w > 8 && h > 10) {
       const mx = (left + right2) / 2, my = top2 + h / 2;
       for (let i = -1.5; i <= 1.5; i += 1) out.push(line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: 0.3, color: BLUE }));
@@ -5834,7 +5856,7 @@
     const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
     const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge && !off.has(part.id)).map((part) => [part.id, part.hinge])));
     const sheets = [...new Set(items.filter((item2) => item2.qty).map((item2) => item2.material))].flatMap((material) => {
-      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layout(own);
+      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layout(own, unit);
       return pages2.map((placed) => ({ material, scale, placed, own }));
     });
     const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();
@@ -5850,6 +5872,8 @@
         text(210, M + 49, `\u0412\u0438\u0434 \u0441 \u043B\u0438\u0446\u0430. \u0427\u0430\u0448\u043A\u0438 \xD835 \u0441\u0432\u0435\u0440\u043B\u044F\u0442 \u0441 \u043E\u0431\u0440\u0430\u0442\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B, \u0446\u0435\u043D\u0442\u0440 ${sheetNumber(plan.settings.cup_mm, unit)} ${unit === "mm" ? "\u043C\u043C" : "\u0441\u043C"} \u043E\u0442 \u043A\u0440\u0430\u044F.`, { size: 3.2 }),
         text(210, M + 54, hingeRows.map((row) => `${row.name}: ${row.qty} \u0448\u0442.`).join("; "), { size: Math.min(3.2, 196 / (hingeRows.map((row) => `${row.name}: ${row.qty} \u0448\u0442.`).join("; ").length * 0.56)) })
       );
+      const wrong = own.filter((item2) => item2.issues.some(Boolean)).map((item2) => item2.code);
+      if (wrong.length) out.push(text(W - M - 4, M + HEAD - 4, cutText(`\u041D\u0435 \u0441\u0432\u0435\u0440\u043B\u0438\u0442\u044C, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0435\u0442\u043B\u0438: ${wrong.join(", ")}`, 60), { anchor: "end", size: 3.8, weight: 700, fill: RED }));
       const info = [...sheet.contact ? sheet.contact.split(/\r?\n/).slice(0, 4).map((value) => cutText(value, 46)) : [], `\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0432 ${unit === "mm" ? "\u043C\u0438\u043B\u043B\u0438\u043C\u0435\u0442\u0440\u0430\u0445" : "\u0441\u0430\u043D\u0442\u0438\u043C\u0435\u0442\u0440\u0430\u0445"}`, `\u041C\u0430\u0441\u0448\u0442\u0430\u0431 1:${scale}`, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`];
       info.forEach((value, row) => out.push(text(W - M - 4, M + 8 + row * 5.6, value, { anchor: "end", size: 3.6 })));
       placed.forEach((entry) => out.push(drawItem(entry, scale, { unit, grain, cup: plan.settings.cup_mm })));
@@ -5872,6 +5896,7 @@
     dialog.setAttribute("aria-labelledby", "fronts-sheet-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
     <header class="visual-create-head"><div><h2 id="fronts-sheet-title">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</h2><p data-fs-info></p></div><button class="vc-close" type="button" data-fs-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <p class="vc-errors fronts-sheet-warning" data-fs-warning role="status" hidden></p>
     <div class="fronts-sheet-body">
       <div class="fronts-sheet-pages" data-fs-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043B\u0438\u0441\u0442\u0430"></div>
       <div class="fronts-sheet-fields">
@@ -5892,7 +5917,7 @@
       q("[data-fs-items]").innerHTML = items2.map((item2, index) => {
         const size = [item2.w, item2.h].map((value) => sheetNumber(value, draft.unit === "mm" ? "mm" : "cm")).join(" \xD7 ");
         const about = [item2.name, `${item2.total} \u0448\u0442.`, ...item2.marks.length ? [`\u043F\u0435\u0442\u0435\u043B\u044C: ${item2.marks.length * item2.total}`] : [], item2.material].join(" \xB7 ");
-        return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item2.qty ? " checked" : ""}><span><b>${item2.code} \xB7 ${size}</b><small>${escapeHtml(about)}</small></span></label>`;
+        return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item2.qty ? " checked" : ""}><span><b>${item2.code} \xB7 ${size}</b><small>${escapeHtml(about)}</small>${[...hingeIssues(item2, draft.unit === "mm" ? "mm" : "cm"), ...item2.issues.some(Boolean) ? [`\u041A\u043E\u0440\u043F\u0443\u0441 ${item2.owners.join(", ")}`] : []].map((line2) => `<small class="is-error">${escapeHtml(line2)}</small>`).join("")}</span></label>`;
       }).join("");
       items2.forEach((item2, index) => {
         q(`[data-fs-item="${index}"]`).indeterminate = item2.qty > 0 && item2.qty < item2.total;
@@ -5910,6 +5935,9 @@
       items = sheet.items;
       const count2 = sheet.items.reduce((sum, item2) => sum + item2.qty, 0), hinges = sheet.hingeRows.reduce((sum, row) => sum + row.qty, 0);
       q("[data-fs-info]").textContent = `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${count2}${hinges ? ` \xB7 \u043F\u0435\u0442\u0435\u043B\u044C: ${hinges}` : ""} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 A3: ${pages.length}`;
+      const wrong = items.filter((item2) => item2.qty && item2.issues.some(Boolean)).map((item2) => item2.code), warning = q("[data-fs-warning]");
+      warning.hidden = !wrong.length;
+      warning.textContent = wrong.length ? `\u041F\u0435\u0442\u043B\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u043D\u0430 \u043F\u043E\u043B\u043A\u0443 \u0438\u043B\u0438 \u0441\u0442\u043E\u044F\u0442 \u043D\u0435\u0432\u0435\u0440\u043D\u043E: ${wrong.join(", ")}. \u0418\u0441\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0445 \u0432 \xAB\u0424\u0430\u0441\u0430\u0434\u0430\u0445\xBB \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0447\u0430\u0442\u044C\u044E.` : "";
       q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : `<p>${items.length ? "\u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u0434\u0435\u0442\u0430\u043B\u0438, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043F\u043E\u0439\u0434\u0443\u0442 \u043D\u0430 \u043B\u0438\u0441\u0442." : "\u0412 \u0438\u0437\u0434\u0435\u043B\u0438\u0438 \u043D\u0435\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432."}</p>`;
       q('[type="submit"]').disabled = !pages.length;
     };
@@ -6407,7 +6435,7 @@
   function renderCombinaOverviews({ host, groups: groups2, thickness: thickness2, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
     if (!host) return;
     host.innerHTML = groups2.map((group) => `<article class="combina-overview">
-    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
+    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height}` : ""} \xB7 ${group.modules.length} \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432${group.voids?.length ? ` \xB7 \u043F\u0440\u043E\u0451\u043C\u043E\u0432: ${group.voids.length}` : ""}</small></div>
     <div class="combina-actions"><button type="button" class="button button-light" data-combo-rename aria-expanded="false">\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C</button>${group.free ? "" : `<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0430</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">\u0411\u043B\u043E\u043A\u0438</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430</button><button type="button" class="button ${group.fronts ? "button-light" : "button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">\u0424\u0430\u0441\u0430\u0434\u044B</button>${group.fronts ? `<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>` : ""}<button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">\u0420\u0430\u0437\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043A\u043E\u043C\u0431\u0438\u043D\u0443</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u044F</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>
@@ -13415,7 +13443,7 @@ ${broken.join("\n")}`);
   function buildProjectPdfHtml(options = state.pdfSettings) {
     const settings = sanitizePdfSettings(options);
     const details = calculateDetails();
-    const groupPages = collectCombinas(state.modules, state.combinaVoids).map((group) => `<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} \xD7 ${group.height} \xD7 ${group.depth} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height} \u043C\u043C` : ""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div></section>${combinaFrontsPdfPage(group)}`).join("");
+    const groupPages = collectCombinas(state.modules, state.combinaVoids).map((group) => `<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u043E\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} \xD7 ${group.height} \xD7 ${combinaDepth(group)} \u043C\u043C${group.trim?.enabled ? ` \xB7 \u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438 ${combinaOuterDimensions(group).width} \xD7 ${combinaOuterDimensions(group).height} \u043C\u043C` : ""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group, { thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div></section>${combinaFrontsPdfPage(group)}`).join("");
     const modulePages = settings.modules ? groupPages + state.modules.map((module) => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
     const drillingPages = renderProjectDrillingPages(state, { geometry: combinaGeometry, selected: settings.drilling });
     return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });

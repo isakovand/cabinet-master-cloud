@@ -137,3 +137,15 @@ test("only the ticked parts go to the sheet, codes stay the same", () => {
   assert.equal(buildFrontsSheet(groupOf(p), p, null, { skip: all.items.flatMap(item => item.ids) }).pages.length, 0);
   assert.deepEqual(sanitizeFrontSettings({ sheet: { skip: [skip[0], skip[0], 5, "<b>"] } }).sheet, { skip: [skip[0]] });
 });
+
+test("a door whose hinge hits a shelf is not hidden among the same sound doors", () => {
+  const p = product([{ width: 600, rows: [1200] }, { width: 600, rows: [1200] }], modules => { modules[1].shelves_count = 1; });
+  apply(p, draft => { for (const cell of Object.values(draft.cells)) { cell.hinge = "left"; cell.hinges = { marks_mm: [100, 600, -100] }; } });
+  const sheet = buildFrontsSheet(groupOf(p), p, null, { unit: "mm" }), doors = sheet.items.filter(item => !item.plank), svg = sheet.pages.join("");
+  assert.deepEqual([doors[0].w, doors[0].h, doors[0].marks], [doors[1].w, doors[1].h, doors[1].marks]);
+  assert.deepEqual(doors.map(item => [item.code, item.qty, item.owners, item.bad]), [["Ф1", 1, ["m1"], [false, false, false]], ["Ф2", 1, ["m2"], [false, true, false]]]);
+  assert.match(svg, /Петля 600 от верха попадает на полку/);
+  assert.match(svg, /Не сверлить, проверьте петли: Ф2</);
+  // Снятая с листа деталь в предупреждение не попадает.
+  assert.doesNotMatch(buildFrontsSheet(groupOf(p), p, null, { skip: doors[1].ids }).pages.join(""), /Не сверлить/);
+});

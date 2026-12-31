@@ -124,7 +124,16 @@ export function combinaTrimEdges(value) {
 }
 export function combinaOuterDimensions(group) {
   const {left,right,top}=combinaTrimEdges(group?.trim);
-  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:round1(group.depth+Math.max(left.over_mm||0,right.over_mm||0))};
+  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:combinaDepth(group,Math.max(left.over_mm||0,right.over_mm||0))};
+}
+/** From the wall to the farthest front edge: a board may be deeper than the cabinets (group.depth). Facades are not counted. */
+export function combinaDepth(group,over=0) {
+  let near=-over, far=Number(group.depth);
+  for(const board of group.boards||[]){
+    const at=combinaSetback(group,board);
+    near=Math.min(near,at); far=Math.max(far,at+Number(board.depth_mm));
+  }
+  return round1(far-near);
 }
 
 // The physical cabinet width is always the sum of independent carcasses.
@@ -176,7 +185,8 @@ export function setCombinaInputHeight(draft,value) {
 // Cabinets of different depth share either the front plane (default) or the rear
 // one. The setback is the distance from the product's front to the cabinet's.
 export const combinaDepthAlign = module => module?.combina?.depthAlign==="back"?"back":"front";
-export const combinaSetback = (group,module) => combinaDepthAlign(module)==="back"&&(!module.empty||module.board)?round1(Math.max(0,group.depth-module.depth_mm)):0;
+// A board deeper than the cabinets and aligned by the back stands out in front, its setback is negative.
+export const combinaSetback = (group,module) => combinaDepthAlign(module)==="back"&&(!module.empty||module.board)?round1(Math.max(module.board?-Infinity:0,group.depth-module.depth_mm)):0;
 
 // Position of a cabinet in a free layout: from the left edge and from the floor.
 function sanitizeBlockPosition(value) {

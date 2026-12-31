@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addBoard, layoutColumns, mergeBlocks, removeBoard, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../src/domain/block-layout.js";
 import { blocksFromCombina, modulesFromBlocks, validateBlocks } from "../src/domain/combina-blocks.js";
-import { collectCombinas, combinaFloorModuleBase, combinaSetback, draftFromCombina, modulesFromCombina, planModuleDeletion, sanitizeCombinaMeta, sanitizeCombinaVoids } from "../src/domain/combina.js";
+import { collectCombinas, combinaDepth, combinaOuterDimensions, combinaFloorModuleBase, combinaSetback, draftFromCombina, modulesFromCombina, planModuleDeletion, sanitizeCombinaMeta, sanitizeCombinaVoids } from "../src/domain/combina.js";
 import { alignedCell, combinaFrontParts, frontCutParts, planCombinaFronts } from "../src/domain/combina-fronts.js";
 import { sanitizeFrontSettings } from "../src/domain/combina-front-settings.js";
 import { renderCombinaSvg, combinaTrimGeometry } from "../src/renderers/combina-svg.js";
@@ -238,6 +238,17 @@ test("цвет щита сохраняется и виден на всех ка�
   for (const svg of [renderCombinaSvg(next), renderCombinaFrontsSvg(next), renderCombinaIsometric(next, { project, settings: {} })]) assert.match(svg, /fill="#4b5056"/);
   result.voids[0].board.color = '#fff" onload="x';
   assert.equal("color" in regroup(result).boards[0].board, false);
+});
+
+test("щит глубже корпусов задаёт габарит изделия и выступает назад или вперёд", () => {
+  const make = patch => regroup(save(product(), addBoard(blocksFromCombina(product()), keys("m4", "m7"), "bottom", board({ depth: 700, ...patch }))));
+  const back = make({}), front = make({ align: "back" });
+  assert.deepEqual([back.depth, combinaDepth(back), combinaOuterDimensions(back).depth, combinaSetback(back, back.boards[0])], [550, 700, 700, 0]);
+  assert.deepEqual([combinaDepth(front), combinaSetback(front, front.boards[0])], [700, -150]);
+  // Стенка на 20 мм впереди корпуса прибавляется, только если щит не выступает дальше неё.
+  const trim = { enabled: true, left: { type: "panel", over_mm: 20 }, right: { type: "none" }, top: false };
+  assert.deepEqual([combinaOuterDimensions({ ...back, trim }).depth, combinaOuterDimensions({ ...front, trim }).depth], [720, 700]);
+  assert.equal(combinaDepth(make({ depth: 400 })), 550);
 });
 
 test("сдвиг стыка переносит планку, не меняя её толщину", () => {

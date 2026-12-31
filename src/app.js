@@ -13,7 +13,7 @@ import { openVisualCreate } from "./ui/features/visual-create.js";
 import { renderVisualWorkspace, standaloneVisualGroup, openVisualDimension } from "./ui/features/visual-workspace.js";
 import { selectWorkspaceModule } from "./domain/workspace-selection.js";
 import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
-import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
+import { collectCombinas, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, combinaDepth, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
 import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, combinaHinges, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
 import { blocksFromCombina, blockSlotHeight, modulesFromBlocks } from "./domain/combina-blocks.js";
@@ -1506,7 +1506,7 @@ function combinaFrontsPdfPage(group){
 function buildProjectPdfHtml(options = state.pdfSettings) {
   const settings = sanitizePdfSettings(options);
   const details = calculateDetails();
-  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${group.depth} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>${combinaFrontsPdfPage(group)}`).join("");
+  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${combinaDepth(group)} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>${combinaFrontsPdfPage(group)}`).join("");
   const modulePages = settings.modules ? groupPages + state.modules.map(module => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
   const drillingPages = renderProjectDrillingPages(state,{geometry:combinaGeometry,selected:settings.drilling});
   return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });

@@ -1,6 +1,6 @@
 import { addBoard, isFloorBlock, mergeBlocks, removeBoard, layoutHeight, layoutWidth, resizeBlock, resizeLayoutHeight, resizeLayoutWidth, selectionRect, splitBlocks } from "../../domain/block-layout.js";
 import { blockBodyHeight, blockSlotHeight, blocksFromCombina, COMBINA_BLOCKS_MAX, validateBlocks } from "../../domain/combina-blocks.js";
-import { COMBINA_BASE_HEIGHTS, collectCombinas, splitDimension } from "../../domain/combina.js";
+import { COMBINA_BASE_HEIGHTS, collectCombinas, combinaDepth, splitDimension } from "../../domain/combina.js";
 import { boardFrontThickness } from "../../domain/combina-fronts.js";
 import { renderCombinaSvg } from "../../renderers/combina-svg.js";
 import { BOARD_COLORS } from "../../renderers/module-appearance.js";
@@ -142,8 +142,9 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
     return `<div class="ds-counts cf-four" role="group" aria-label="Толщина щита, мм">${TRIM_THICKNESSES.map(t => choice("data-cb-thickness", t, mm(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice("data-cb-thickness", "own", "Своя", !TRIM_THICKNESSES.some(t => Math.abs(b.thickness - t) < 0.05))}</div>
       ${colorField(b)}
       <div class="vc-field"><span id="cb-material">Материал</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice("data-cb-material", "front", "Как фасады", b.material !== "body")}${choice("data-cb-material", "body", "Как корпус", b.material === "body")}</div></div>
-      ${b.depth < totalDepth() ? `<div class="vc-field"><span id="cb-board-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice("data-cb-align", "front", "По лицу", b.align !== "back")}${choice("data-cb-align", "back", "По задней", b.align === "back")}</div></div>` : ""}
-      ${b.align === "back" && b.depth < totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> Вровень с фасадами, +${mm(frontThickness)} мм к глубине</label>`}`;
+      ${b.depth !== totalDepth() ? `<div class="vc-field"><span id="cb-board-align">Выровнять</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice("data-cb-align", "front", "По лицу", b.align !== "back")}${choice("data-cb-align", "back", "По задней", b.align === "back")}</div></div>` : ""}
+      ${b.depth > totalDepth() ? `<p class="vc-hint">Щит глубже корпусов на ${mm(b.depth - totalDepth())} мм и выступает ${b.align === "back" ? "вперёд" : "назад, к стене"}.</p>` : ""}
+      ${b.align === "back" && b.depth !== totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> Вровень с фасадами, +${mm(frontThickness)} мм к глубине</label>`}`;
   }
   /** Правит новую планку до установки или уже выбранную. */
   function editBoard(patch) {
@@ -171,8 +172,9 @@ export function openCombinaBlocks({ documentRef = document, group, thickness, se
   /** Обновляет схему и подсказки, не трогая поле, в котором печатают. */
   function refresh() {
     const pending = splitResult() ?? boardResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness);
-    q("[data-cb-size]").textContent = `${group.name} · ${mm(layoutWidth(shown))} × ${mm(layoutHeight(shown))} мм`;
-    const preview = previewGroup(group, shown), selection = new Set(pending?.result?.keys ?? selected);
+    const preview = previewGroup(group, shown);
+    q("[data-cb-size]").textContent = `${group.name} · ${mm(layoutWidth(shown))} × ${mm(layoutHeight(shown))} × ${mm(combinaDepth(preview))} мм`;
+    const selection = new Set(pending?.result?.keys ?? selected);
     q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness, selection });
     dialog.querySelectorAll("[data-cb-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
     pending?.sizes?.forEach((size, i) => {

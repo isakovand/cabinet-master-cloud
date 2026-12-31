@@ -432,3 +432,5 @@
 .fronts-sheet-item input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .fronts-sheet-item b, .fronts-sheet-item small { display: block; }
 .fronts-sheet-item small { color: var(--muted); font-size: 13px; }
+.fronts-sheet-item .is-error { color: #b3261e; font-weight: 600; }
+.fronts-sheet-warning { margin: 10px 18px 0; }

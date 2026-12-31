@@ -1,5 +1,5 @@
 import { sanitizeFrontSheet } from "../../domain/combina-front-settings.js";
-import { buildFrontsSheet, renderFrontsSheetHtml, sheetNumber } from "../../exports/fronts-sheet.js";
+import { buildFrontsSheet, hingeIssues, renderFrontsSheetHtml, sheetNumber } from "../../exports/fronts-sheet.js";
 import { escapeHtml } from "../html.js";
 
 /** Просмотр и печать листа фасадов. Подписи сохраняются в проекте. */
@@ -12,6 +12,7 @@ export function openFrontsSheet({ documentRef = document, group, project, settin
   dialog.setAttribute("aria-labelledby", "fronts-sheet-title");
   dialog.innerHTML = `<form class="visual-create-form" novalidate>
     <header class="visual-create-head"><div><h2 id="fronts-sheet-title">Лист фасадов</h2><p data-fs-info></p></div><button class="vc-close" type="button" data-fs-close aria-label="Закрыть">×</button></header>
+    <p class="vc-errors fronts-sheet-warning" data-fs-warning role="status" hidden></p>
     <div class="fronts-sheet-body">
       <div class="fronts-sheet-pages" data-fs-pages tabindex="0" aria-label="Просмотр листа"></div>
       <div class="fronts-sheet-fields">
@@ -33,7 +34,7 @@ export function openFrontsSheet({ documentRef = document, group, project, settin
     q("[data-fs-items]").innerHTML = items.map((item, index) => {
       const size = [item.w, item.h].map(value => sheetNumber(value, draft.unit === "mm" ? "mm" : "cm")).join(" × ");
       const about = [item.name, `${item.total} шт.`, ...(item.marks.length ? [`петель: ${item.marks.length * item.total}`] : []), item.material].join(" · ");
-      return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item.qty ? " checked" : ""}><span><b>${item.code} · ${size}</b><small>${escapeHtml(about)}</small></span></label>`;
+      return `<label class="fronts-sheet-item"><input type="checkbox" data-fs-item="${index}"${item.qty ? " checked" : ""}><span><b>${item.code} · ${size}</b><small>${escapeHtml(about)}</small>${[...hingeIssues(item, draft.unit === "mm" ? "mm" : "cm"), ...(item.issues.some(Boolean) ? [`Корпус ${item.owners.join(", ")}`] : [])].map(line => `<small class="is-error">${escapeHtml(line)}</small>`).join("")}</span></label>`;
     }).join("");
     items.forEach((item, index) => { q(`[data-fs-item="${index}"]`).indeterminate = item.qty > 0 && item.qty < item.total; });
   };
@@ -44,6 +45,9 @@ export function openFrontsSheet({ documentRef = document, group, project, settin
     pages = sheet.pages; items = sheet.items;
     const count = sheet.items.reduce((sum, item) => sum + item.qty, 0), hinges = sheet.hingeRows.reduce((sum, row) => sum + row.qty, 0);
     q("[data-fs-info]").textContent = `${group.name} · деталей: ${count}${hinges ? ` · петель: ${hinges}` : ""} · листов A3: ${pages.length}`;
+    const wrong = items.filter(item => item.qty && item.issues.some(Boolean)).map(item => item.code), warning = q("[data-fs-warning]");
+    warning.hidden = !wrong.length;
+    warning.textContent = wrong.length ? `Петли попадают на полку или стоят неверно: ${wrong.join(", ")}. Исправьте их в «Фасадах» перед печатью.` : "";
     q("[data-fs-pages]").innerHTML = pages.length ? pages.join("") : `<p>${items.length ? "Отметьте детали, которые пойдут на лист." : "В изделии нет фасадов."}</p>`;
     q('[type="submit"]').disabled = !pages.length;
   };
