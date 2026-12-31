@@ -1,4 +1,4 @@
-import { combinaPlateParts, innerSets, planCombinaFronts } from "../domain/combina-fronts.js";
+import { combinaHinges, combinaPlateParts, innerSets, planCombinaFronts } from "../domain/combina-fronts.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
 import { boardPaint } from "./module-appearance.js";
@@ -31,7 +31,7 @@ function plateLabel(part, scale) {
 }
 
 /** Изделие с закрытыми фасадами: створки, ящики, планки и внутренние ящики пунктиром. */
-export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null, interactive = false, selectedId = "", problemIds = new Set() } = {}) {
+export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = new Set() } = {}) {
   const plan = planCombinaFronts(group), W = Number(group.width), H = Number(group.height);
   if (!(W > 0 && H > 0)) return "";
   const trim = combinaTrimGeometry(group), scale = Math.min(700 / (trim?.width || W), 670 / (trim?.height || H));
@@ -53,6 +53,10 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
       const edge = front.hinge === "right" ? front.x + front.w : front.x, far = front.hinge === "right" ? front.x : front.x + front.w;
       out.push(`<path data-hinge="${front.hinge}" d="M${s(far)} ${s(front.y)}L${s(edge)} ${s(front.y + front.h / 2)}L${s(far)} ${s(front.y + front.h)}" fill="none" stroke="#9db3a3" stroke-width=".9" stroke-dasharray="6 4"/>`);
     } else if (drawer) out.push(`<path d="M${s(front.x + front.w * .38)} ${s(front.y) + 6}H${s(front.x + front.w * .62)}" stroke="#38694e" stroke-width="2" stroke-linecap="round"/>`);
+  }
+  if (project) for (const [front, hinge] of combinaHinges(group, project, plan).hinges) {
+    const inset = Math.min(plan.settings.cup_mm, front.w / 2), x = hinge.side === "right" ? front.x + front.w - inset : front.x + inset;
+    hinge.marks.forEach((mark, index) => out.push(`<circle data-hinge-cup="${hinge.side}" cx="${s(x)}" cy="${s(front.y + mark)}" r="${px(Math.max(3.2, 17.5 * scale))}" fill="${hinge.bad[index] ? "#f6d5d0" : "#fffefa"}" stroke="${hinge.bad[index] ? "#c0392b" : "#16806f"}" stroke-width="1.5"/>`));
   }
   // За дверями ящики не видны, поэтому только контур.
   if (geometry) for (const cell of cells) {

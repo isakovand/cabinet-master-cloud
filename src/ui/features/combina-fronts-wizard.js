@@ -1,8 +1,9 @@
-import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM } from "../../domain/combina-front-settings.js";
+import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM, HINGES_MAX } from "../../domain/combina-front-settings.js";
 import { sanitizeCombinaTrim } from "../../domain/combina.js";
 import {
-  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
+  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
 } from "../../domain/combina-fronts.js";
+import { hingeMeasure } from "../../domain/hinges.js";
 import { drawerSetOpenings, needsAxisOffset, setFrontHeight } from "../../domain/drawer-sets.js";
 import { moduleSupportsDrawers } from "../../domain/project.js";
 import { renderCombinaFrontsSvg } from "../../renderers/combina-fronts-svg.js";
@@ -17,11 +18,12 @@ const mm = value => String(round1(value)).replace(".", ",");
 const issues = (items, className) => items.length ? `<ul class="${className}">${items.map(item => `<li><b>${escapeHtml(item.moduleId)}:</b> ${escapeHtml(item.text)}</li>`).join("")}</ul>` : "";
 const unique = items => [...new Map(items.map(item => [`${item.moduleId}|${item.text}`, item])).values()];
 
-export function renderFrontPartsTable({ rows, problems = [], notes = [] }, { pdf = false } = {}) {
+export function renderFrontPartsTable({ rows, problems = [], notes = [], hinges = [] }, { pdf = false } = {}) {
   if (!rows.length && !problems.length) return "";
   const body = rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${mm(row.width_mm)} × ${mm(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
   const table = `<table class="${pdf ? "pdf-table" : "front-parts-table"}"><thead><tr><th>Деталь</th><th>Ширина × высота, мм</th><th>Шт.</th><th>Материал</th><th>Корпус</th></tr></thead><tbody>${body}</tbody></table>`;
-  const list = issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
+  const hingeList = hinges.length ? `<p class="${pdf ? "pdf-footer-note" : "combina-note"}">${hinges.map(row => `${escapeHtml(row.name)}: ${row.qty} шт.`).join("<br>")}</p>` : "";
+  const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
   if (pdf) return `${table}${list}<p class="pdf-footer-note">Размеры готовых деталей, кромка не вычтена.</p>`;
   const count = rows.reduce((sum, row) => sum + row.qty, 0);
   return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => ["board", "trim"].includes(row.scope)) && !problems.length ? "Планки и щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
@@ -36,7 +38,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   const savedOffset = group.modules.flatMap(module => [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]).map(scheme => scheme?.rows?.filter(row => row.offset > 0)).find(rows => rows?.length);
   if (savedOffset) Object.assign(offsets, { next: savedOffset[0].offset, last: savedOffset.at(-1).offset });
   const idPrefix = Date.now().toString(36), previousFocus = documentRef.activeElement;
-  let selected = cells[0]?.module.id, result = null;
+  let selected = cells[0]?.module.id, result = null, shownHinges = null;
   // Свой материал не теряется, пока переключают варианты.
   const thicknessField = (scope, value) => {
     const own = !FRONT_THICKNESSES_MM.includes(value);
@@ -85,6 +87,8 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       ${item.kind === "joined" ? '<p class="vc-hint">Этот корпус закроет дверь корпуса, который стоит выше.</p>' : ""}
       ${item.kind === "doors" || item.kind === "mixed" ? `<div class="vc-field"><span id="cf-leaves">Створок${item.doors ? "" : " · по ширине"}</span><div class="ds-counts cf-four" role="group" aria-labelledby="cf-leaves">${Array.from({ length: FRONT_LEAVES_MAX }, (_, i) => press("data-cf-leaves", i + 1, i + 1, leaves === i + 1)).join("")}</div></div>` : ""}
       ${(item.kind === "doors" || item.kind === "mixed") && leaves === 1 ? `<div class="vc-field"><span id="cf-hinge">Петли</span><div class="vc-toggle" role="group" aria-labelledby="cf-hinge">${press("data-cf-hinge", "left", "Слева", item.hinge !== "right")}${press("data-cf-hinge", "right", "Справа", item.hinge === "right")}</div></div>` : ""}
+      ${item.kind === "doors" || item.kind === "mixed" ? `<div class="vc-field"><span id="cf-hinges">Петель Blum на дверь<small data-cf-hinge-mode></small></span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-hinges">${press("data-cf-hinges", "auto", "Авто", !item.hinges)}${Array.from({ length: HINGES_MAX - 1 }, (_, i) => press("data-cf-hinges", i + 2, i + 2, (item.hinges?.count ?? item.hinges?.marks_mm?.length) === i + 2)).join("")}</div></div>
+        <div class="ds-heights" data-cf-hinge-marks></div>` : ""}
       ${drawers ? `<div class="vc-field"><span id="cf-drawers">Сколько ящиков</span><div class="ds-counts" role="group" aria-labelledby="cf-drawers">${Array.from({ length: DRAWERS_MAX }, (_, i) => press("data-cf-drawers", i + 1, i + 1, count === i + 1)).join("")}</div></div>
         <div class="ds-heights">${item.rows.map((row, i) => `<label class="vc-field"><span>${row.guide ? `Фасад ящика ${item.rows.slice(0, i + 1).filter(r => r.guide).length}` : i ? "Глухой фасад" : "Дверь"}<small data-cf-auto="${i}"></small></span><input type="number" min="0.1" step="0.1" data-cf-height="${i}"></label>`).join("")}</div>` : ""}
       ${!drawers && drawersOk ? `<div class="vc-field"><span id="cf-inner">Внутренние ящики за дверью</span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-inner">${Array.from({ length: DRAWERS_MAX + 1 }, (_, i) => press("data-cf-inner", i, i || "Нет", innerCount === i)).join("")}</div></div>
@@ -102,7 +106,8 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     const { outer, inner } = draft.settings;
     const cut = (scope, checked) => `<label class="vc-check"><input type="checkbox" data-cf-cut="${scope}" ${checked ? "checked" : ""}> Добавить в раскрой и нестинг</label>`;
     q("[data-cf-material]").innerHTML = `<fieldset class="trim-side"><legend>Внешние фасады и планки</legend>
-        <label class="vc-field"><span>Материал</span><input type="text" maxlength="60" value="${escapeHtml(outer.name)}" data-cf-name="outer"></label>${thicknessField("outer", outer.thickness_mm)}${cut("outer", outer.cut)}</fieldset>
+        <label class="vc-field"><span>Материал</span><input type="text" maxlength="60" value="${escapeHtml(outer.name)}" data-cf-name="outer"></label>${thicknessField("outer", outer.thickness_mm)}
+        <label class="vc-field"><span>Центр чашки петли от края, мм</span><input type="number" min="19" max="30" step="0.5" value="${draft.settings.cup_mm}" data-cf-cup></label>${cut("outer", outer.cut)}</fieldset>
       <fieldset class="trim-side"><legend>Внутренние фасады ящиков</legend>
         <label class="vc-field"><span>Материал</span><select data-cf-inner-mode>${[["body", `Как корпус · ЛДСП ${mm(project.materialThickness_mm)} мм`], ["outer", "Как внешние фасады"], ["own", "Отдельный"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         ${inner.mode === "own" ? `<label class="vc-field"><span>Название</span><input type="text" maxlength="60" value="${escapeHtml(inner.name)}" data-cf-name="inner"></label>${thicknessField("inner", inner.thickness_mm)}${cut("inner", inner.cut)}`
@@ -117,7 +122,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       offsets: wantsOffsets && offsets.next > 0 ? { next: offsets.next, last: offsets.last ?? offsets.next, edited: offsets.edited } : null });
     const errors = wantsOffsets && !(offsets.next > 0) ? [{ moduleId: selected, text: "укажите отступ оси из чертежа направляющей." }] : unique(result.errors);
     result.blocked = errors.length > 0;
-    q("[data-cf-preview]").innerHTML = renderCombinaFrontsSvg(result.group, { thickness: project.materialThickness_mm, interactive: true, selectedId: selected,
+    q("[data-cf-preview]").innerHTML = renderCombinaFrontsSvg(result.group, { thickness: project.materialThickness_mm, project, interactive: true, selectedId: selected,
       problemIds: new Set(errors.map(error => error.moduleId)), geometry: module => moduleGeometry(module, project, settings) });
     const rows = result.plan.schemes.get(selected)?.rows;
     dialog.querySelectorAll("[data-cf-height]").forEach(input => {
@@ -125,11 +130,28 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       if (row && input !== documentRef.activeElement) input.value = row.height;
       if (row) q(`[data-cf-auto="${input.dataset.cfHeight}"]`).textContent = row.locked ? "" : " · авто";
     });
+    const hinges = combinaHinges(result.group, project, result.plan);
+    renderHinges(hinges);
     q("[data-cf-error]").hidden = !errors.length;
     q("[data-cf-error]").innerHTML = issues(errors, "front-issues");
     const parts = summarizeFrontParts(combinaFrontParts(result.group, project, settings));
-    q("[data-cf-note]").innerHTML = issues(unique([...replacements(), ...combinaFrontNotes(result.group, project)]), "front-issues") + renderFrontPartsTable({ rows: parts });
+    q("[data-cf-note]").innerHTML = issues(unique([...replacements(), ...combinaFrontNotes(result.group, project)]), "front-issues") + renderFrontPartsTable({ rows: parts, hinges: hinges.rows });
     q("[data-vc-submit]").disabled = result.blocked;
+  }
+  /** Места петель первой створки. Поле, в котором печатают, не перерисовывается. */
+  function renderHinges({ hinges }) {
+    const host = q("[data-cf-hinge-marks]");
+    if (!host) return;
+    const leaves = [...hinges].filter(([front]) => front.moduleId === selected), [first] = leaves;
+    q("[data-cf-hinge-mode]").textContent = !first ? "" : first[1].manual ? " · вручную" : draft.cells[selected].hinges ? "" : ` · ${first[1].marks.length} шт.`;
+    if (!first) { host.innerHTML = ""; return; }
+    const [front, hinge] = first, differs = leaves.some(([, other]) => other.signed.join() !== hinge.signed.join());
+    // Пока печатают, номера полей не меняются, даже если петли поменялись местами.
+    if (host.contains(documentRef.activeElement)) return;
+    shownHinges = { signed: hinge.signed, height: front.h };
+    host.innerHTML = `${hinge.marks.map((mark, index) => { const { from, offset } = hingeMeasure(mark, front.h);
+      return `<label class="vc-field"><span>Петля ${index + 1}<small> · от ${from === "top" ? "верха" : "низа"}, мм</small></span><input type="number" min="1" step="10" value="${offset}" data-cf-hinge-mark="${index}" data-from="${from}"${hinge.bad[index] ? ' aria-invalid="true"' : ""}></label>`; }).join("")}
+      ${differs ? '<p class="vc-hint">У створок разные полки, поэтому петли стоят по-разному. Показана первая створка, ручной размер применится ко всем.</p>' : ""}`;
   }
   /** Что исчезнет из корпусов при сохранении: ящики считаются по корпусам, а не по схемам. */
   function replacements() {
@@ -169,6 +191,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     }
     else if (data.cfLeaves) { item.doors = Number(data.cfLeaves); refresh(); }
     else if (data.cfHinge) { item.hinge = data.cfHinge; refresh(); }
+    else if (data.cfHinges) { if (data.cfHinges === "auto") delete item.hinges; else item.hinges = { count: Number(data.cfHinges) }; refresh(); }
     else if (data.cfDrawers) { item.rows = drawerRows(item.kind, Number(data.cfDrawers)); refresh(); }
     else if (data.cfInner !== undefined) { item.inner = { count: Number(data.cfInner), gaps: item.inner?.gaps ?? { ...INNER_GAPS }, openingIndex: item.inner?.openingIndex ?? null }; refresh(); }
   });
@@ -192,10 +215,19 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       (result.plan.schemes.get(selected)?.rows || []).forEach((row, i) => { if (item.rows[i]) item.rows[i].height = row.height; });
       setFrontHeight(item, Number(data.cfHeight), value);
     }
+    else if (data.cfHingeMark !== undefined) {
+      if (!(value > 0 && value < shownHinges.height)) return;
+      const marks = [...shownHinges.signed];
+      marks[Number(data.cfHingeMark)] = data.from === "top" ? round1(value) : -round1(value);
+      shownHinges.signed = marks;
+      item.hinges = { marks_mm: marks };
+      dialog.querySelectorAll("[data-cf-hinges]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.cfHinges) === marks.length)));
+    }
     else if (data.cfOffset) { offsets[data.cfOffset] = value > 0 ? value : null; offsets.edited = true; }
     else if (data.cfOpening !== undefined) { item.inner = { count: item.inner?.count ?? innerSets(current().module).reduce((sum, set) => sum + set.count, 0), gaps: item.inner?.gaps ?? { ...INNER_GAPS }, openingIndex: Number(el.value) }; renderCell(); }
     else if (data.cfInnerGap) { if (!(value >= 0)) return; item.inner.gaps[data.cfInnerGap] = value; }
     else if (data.cfGap) { if (!(value >= 0 && value <= 50)) return; rules[data.cfGap] = round1(value); }
+    else if (data.cfCup !== undefined) { if (!(value >= 19 && value <= 30)) return; rules.cup_mm = round1(value); }
     else if (data.cfName) rules[data.cfName].name = el.value;
     else if (data.cfThickness) { setThickness(data.cfThickness, el.value === "own" ? 20 : Number(el.value)); renderMaterial(); }
     else if (data.cfOwnThickness) { if (!(value > 0 && value <= 60)) return; setThickness(data.cfOwnThickness, value); }
@@ -206,7 +238,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   };
   dialog.addEventListener("input", onField);
   dialog.addEventListener("change", onField);
-  dialog.addEventListener("focusout", event => { if (event.target.dataset?.cfHeight !== undefined) setTimeout(() => { if (dialog.isConnected) update(); }); });
+  dialog.addEventListener("focusout", event => { if (event.target.dataset?.cfHeight !== undefined || event.target.dataset?.cfHingeMark !== undefined) setTimeout(() => { if (dialog.isConnected) update(); }); });
   dialog.addEventListener("close", () => { dialog.remove(); previousFocus?.focus?.(); });
   q("form").addEventListener("submit", event => {
     event.preventDefault();
