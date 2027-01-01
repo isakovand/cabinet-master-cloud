@@ -23,6 +23,8 @@ import { openCombinaPicture } from "./ui/features/combina-picture-dialog.js";
 import { openCombinaBlocks } from "./ui/features/combina-blocks-editor.js";
 import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/combina-fronts-wizard.js";
 import { renderFrontsPanel } from "./ui/features/fronts-panel.js";
+import { renderFrontsPage } from "./ui/features/fronts-page.js";
+import { openCombinaTrim } from "./ui/features/combina-trim-dialog.js";
 import { openFrontsSheet } from "./ui/features/fronts-sheet-dialog.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "./renderers/combina-isometric.js";
@@ -145,7 +147,7 @@ function normalizeStripLayoutMode(value) {
 }
 
 function normalizeActivePage(value) {
-  return ["main", "visual", "drawers", "shelves", "cut", "backs", "nesting", "mixer"].includes(value) ? value : "main";
+  return ["main", "visual", "fronts", "drawers", "shelves", "cut", "backs", "nesting", "mixer"].includes(value) ? value : "main";
 }
 
 function sanitizeStripSettings(value) {
@@ -1256,7 +1258,7 @@ function openPicture(groupId,view=combinaViewModes.get(groupId)||"front") {
     front:()=>({caption:"Без фасадов",svg:renderCombinaSvg(group,{thickness,geometry:combinaGeometry})}),
     fronts:()=>({caption:"С фасадами",svg:renderCombinaFrontsSvg(group,{project:state,thickness,geometry:combinaGeometry})})
   };
-  const subtitle=`${outer.width} × ${outer.height} × ${outer.depth} мм${group.trim?.enabled?" с планками":""}`;
+  const subtitle=`${outer.width} × ${outer.height} × ${outer.depth} мм${group.trim?.enabled?" с планками":outer.width>group.width?" со щитом":""}`;
   openCombinaPicture({documentRef:document,group,initial:view,
     draw:kind=>buildCombinaPicture({title:[state.projectName,group.name].filter(Boolean).join(" · "),subtitle,views:(kind==="both"?["front","fronts"]:[kind]).map(key=>views[key]())}),
     toPng:picture=>browserIo.svgToPng(picture.svg,picture.pngWidth,picture.pngHeight),
@@ -1397,6 +1399,23 @@ function showFrontsWizard(group,project,options){
       combinaViewModes.set(group.id,"fronts");
       visualUi.view="fronts";
       pendingHistoryLabel=`Фасады: ${group.name}`;
+      rerender();
+    }});
+}
+/** Одни закрывные планки: двери и ящики остаются как есть. */
+function openCombinaTrimDialog(groupId){
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group)return;
+  openCombinaTrim({documentRef:document,group,
+    renderDrawing:preview=>renderCombinaFrontsSvg(preview,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry}),
+    onEditBreakdown(){openCombina(groupId);},
+    onApply(trim){
+      for(const item of [...state.modules,...(state.combinaVoids||[])])if(item.combina?.id===groupId){
+        item.combina={...item.combina};
+        if(trim)item.combina.trim=trim;else delete item.combina.trim;
+      }
+      state.cutChecklist={strips:{},cuts:{}};
+      pendingHistoryLabel=`Закрывные планки: ${group.name}`;
       rerender();
     }});
 }
@@ -2134,7 +2153,7 @@ function updateActivePage() {
   const emptyState = document.querySelector("#modules-empty");
   if (emptyState) emptyState.hidden = state.modules.length > 0;
   document.querySelectorAll("[data-workspace]").forEach((button) => {
-    const current = state.activePage === "mixer" ? "cut" : state.activePage;
+    const current = ["mixer", "backs"].includes(state.activePage) ? "cut" : state.activePage;
     button.setAttribute("aria-pressed", String(button.dataset.workspace === current));
   });
   if (!elements?.mainApp || !elements?.drawerPage || !elements?.shelfPage || !elements?.cutPage || !elements?.nestingPage || !elements?.stripMixerPage) {
@@ -2151,9 +2170,11 @@ function updateActivePage() {
   const isNestingPage = state.activePage === "nesting";
   const isMixerPage = state.activePage === "mixer";
   const isBackCut = state.activePage === "backs";
+  const isFrontsPage = state.activePage === "fronts", frontsPage = document.querySelector("#fronts-page");
+  if (frontsPage) frontsPage.hidden = !isFrontsPage;
   elements.backCutPage.hidden = !isBackCut;
   document.body.classList.toggle("is-back-cut", isBackCut);
-  elements.mainApp.hidden = isVisualPage || isBackCut || isDrawerPage || isShelfPage || isCutPage || isNestingPage || isMixerPage;
+  elements.mainApp.hidden = isVisualPage || isFrontsPage || isBackCut || isDrawerPage || isShelfPage || isCutPage || isNestingPage || isMixerPage;
   elements.drawerPage.hidden = !isDrawerPage;
   elements.shelfPage.hidden = !isShelfPage;
   elements.cutPage.hidden = !isCutPage;
@@ -2210,6 +2231,15 @@ function refreshCalculatedViews() {
   }
   updateActivePage();
   if(state.activePage==="visual")renderVisualPage();
+  if(state.activePage==="fronts")refreshFrontsPage();
+}
+
+function refreshFrontsPage(){
+  renderFrontsPage({host:document.querySelector("#fronts-page-content"),groups:collectCombinas(state.modules,state.combinaVoids),standalone:state.modules.filter(m=>!m.combina),
+    renderDrawing:group=>renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry,interactive:true}),
+    renderTable:group=>group.fronts||group.boards||group.trim?.enabled?renderFrontPartsTable(combinaFrontSummary(group)):"",
+    callbacks:{fronts:(groupId,moduleId)=>openCombinaFronts(groupId,{moduleId}),trim:openCombinaTrimDialog,boards:openBlocks,sheet:openCombinaFrontsSheet,picture:groupId=>openPicture(groupId,"fronts"),
+      doors:id=>{const module=state.modules.find(m=>m.id===id);if(module)openModuleFronts(module);},create:()=>openCombina()}});
 }
 
 function currentVisualModule(){
@@ -3424,6 +3454,11 @@ function bindProjectControllers() {
       }
       if (page === "visual") {
         if(state.activePage!=="visual")openVisualPage();
+      } else if (page === "fronts") {
+        state.activePage = "fronts";
+        saveState();
+        refreshCalculatedViews();
+        browserIo.scrollToTop();
       } else if (page === "main") {
         state.activePage = "main";
         updateActivePage();
@@ -3433,6 +3468,9 @@ function bindProjectControllers() {
       }
     });
   });
+  document.querySelectorAll("[data-cut-page]").forEach(button => button.addEventListener("click", () => {
+    if (button.dataset.cutPage !== state.activePage) workspaceButtons[button.dataset.cutPage]?.click();
+  }));
   document.querySelector("#visual-workspace-toggle")?.addEventListener("click",openVisualPage);
   document.querySelector("#cut-mixer")?.addEventListener("click", () => elements.stripMixerToggle?.click());
   document.querySelector("#v2-demo")?.addEventListener("click", () => {

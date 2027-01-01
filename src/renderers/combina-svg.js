@@ -7,8 +7,8 @@ import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/se
 import { renderFrontAnnotations } from "./front-annotations.js";
 import { LEG_CENTER_MIN_WIDTH_MM } from "../config.js";
 import { boardPaint } from "./module-appearance.js";
-import { combinaSetback } from "../domain/combina.js";
-import { combinaTrimGeometry } from "../domain/combina-trim.js";
+import { boardCell, combinaSetback } from "../domain/combina.js";
+import { combinaExtent, combinaTrimGeometry } from "../domain/combina-trim.js";
 
 export { combinaTrimGeometry };
 
@@ -24,14 +24,15 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
   const W=Number(group.width), H=Number(group.height);
   if (!(W>0 && H>0)) return "";
   const trim=compact?null:combinaTrimGeometry(group);
-  const scale=Math.min(700/(trim?.width||W),670/(trim?.height||H)), width=round1(W*scale), height=round1(H*scale);
-  const pad=compact?4:26, bottom=compact?4:(trim?57:43);
-  const sidePad=(trim?.left||0)*scale, rightPad=(trim?.right||0)*scale, topPad=(trim?.top||0)*scale;
+  const extent=compact?{left:0,right:0,top:0,width:W,height:H}:combinaExtent(group), wider=extent.left||extent.right||extent.top;
+  const scale=Math.min(700/extent.width,670/extent.height), width=round1(W*scale), height=round1(H*scale);
+  const pad=compact?4:26, bottom=compact?4:(wider?57:43);
+  const sidePad=extent.left*scale, rightPad=extent.right*scale, topPad=extent.top*scale;
   const tops = group.skyline || group.columns, varied = tops.some(col => Number.isFinite(col.height) && Math.abs(col.height-H)>.05);
   const rect=(x,y,w,h,extra="")=>`<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0,w))}" height="${round1(Math.max(0,h))}" ${extra}/>`;
   const lines=[], drillLabels=[];
   const dimInk=drillingSheet?"#a3a7aa":"#263435", sizeInk=drillingSheet?"#a3a7aa":"#253236", dimLine=drillingSheet?"#b8bbbd":"#4a5050";
-  for (const col of group.columns) for (const cell of col.cells) {
+  for (const col of group.columns) for (const cell of compact?col.cells:col.cells.map(boardCell)) {
     const m=cell.module, x=cell.x*scale, y=cell.y*scale, w=cell.width*scale, slotH=cell.height*scale;
     const bodyHeight=cell.bodyHeight ?? m.height_mm ?? cell.height;
     const h=bodyHeight*scale;
@@ -143,10 +144,10 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
     }
     lines.push(`<path d="M0 ${height+25}v12 M${width} ${height+25}v12 M0 ${height+31}H${width} M${-20-sidePad} 0h16 M${-20-sidePad} ${height}h16 M${-14-sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width/2}" y="${height+28}" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="width" tabindex="0" role="button" aria-label="Изменить общую ширину"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W} мм</text><text transform="translate(${-17-sidePad} ${height/2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="height" tabindex="0" role="button" aria-label="Изменить высоту от пола"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H} мм</text>`);
   }
-  if(trim) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">С планками: ${trim.width} × ${trim.height} мм</text>`);
+  if(wider) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim?"С планками":"Со щитом"}: ${extent.width} × ${extent.height} мм</text>`);
   lines.push(...drillLabels);
   // Block editor: every block, including an opening, is a toggle over the drawing.
-  if(selection) for(const cell of group.columns.flatMap(col=>col.cells).sort((a,b)=>Number(!!a.module.board)-Number(!!b.module.board))) {
+  if(selection) for(const cell of group.columns.flatMap(col=>col.cells).map(boardCell).sort((a,b)=>Number(!!a.module.board)-Number(!!b.module.board))) {
     const on=selection.has(cell.module.id);
     if(cell.module.board) {
       // A board is thinner than a finger: its touch area extends to both sides.
@@ -160,5 +161,5 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       +rect(x+1.5,y+1.5,w-3,h-3,`fill="${on?"#16806f":"transparent"}" fill-opacity="${on?.14:0}" stroke="${on?"#16806f":"none"}" stroke-width="4" pointer-events="all"`)
       +(on?`<circle cx="${round1(x+w-r-7)}" cy="${round1(y+h-r-7)}" r="${round1(r)}" fill="#16806f"/><path d="M${round1(x+w-r*1.5-7)} ${round1(y+h-r-7)}l${round1(r*.38)} ${round1(r*.38)}l${round1(r*.65)} ${round1(-r*.75)}" fill="none" stroke="#fff" stroke-width="2.5"/>`:"")+"</g>");
   }
-  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+sidePad+rightPad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${trim?` · с планками ${trim.width} × ${trim.height} мм`:""}">${lines.join("")}</svg>`;
+  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+sidePad+rightPad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${wider?` · ${trim?"с планками":"со щитом"} ${extent.width} × ${extent.height} мм`:""}">${lines.join("")}</svg>`;
 }

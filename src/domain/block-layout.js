@@ -199,7 +199,8 @@ export function addBoard(blocks, keys, side, board) {
     : flat ? { ...b, y: near ? round1(b.y + t) : b.y, h: round1(b.h - t) } : { ...b, x: near ? round1(b.x + t) : b.x, w: round1(b.w - t) });
   if (next.some(b => !(b.w > 0 && b.h > 0)) || next.some((b, i) => b !== blocks[i] && b.board)) return null;
   return [...next, { key: board.key, id: board.key, empty: true, ...place, depth: board.depth, align: board.align, base: isFloorBlock(place) ? "body" : undefined,
-    board: { id: board.id, dir: flat ? "h" : "v", material: board.material, ...(board.flush ? { flush: true } : {}), ...(board.color ? { color: board.color } : {}) } }];
+    board: { id: board.id, dir: flat ? "h" : "v", material: board.material, ...(board.flush ? { flush: true } : {}), ...(board.color ? { color: board.color } : {}),
+      ...(flat && board.over_left_mm > 0 ? { over_left_mm: board.over_left_mm } : {}), ...(flat && board.over_right_mm > 0 ? { over_right_mm: board.over_right_mm } : {}) } }];
 }
 
 /** Убирает планку: место возвращается корпусам с одной из её сторон. */
