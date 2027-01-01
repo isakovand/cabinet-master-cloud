@@ -77,7 +77,12 @@ function placePlanks(group,trim,cells,project,measure) {
     const over=piece&&boards.find(cell=>out(cell)&&Math.abs(cell.y+cell.height-y)<.05), under=piece&&boards.find(cell=>out(cell)&&Math.abs(cell.y-y-h)<.05);
     // A deep left plank stands beside the first cabinet, so the cabinet covers it.
     if(kind==="left"&&trim.sides.left.type!=="ear") under?add(after,under,draw(plank)):behind.push(draw(plank));
-    else over?add(before,over,draw(plank)):front.push(draw(plank));
+    else if(over)add(before,over,draw(plank));
+    // A strip that stands back is painted with its own cabinets, so that a deeper neighbor to the right covers it.
+    else {
+      const own=plank.front&&["top","riser"].includes(kind)?cells.findLast(cell=>!cell.module.empty&&cell.x<plank.x+plank.w-.05&&cell.x+cell.width>plank.x+.05):null;
+      own?add(after,own,draw(plank)):front.push(draw(plank));
+    }
   }
   for(const map of [before,after]) for(const [cell,items] of map) map.set(cell,wrap("piece",items));
   return {behind:wrap("behind",behind),front:[...wrap("true",front),paint.defs],before,after};
@@ -104,8 +109,8 @@ export function renderCombinaIsometric(group, {
   // the outer depth faces of adjacent cabinets without merging their seams.
   cells.sort((a, b) => a.x - b.x || b.y - a.y);
 
-  const trim = combinaTrimGeometry(group);
-  const planks = trim ? placePlanks(group, trim, cells, project, coords => {
+  const order = group.free ? paintOrder(cells) : cells, trim = combinaTrimGeometry(group);
+  const planks = trim ? placePlanks(group, trim, order, project, coords => {
     for (const [u, v] of coords) { xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v); }
   }) : { behind: [], front: [], before: new Map(), after: new Map() };
   // A facade stands in front of its own cabinet and is painted right after it: nearer cabinets come later and cover it.
@@ -123,7 +128,9 @@ export function renderCombinaIsometric(group, {
     const drawer = front.kind === "drawer";
     return `<g data-front-3d="${front.kind}" pointer-events="none" stroke="${active ? "#16806f" : "#4f5f56"}" stroke-width="${active ? 2 : 1}" stroke-linejoin="round">${face([[x, y, n], [X, y, n], [X, y, t], [x, y, t]], "#dfe5dc")}${face([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]], "#c3ccc2")}${face([[x, y, n], [X, y, n], [X, Y, n], [x, Y, n]], drawer ? "#edf3ea" : "#fbfaf4")}</g>`;
   };
-  for (const cell of group.free ? paintOrder(cells) : cells) {
+  let pending = [];
+  for (const cell of order) {
+    lines.push(...pending); pending = planks.after.get(cell) || [];
     const module = cell.module;
     const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
     if (!(w > 0 && h > 0)) continue;
@@ -136,7 +143,7 @@ export function renderCombinaIsometric(group, {
         const [u, v] = at(...corner);
         xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v);
       }
-      lines.push(...planks.before.get(cell) || [], `<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Щит"` : ""} stroke="${active ? "#16806f" : paint.ink}" stroke-width="${active ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near], [X, y, near], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near], [X, Y, near], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near], [X, y, near], [X, Y, near], [x, Y, near]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`, ...planks.after.get(cell) || []);
+      lines.push(...planks.before.get(cell) || [], `<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="Щит"` : ""} stroke="${active ? "#16806f" : paint.ink}" stroke-width="${active ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near], [X, y, near], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near], [X, Y, near], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near], [X, y, near], [X, Y, near], [x, Y, near]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
       continue;
     }
     if(module.empty){
@@ -177,6 +184,7 @@ export function renderCombinaIsometric(group, {
     lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`, ...(facades.get(module.id) || []).map(front => facade(front, setback, active)));
   }
 
+  lines.push(...pending);
   lines.unshift(...planks.behind); lines.push(...planks.front);
 
   const extent = combinaExtent(group), margin = Math.max(12, Math.max(width, height, depth) * .014);
