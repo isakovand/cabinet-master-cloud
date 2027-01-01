@@ -20,6 +20,7 @@ export function combinaTrimGeometry(group) {
     const pieces=sidePieces(group,kind,y,round1(y+h));
     pieces.forEach((piece,i)=>{
       add(kind,x,piece.y,w,piece.h,corners.filter(c=>c[0]==="t"?i===0:i===pieces.length-1));
+      if(w>0&&piece.h>0&&piece.front&&pieces.length===1&&group.trim[kind]?.type!=="panel")entries.at(-1).front=piece.front;
       if(pieces.length>1&&w>0&&piece.h>0)Object.assign(entries.at(-1),{piece:{index:i,count:pieces.length,front:piece.front,depth:piece.depth}});
     });
   };
@@ -43,6 +44,11 @@ export function combinaTrimGeometry(group) {
         ...(!isLast&&level(columns[i+1])>level(col)?["tr"]:[])];
       add("top",col.x,level(col)-top,col.width,top,corners,i);
     }
+  }
+  // The top strip and the risers lie on the face of the cabinets they close, which may stand back from the deepest ones.
+  for(const entry of entries)if(entry.kind==="top"||entry.kind==="riser"){
+    const front=stripFront(group,entry,entry.at===undefined?{x:0,width}:columns[entry.at]);
+    if(front)entry.front=front;
   }
   return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
 }
@@ -69,6 +75,13 @@ function sidePieces(group,kind,from,to) {
   });
 }
 
+function stripFront(group,{kind,y,h},{x,width}) {
+  const over=(group.columns||[]).flatMap(col=>col.cells||[]).filter(cell=>cell.module&&!cell.module.empty&&cell.x<x+width-.05&&cell.x+cell.width>x+.05);
+  const highest=Math.min(...over.map(cell=>cell.y));
+  const beside=over.filter(cell=>kind==="riser"?cell.y<y+h-.05&&cell.y+cell.height>y+.05:cell.y<highest+.05);
+  return beside.length?Math.min(...beside.map(cell=>combinaSetback(group,cell.module))):0;
+}
+
 /** Everything seen from the front: cabinets, strips and boards that stand out to the sides. */
 export function combinaExtent(group) {
   const trim=combinaTrimGeometry(group), reach=combinaBoardReach(group);
@@ -77,7 +90,7 @@ export function combinaExtent(group) {
 }
 
 /** From where to where a strip goes in depth; zero is the face of the deepest cabinets, face is the facade thickness. */
-export function plankReach(group,trim,{kind,piece},face) {
-  const spec=trim.sides[kind], at=piece?.front??0, deep=piece?.depth??Math.max(0,Number(group.depth)||0);
+export function plankReach(group,trim,{kind,piece,front=0},face) {
+  const spec=trim.sides[kind], at=piece?.front??front, deep=piece?.depth??Math.max(0,Number(group.depth)||0);
   return spec?.type==="panel"?[at-(spec.over_mm??face),at+deep]:[at-face,at+(spec?.type==="return"?Math.min(deep,spec.size_mm-face):0)];
 }

@@ -3035,6 +3035,7 @@
       const pieces = sidePieces(group, kind, y, round1(y + h));
       pieces.forEach((piece, i) => {
         add(kind, x, piece.y, w, piece.h, corners2.filter((c) => c[0] === "t" ? i === 0 : i === pieces.length - 1));
+        if (w > 0 && piece.h > 0 && piece.front && pieces.length === 1 && group.trim[kind]?.type !== "panel") entries.at(-1).front = piece.front;
         if (pieces.length > 1 && w > 0 && piece.h > 0) Object.assign(entries.at(-1), { piece: { index: i, count: pieces.length, front: piece.front, depth: piece.depth } });
       });
     };
@@ -3059,6 +3060,10 @@
         add("top", col.x, level(col) - top2, col.width, top2, corners2, i);
       }
     }
+    for (const entry of entries) if (entry.kind === "top" || entry.kind === "riser") {
+      const front = stripFront(group, entry, entry.at === void 0 ? { x: 0, width } : columns[entry.at]);
+      if (front) entry.front = front;
+    }
     return { left, right: right2, top: top2, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
   }
   function sidePieces(group, kind, from, to) {
@@ -3078,13 +3083,19 @@
       return { ...piece, front, depth: round1(Math.max(...beside.map((module) => combinaSetback(group, module) + module.depth_mm)) - front) };
     });
   }
+  function stripFront(group, { kind, y, h }, { x, width }) {
+    const over = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell.module && !cell.module.empty && cell.x < x + width - 0.05 && cell.x + cell.width > x + 0.05);
+    const highest = Math.min(...over.map((cell) => cell.y));
+    const beside = over.filter((cell) => kind === "riser" ? cell.y < y + h - 0.05 && cell.y + cell.height > y + 0.05 : cell.y < highest + 0.05);
+    return beside.length ? Math.min(...beside.map((cell) => combinaSetback(group, cell.module))) : 0;
+  }
   function combinaExtent(group) {
     const trim = combinaTrimGeometry(group), reach = combinaBoardReach(group);
     const left = Math.max(trim?.left || 0, reach.left), right2 = Math.max(trim?.right || 0, reach.right), top2 = trim?.top || 0;
     return { left, right: right2, top: top2, width: round1(Number(group.width) + left + right2), height: round1(Number(group.height) + top2) };
   }
-  function plankReach(group, trim, { kind, piece }, face) {
-    const spec = trim.sides[kind], at = piece?.front ?? 0, deep = piece?.depth ?? Math.max(0, Number(group.depth) || 0);
+  function plankReach(group, trim, { kind, piece, front = 0 }, face) {
+    const spec = trim.sides[kind], at = piece?.front ?? front, deep = piece?.depth ?? Math.max(0, Number(group.depth) || 0);
     return spec?.type === "panel" ? [at - (spec.over_mm ?? face), at + deep] : [at - face, at + (spec?.type === "return" ? Math.min(deep, spec.size_mm - face) : 0)];
   }
 
@@ -4802,7 +4813,11 @@
       const { kind, piece, y, h } = plank, out = (cell) => kind === "left" ? cell.x < -0.05 : cell.x + cell.width > group.width + 0.05;
       const over = piece && boards.find((cell) => out(cell) && Math.abs(cell.y + cell.height - y) < 0.05), under = piece && boards.find((cell) => out(cell) && Math.abs(cell.y - y - h) < 0.05);
       if (kind === "left" && trim.sides.left.type !== "ear") under ? add(after, under, draw(plank)) : behind.push(draw(plank));
-      else over ? add(before, over, draw(plank)) : front.push(draw(plank));
+      else if (over) add(before, over, draw(plank));
+      else {
+        const own = plank.front && ["top", "riser"].includes(kind) ? cells.findLast((cell) => !cell.module.empty && cell.x < plank.x + plank.w - 0.05 && cell.x + cell.width > plank.x + 0.05) : null;
+        own ? add(after, own, draw(plank)) : front.push(draw(plank));
+      }
     }
     for (const map of [before, after]) for (const [cell, items] of map) map.set(cell, wrap("piece", items));
     return { behind: wrap("behind", behind), front: [...wrap("true", front), paint.defs], before, after };
@@ -4824,8 +4839,8 @@
     const lines = [];
     const cells = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell?.module).map(boardCell);
     cells.sort((a, b) => a.x - b.x || b.y - a.y);
-    const trim = combinaTrimGeometry(group);
-    const planks = trim ? placePlanks(group, trim, cells, project, (coords) => {
+    const order = group.free ? paintOrder(cells) : cells, trim = combinaTrimGeometry(group);
+    const planks = trim ? placePlanks(group, trim, order, project, (coords) => {
       for (const [u, v] of coords) {
         xMin = Math.min(xMin, u);
         xMax = Math.max(xMax, u);
@@ -4850,7 +4865,10 @@
       const drawer = front.kind === "drawer";
       return `<g data-front-3d="${front.kind}" pointer-events="none" stroke="${active ? "#16806f" : "#4f5f56"}" stroke-width="${active ? 2 : 1}" stroke-linejoin="round">${face([[x, y, n], [X, y, n], [X, y, t], [x, y, t]], "#dfe5dc")}${face([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]], "#c3ccc2")}${face([[x, y, n], [X, y, n], [X, Y, n], [x, Y, n]], drawer ? "#edf3ea" : "#fbfaf4")}</g>`;
     };
-    for (const cell of group.free ? paintOrder(cells) : cells) {
+    let pending = [];
+    for (const cell of order) {
+      lines.push(...pending);
+      pending = planks.after.get(cell) || [];
       const module = cell.module;
       const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
       if (!(w > 0 && h > 0)) continue;
@@ -4866,7 +4884,7 @@
           yMin = Math.min(yMin, v);
           yMax = Math.max(yMax, v);
         }
-        lines.push(...planks.before.get(cell) || [], `<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u0429\u0438\u0442"` : ""} stroke="${active2 ? "#16806f" : paint.ink}" stroke-width="${active2 ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near2], [X, y, near2], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near2], [X, Y, near2], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near2], [X, y, near2], [X, Y, near2], [x, Y, near2]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`, ...planks.after.get(cell) || []);
+        lines.push(...planks.before.get(cell) || [], `<g data-part="board"${interactive ? ` data-combina-module="${escapeHtml(module.id)}" tabindex="0" role="button" aria-label="\u0429\u0438\u0442"` : ""} stroke="${active2 ? "#16806f" : paint.ink}" stroke-width="${active2 ? 3 : 1}" stroke-linejoin="round"><polygon points="${face([[x, y, near2], [X, y, near2], [X, y, far], [x, y, far]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${face([[X, y, near2], [X, Y, near2], [X, Y, far], [X, y, far]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><polygon points="${face([[x, y, near2], [X, y, near2], [X, Y, near2], [x, Y, near2]])}" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`);
         continue;
       }
       if (module.empty) {
@@ -4909,6 +4927,7 @@
       const highlight = active ? `<polygon points="${points}" fill="none" stroke="#16806f" stroke-width="2" vector-effect="non-scaling-stroke"/>` : "";
       lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`, ...(facades.get(module.id) || []).map((front) => facade(front, setback, active)));
     }
+    lines.push(...pending);
     lines.unshift(...planks.behind);
     lines.push(...planks.front);
     const extent = combinaExtent(group), margin = Math.max(12, Math.max(width, height, depth) * 0.014);
