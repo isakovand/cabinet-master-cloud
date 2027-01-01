@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "a3881ea49eecdc9bb4f73092b51e1be89951c84d0f1e5c33d39c85d4110abba3",
-  "outputHash": "82438ee66bcf246bba7df64adb616fc114a23cbed3c8461541b7fbd56fed4506",
+  "sourceHash": "3ada8221458324b0baadabdf7753d3111961a5d7d6f480594756a107b8b6adee",
+  "outputHash": "705e40daa456e3c50c499eeffb1b30a51d7b83cca324abc4b31d90aeb5e739f9",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -58,6 +58,7 @@
     "src/renderers/adjustable-leg.js",
     "src/renderers/combina-fronts-svg.js",
     "src/renderers/combina-isometric.js",
+    "src/renderers/combina-side-svg.js",
     "src/renderers/combina-svg.js",
     "src/renderers/drilling-annotations.js",
     "src/renderers/front-annotations.js",

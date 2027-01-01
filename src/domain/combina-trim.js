@@ -75,3 +75,9 @@ export function combinaExtent(group) {
   const left=Math.max(trim?.left||0,reach.left), right=Math.max(trim?.right||0,reach.right), top=trim?.top||0;
   return {left,right,top,width:round1(Number(group.width)+left+right),height:round1(Number(group.height)+top)};
 }
+
+/** From where to where a strip goes in depth; zero is the face of the deepest cabinets, face is the facade thickness. */
+export function plankReach(group,trim,{kind,piece},face) {
+  const spec=trim.sides[kind], at=piece?.front??0, deep=piece?.depth??Math.max(0,Number(group.depth)||0);
+  return spec?.type==="panel"?[at-(spec.over_mm??face),at+deep]:[at-face,at+(spec?.type==="return"?Math.min(deep,spec.size_mm-face):0)];
+}

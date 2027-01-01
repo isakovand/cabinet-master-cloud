@@ -161,5 +161,5 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
       +rect(x+1.5,y+1.5,w-3,h-3,`fill="${on?"#16806f":"transparent"}" fill-opacity="${on?.14:0}" stroke="${on?"#16806f":"none"}" stroke-width="4" pointer-events="all"`)
       +(on?`<circle cx="${round1(x+w-r-7)}" cy="${round1(y+h-r-7)}" r="${round1(r)}" fill="#16806f"/><path d="M${round1(x+w-r*1.5-7)} ${round1(y+h-r-7)}l${round1(r*.38)} ${round1(r*.38)}l${round1(r*.65)} ${round1(-r*.75)}" fill="none" stroke="#fff" stroke-width="2.5"/>`:"")+"</g>");
   }
-  return `<svg class="${compact?"combina-mini":"combina-elevation"}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+sidePad+rightPad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${wider?` · ${trim?"с планками":"со щитом"} ${extent.width} × ${extent.height} мм`:""}">${lines.join("")}</svg>`;
+  return `<svg class="${compact?"combina-mini":"combina-elevation"}" data-mm-scale="${scale}" viewBox="${-pad-sidePad} ${-pad-topPad} ${width+2*pad+sidePad+rightPad} ${height+pad+bottom+topPad}" role="img" aria-label="${escapeHtml(group.name||"Комбина")} · ${W} × ${H} мм${wider?` · ${trim?"с планками":"со щитом"} ${extent.width} × ${extent.height} мм`:""}">${lines.join("")}</svg>`;
 }

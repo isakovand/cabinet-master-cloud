@@ -22,8 +22,22 @@ test("два вида стоят рядом и подписаны", () => {
   assert.match(svg, />Без фасадов</); assert.match(svg, />С фасадами</);
 });
 
+test("набор из четырёх видов занимает ряды, виды не перекрываются, миллиметр везде одинаковый", () => {
+  const flat = (w, h) => ({ caption: "в", svg: `<svg data-mm-scale="0.5" viewBox="-10 -20 ${w} ${h}"></svg>` }), solid = { caption: "3D", svg: '<svg viewBox="0 0 4000 3000"></svg>' };
+  const { svg, width, height } = buildCombinaPicture({ title: "Кухня", subtitle: "", views: [flat(1500, 1200), flat(1500, 1200), flat(300, 1200), solid] });
+  const boxes = [...svg.matchAll(/<svg x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  assert.equal(boxes.length, 4);
+  assert.ok(new Set(boxes.map(b => b[1])).size > 1, "широкие виды переходят на второй ряд");
+  for (const [i, [x, y, w, h]] of boxes.entries()) {
+    assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+    for (const [X, Y, W, H] of boxes.slice(i + 1)) assert.ok(x + w <= X + .1 || X + W <= x + .1 || y + h <= Y + .1 || Y + H <= y + .1);
+  }
+  assert.ok(Math.abs(boxes[0][2] / 3000 - boxes[3][2] / 4000) < .001);
+});
+
 test("имя файла без запрещённых знаков", () => {
-  assert.equal(combinaPictureName({ name: 'Шкаф 2/3 "А"' }, "3d"), "Шкаф-2-3-А-_3D.png");
+  assert.equal(combinaPictureName({ name: 'Шкаф 2/3 "А"' }, ["3d"]), "Шкаф-2-3-А-_3D.png");
+  assert.equal(combinaPictureName({ name: "Шкаф" }, ["front", "fronts", "side", "3d-fronts"]), "Шкаф_чертежи.png");
 });
 
 test("«Поделиться» есть только там, где браузер умеет отправлять файлы", async () => {

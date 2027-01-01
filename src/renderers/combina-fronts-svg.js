@@ -106,5 +106,5 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
   }
   for (const part of combinaPlateParts(group, { materialThickness_mm: thickness })) out.push(plateLabel(part, scale));
   const pad = 8, room = side => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(extent.left), right = s(extent.right), top = s(extent.top);
-  return `<svg class="combina-elevation combina-fronts-svg" viewBox="${px(-room("left") - left)} ${px(-room("top") - top)} ${px(s(W) + left + right + room("left") + room("right"))} ${px(s(H) + top + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} с фасадами">${out.join("")}</svg>`;
+  return `<svg class="combina-elevation combina-fronts-svg" data-mm-scale="${scale}" viewBox="${px(-room("left") - left)} ${px(-room("top") - top)} ${px(s(W) + left + right + room("left") + room("right"))} ${px(s(H) + top + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} с фасадами">${out.join("")}</svg>`;
 }

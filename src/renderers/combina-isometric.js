@@ -1,7 +1,7 @@
 import { renderAdjustableLegIso } from "./adjustable-leg.js";
 import { boardCell, combinaSetback } from "../domain/combina.js";
-import { boardFrontThickness } from "../domain/combina-fronts.js";
-import { combinaExtent, combinaTrimGeometry } from "../domain/combina-trim.js";
+import { boardFrontThickness, planCombinaFronts } from "../domain/combina-fronts.js";
+import { combinaExtent, combinaTrimGeometry, plankReach } from "../domain/combina-trim.js";
 import { trimOutline } from "./combina-svg.js";
 import { boardPaint, modulePaint } from "./module-appearance.js";
 import { renderModuleIsometric } from "./module-isometric.js";
@@ -60,16 +60,11 @@ function paintOrder(cells) {
  * the piece under it goes first and the piece standing on it goes next.
  */
 function placePlanks(group,trim,cells,project,measure) {
-  const height=Number(group.height), depth=Math.max(0,Number(group.depth)||0), paint=modulePaint(project.moduleAppearance), face=boardFrontThickness(group);
+  const height=Number(group.height), paint=modulePaint(project.moduleAppearance), face=boardFrontThickness(group);
   const point=(x,y,z=0)=>[round1(x+DEPTH_SHIFT*z),round1(FRONT_SLOPE*x+y-height-DEPTH_SLOPE*z)];
   const pts=coords=>coords.map(a=>point(...a).join(",")).join(" ");
-  // Every strip starts in the facade plane, in front of the cabinets beside it.
-  const reach=({kind,piece})=>{
-    const spec=trim.sides[kind], at=piece?.front??0, deep=piece?.depth??depth;
-    return spec?.type==="panel"?[at-(spec.over_mm??face),at+deep]:[at-face,at+(spec?.type==="return"?Math.min(deep,spec.size_mm-face):0)];
-  };
   const draw=plank=>{
-    const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=reach(plank);
+    const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=plankReach(group,trim,plank,face);
     measure([[x,y,n],[X,y,n],[X,Y,n],[x,Y,n],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]].map(a=>point(...a)));
     return `<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,n],[X,y,n],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,n],[X,Y,n],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT*n)} ${round1(-height-DEPTH_SLOPE*n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`;
   };
@@ -90,7 +85,7 @@ function placePlanks(group,trim,cells,project,measure) {
 
 /** Render a group using exactly the same cabinet projection as the normal thumbnails. */
 export function renderCombinaIsometric(group, {
-  project, settings, selectedId = "", selection = null, interactive = false
+  project, settings, selectedId = "", selection = null, interactive = false, fronts = false
 } = {}) {
   const width = Number(group?.width);
   const height = Number(group?.height);
@@ -113,6 +108,21 @@ export function renderCombinaIsometric(group, {
   const planks = trim ? placePlanks(group, trim, cells, project, coords => {
     for (const [u, v] of coords) { xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v); }
   }) : { behind: [], front: [], before: new Map(), after: new Map() };
+  // A facade stands in front of its own cabinet and is painted right after it: nearer cabinets come later and cover it.
+  const facades = new Map(), frontDepth = boardFrontThickness(group);
+  if (fronts) for (const front of planCombinaFronts(group)?.fronts || []) facades.set(front.moduleId, [...facades.get(front.moduleId) || [], front]);
+  const facade = (front, setback, active) => {
+    const { x, y, w, h } = front, X = x + w, Y = y + h, n = setback - frontDepth, t = setback;
+    if (!(w > 0 && h > 0)) return "";
+    const at = (a, b, z) => [round1(a + DEPTH_SHIFT * z), round1(FRONT_SLOPE * a + b - height - DEPTH_SLOPE * z)];
+    const face = (coords, fill) => `<polygon points="${coords.map(c => at(...c).join(",")).join(" ")}" fill="${fill}" vector-effect="non-scaling-stroke"/>`;
+    for (const corner of [[x, y, n], [X, Y, n], [X, y, t], [x, y, t]]) {
+      const [u, v] = at(...corner);
+      xMin = Math.min(xMin, u); xMax = Math.max(xMax, u); yMin = Math.min(yMin, v); yMax = Math.max(yMax, v);
+    }
+    const drawer = front.kind === "drawer";
+    return `<g data-front-3d="${front.kind}" pointer-events="none" stroke="${active ? "#16806f" : "#4f5f56"}" stroke-width="${active ? 2 : 1}" stroke-linejoin="round">${face([[x, y, n], [X, y, n], [X, y, t], [x, y, t]], "#dfe5dc")}${face([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]], "#c3ccc2")}${face([[x, y, n], [X, y, n], [X, Y, n], [x, Y, n]], drawer ? "#edf3ea" : "#fbfaf4")}</g>`;
+  };
   for (const cell of group.free ? paintOrder(cells) : cells) {
     const module = cell.module;
     const w = Number(cell.width), h = Number(cell.bodyHeight ?? module.height_mm ?? cell.height);
@@ -164,7 +174,7 @@ export function renderCombinaIsometric(group, {
     // A clear front hit region allows opening an otherwise unfilled cabinet.
     const hit = interactive ? `<polygon points="${points}" fill="transparent" stroke="none"/>` : "";
     const highlight = active ? `<polygon points="${points}" fill="none" stroke="#16806f" stroke-width="2" vector-effect="non-scaling-stroke"/>` : "";
-    lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`);
+    lines.push(`<g${attrs} transform="translate(${tx} ${ty})" stroke-linejoin="round" stroke-width="${drawing.stroke}">${hit}${drawing.body}${highlight}</g>`, ...(facades.get(module.id) || []).map(front => facade(front, setback, active)));
   }
 
   lines.unshift(...planks.behind); lines.push(...planks.front);
