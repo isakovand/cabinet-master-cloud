@@ -106,27 +106,57 @@ function sanitizeTrimSide(value) {
 }
 /** How far a full side panel may stand out in front of the cabinets. */
 const validOver=v=>v!==null&&v!==undefined&&v!==""&&Number(v)>=0&&Number(v)<=300;
+/**
+ * The top is a strip (no field), nothing (false) or a whole roof. The bottom is a plinth that hides the legs,
+ * a strip under the cabinets or a whole lower panel. A panel covers the ends of the sides unless inside is set.
+ */
+function sanitizeTrimFlat(value,types) {
+  if(!value||!types.includes(value.type))return null;
+  return {type:value.type,
+    ...(value.type==="strip"?{size_mm:trimSize(value.size_mm,TRIM_SIDE_DEFAULTS.ear_mm)}:{}),
+    ...(value.type==="plinth"&&Number(value.back_mm)>0?{back_mm:round1(Math.min(300,Number(value.back_mm)))}:{}),
+    ...(value.type==="panel"?{thickness_mm:trimSize(value.thickness_mm,TRIM_SIDE_DEFAULTS.thickness_mm),
+      ...(validOver(value.over_mm)?{over_mm:round1(Number(value.over_mm))}:{}),...(value.inside===true?{inside:true}:{})}:{})};
+}
 /** Projects made before the sides were separate keep a single side_mm: two equal ears. */
 export function sanitizeCombinaTrim(value) {
   if(value?.enabled!==true)return null;
   const left=sanitizeTrimSide(value.left), right=sanitizeTrimSide(value.right);
+  const roof=sanitizeTrimFlat(value.top,["panel"]), bottom=sanitizeTrimFlat(value.bottom,["plinth","strip","panel"]);
   return {enabled:true,side_mm:trimSize(value.side_mm,30),top_mm:trimSize(value.top_mm,30),mode:value.mode==="stepped"?"stepped":"straight",
-    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}:{})};
+    ...(left?{left}:{}),...(right?{right}:{}),...(value.top===false?{top:false}:roof?{top:roof}:{}),...(bottom?{bottom}:{})};
 }
-/** What is really mounted: visible widths of both sides and the height of the top strip. */
+/** What is really mounted: visible widths of both sides, heights of the top and of the part below the floor line. */
 export function combinaTrimEdges(value) {
   const trim=sanitizeCombinaTrim(value);
-  if(!trim)return {left:{type:"none",width:0},right:{type:"none",width:0},top:0,stepped:false};
+  if(!trim)return {left:{type:"none",width:0},right:{type:"none",width:0},top:0,bottom:0,stepped:false};
   const side=saved=>{
     const item=saved??{type:"ear",size_mm:trim.side_mm};
     return {...item,width:item.type==="none"?0:item.type==="ear"?item.size_mm:item.thickness_mm};
   };
-  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top_mm,stepped:trim.mode==="stepped"};
+  return {left:side(trim.left),right:side(trim.right),top:trim.top===false?0:trim.top?.thickness_mm??trim.top_mm,bottom:trim.bottom?.thickness_mm??trim.bottom?.size_mm??0,
+    ...(trim.top?{roof:trim.top}:{}),...(trim.bottom?{base:trim.bottom}:{}),stepped:trim.mode==="stepped"};
 }
 export function combinaOuterDimensions(group) {
-  const {left,right,top}=combinaTrimEdges(group?.trim);
+  const {left,right,top,bottom,roof,base}=combinaTrimEdges(group?.trim);
+  const over=(flat,edge)=>flat?.over_mm?flat.over_mm-combinaEdgeDepth(group,edge).front:0;
   const reach=combinaBoardReach(group);
-  return {width:round1(group.width+Math.max(left.width,reach.left)+Math.max(right.width,reach.right)),height:round1(group.height+top),depth:combinaDepth(group,Math.max(left.over_mm||0,right.over_mm||0))};
+  return {width:round1(group.width+Math.max(left.width,reach.left)+Math.max(right.width,reach.right)),height:round1(group.height+top+bottom),depth:combinaDepth(group,Math.max(left.over_mm||0,right.over_mm||0,over(roof,"top"),over(base,"bottom")))};
+}
+/** Face and depth of the cabinets along the upper or lower edge between x and x+width. */
+export function combinaEdgeDepth(group,edge,{x=0,width=Number(group.width)}={}) {
+  const over=(group.columns||[]).flatMap(col=>col.cells||[]).filter(cell=>cell.module&&!cell.module.empty&&cell.x<x+width-.05&&cell.x+cell.width>x+.05);
+  const at=cell=>edge==="top"?-cell.y:cell.y+cell.height, far=Math.max(...over.map(at));
+  const beside=over.filter(cell=>at(cell)>far-.05).map(cell=>cell.module);
+  if(!beside.length)return {front:0,depth:Number(group.depth)||0};
+  const front=Math.min(...beside.map(module=>combinaSetback(group,module)));
+  return {front,depth:round1(Math.max(...beside.map(module=>combinaSetback(group,module)+Number(module.depth_mm)))-front)};
+}
+/** Free height between the floor and the cabinets that stand on it: legs, or sides that reach the floor. */
+export function combinaClearance(group) {
+  const ends=(group.columns||[]).flatMap(col=>col.cells||[]).filter(cell=>cell.module&&!cell.module.empty&&Math.abs(cell.y+cell.height-group.height)<.05)
+    .map(cell=>cell.y+(cell.bodyHeight??cell.height)-(cell.module.combina?.extension_mm||0));
+  return ends.length?round1(Math.max(0,group.height-Math.max(...ends))):0;
 }
 /** A horizontal board may stand out past its slot to the left and right. Other cells are returned as is. */
 export function boardCell(cell) {
@@ -342,10 +372,10 @@ export function validateCombina(draft, thickness = 17) {
   }
   if (!draft.columns.some(col=>col.rows?.some((_,j)=>!col.emptyRows?.[j]))) errors.push("В комбине должен оставаться хотя бы один шкаф.");
   if (draft.columns.reduce((s,col)=>s+(col.rows?.length||0),0)>100) errors.push("В прототипе не более 100 корпусов в одном изделии.");
-  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top_mm]),
-    ...[draft.trim.left,draft.trim.right].flatMap(side=>[side?.size_mm,side?.thickness_mm].filter(v=>v!==undefined))]:[];
+  const trimSizes=draft.trim?.enabled?[...(draft.trim.left&&draft.trim.right?[]:[draft.trim.side_mm]),...(draft.trim.top===false?[]:[draft.trim.top?draft.trim.top.thickness_mm:draft.trim.top_mm]),
+    ...[draft.trim.left,draft.trim.right,draft.trim.bottom].flatMap(side=>[side?.size_mm,side?.thickness_mm].filter(v=>v!==undefined))]:[];
   if(!trimSizes.every(v=>valid(v)&&Number(v)<=300)) errors.push("Размеры закрывных планок должны быть от 0,1 до 300 мм.");
-  if([draft.trim?.left,draft.trim?.right].some(side=>draft.trim?.enabled&&side?.type==="panel"&&side.over_mm!==undefined&&!validOver(side.over_mm))) errors.push("Вынос боковой стенки должен быть от 0 до 300 мм.");
+  if([draft.trim?.left,draft.trim?.right,draft.trim?.top,draft.trim?.bottom].some(side=>draft.trim?.enabled&&side?.type==="panel"&&side.over_mm!==undefined&&!validOver(side.over_mm))) errors.push("Вынос стенки, крыши или дна должен быть от 0 до 300 мм.");
   if (Number.isFinite(depth) && depth <= 0) errors.push("Глубина должна быть больше нуля.");
   return errors;
 }

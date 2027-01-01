@@ -1420,7 +1420,7 @@ function openCombinaTrimDialog(groupId){
         if(trim)item.combina.trim=trim;else delete item.combina.trim;
       }
       state.cutChecklist={strips:{},cuts:{}};
-      pendingHistoryLabel=`Закрывные планки: ${group.name}`;
+      pendingHistoryLabel=`Закрывные детали: ${group.name}`;
       rerender();
     }});
 }

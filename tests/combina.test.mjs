@@ -166,7 +166,7 @@ test("closing strips change only decorative envelope, never the production parts
   const g=collectCombinas(b.modules)[0];
   assert.deepEqual(combinaOuterDimensions(g),{width:1660,height:2830,depth:580});
   assert.deepEqual(draftFromCombina(g,{bottomUp:true}).trim,trim.trim);
-  assert.match(renderCombinaEditorFields(trim),/Закрывные планки/);
+  assert.match(renderCombinaEditorFields(trim),/Закрывные детали/);
   assert.match(renderCombinaEditorFields(trim),/\+ Проём/);
 });
 

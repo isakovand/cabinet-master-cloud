@@ -97,9 +97,9 @@ export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, f
   }
   out.push(...hidden, ...texts);
   // Высота снаружи слева, глубина корпусов и общая глубина снизу.
-  const width = round1((zMax - zMin) * scale), floor = py(H), top = py(-extent.top), line = "#4a5050", a = Math.min(px(0), px(depth)), b = Math.max(px(0), px(depth));
+  const width = round1((zMax - zMin) * scale), floor = py(H + extent.bottom), top = py(-extent.top), line = "#4a5050", a = Math.min(px(0), px(depth)), b = Math.max(px(0), px(depth));
   const across = (x1, x2, y, value) => `<path d="M${x1} ${y - 6}v12 M${x2} ${y - 6}v12 M${x1} ${y}H${x2}" fill="none" stroke="${line}" stroke-width=".7"/>${label((x1 + x2) / 2, y - 3, value, 12)}`;
-  out.push(`<path d="M-20 ${top}h16 M-20 ${floor}h16 M-14 ${top}V${floor}" fill="none" stroke="${line}" stroke-width=".7"/>`, label(-17, (floor + top) / 2, `${mm(H + extent.top)} мм`, 12, true));
+  out.push(`<path d="M-20 ${top}h16 M-20 ${floor}h16 M-14 ${top}V${floor}" fill="none" stroke="${line}" stroke-width=".7"/>`, label(-17, (floor + top) / 2, `${mm(H + extent.top + extent.bottom)} мм`, 12, true));
   const full = round1(zMax - zMin), wider = Math.abs(full - depth) > 0.05;
   out.push(across(a, b, floor + 16, mm(depth)));
   if (wider) out.push(across(0, width, floor + 36, `${mm(full)} мм`));

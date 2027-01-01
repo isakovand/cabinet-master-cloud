@@ -493,3 +493,35 @@
   .cover-sheet-dialog .fronts-sheet-pages svg { width: 100%; }
 }
 @media (max-width: 760px) { .combina-picture-body [data-cp-layouts] .cf-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Закрывные детали по сторонам: на телефоне чертёж и стороны всегда на виде. */
+.trim-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.trim-places button { display: grid; gap: 2px; align-content: center; min-width: 0; min-height: 54px; padding: 6px 3px; border: 1px solid var(--panel-border); border-radius: 10px; color: var(--text); background: var(--panel); font: inherit; cursor: pointer; }
+.trim-places b { font-size: 14px; }
+.trim-places small { overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.2; text-overflow: ellipsis; }
+.trim-places button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.trim-places button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trim-place { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.trim-place .field { min-width: 0; margin: 0; }
+.trim-place .trim-choices, .trim-place .is-wide, .trim-place .vc-hint, .trim-place .button { grid-column: 1 / -1; }
+.trim-place .button { min-height: 46px; }
+.trim-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.trim-choices label { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 6px 10px; border: 1px solid var(--panel-border); border-radius: 10px; font-size: 14px; line-height: 1.2; cursor: pointer; }
+.trim-choices input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.trim-choices label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); font-weight: 650; }
+.combina-trim-dialog [data-ct-preview] svg { cursor: pointer; }
+.cover-view { min-width: 0; }
+.cover-view [data-cv-pages] > svg { cursor: zoom-in; }
+.cover-view .is-zoomed { overflow: auto; max-height: 70dvh; }
+.cover-sheet-dialog .cover-view .is-zoomed > svg { width: 1100px; max-width: none; cursor: zoom-out; }
+@media (max-width: 760px) {
+  /* Высота окна одна для всех сторон, чтобы кнопки не прыгали под пальцем. */
+  .combina-trim-dialog .visual-create-form { height: min(740px, calc(100dvh - 18px)); }
+  .combina-trim-dialog .drawer-set-body { flex: 1; align-content: start; }
+  .combina-trim-dialog .drawer-set-preview { position: sticky; top: -12px; z-index: 2; margin: -12px -12px 0; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--panel-border); }
+  .combina-trim-dialog .drawer-set-preview svg { max-height: 30dvh; }
+  .cover-sheet-dialog .cover-view [data-cv-pages] { display: flex; align-items: flex-start; gap: 8px; max-height: none; overflow: auto; scroll-snap-type: x proximity; }
+  .cover-sheet-dialog .cover-view [data-cv-pages] > svg { flex: none; width: 100%; max-height: 46dvh; scroll-snap-align: center; }
+  .cover-sheet-dialog .cover-view [data-cv-pages].is-zoomed { max-height: 56dvh; scroll-snap-type: none; }
+  .cover-sheet-dialog .cover-view [data-cv-pages].is-zoomed > svg { width: 1000px; max-height: none; }
+}

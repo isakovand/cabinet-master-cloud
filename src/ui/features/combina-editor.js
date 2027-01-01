@@ -39,10 +39,10 @@ export function renderCombinaEditorFields(draft, selectedColumn=0, selectedRow=0
 
     <label class="checkbox"><input type="checkbox" data-combo-different ${draft.differentHeights?"checked":""}/> Разные высоты</label>
   </div><section class="combina-trim-controls">
-    <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled?"checked":""}/> Закрывные планки</label>
+    <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled?"checked":""}/> Закрывные детали</label>
     ${draft.trim?.enabled ? `<div data-combo-trim-fields>${renderTrimFields(draft.trim,draft.fronts?.outer.thickness_mm)}
       ${draft.differentHeights?`<label class="field"><span>Верхний контур</span><select data-combo-trim-mode><option value="straight" ${draft.trim.mode!=="stepped"?"selected":""}>Одна линия</option><option value="stepped" ${draft.trim.mode==="stepped"?"selected":""}>По ступеням</option></select></label>`:""}
-      </div><small>Верхняя планка по ширине шкафов, боковые от пола до её верхнего края. Размеры планок попадают в список фасадов изделия.</small>`:""}
+      </div><small>Закрывные детали входят в наружный размер и попадают в список фасадов изделия.</small>`:""}
   </section></details>
   <div class="combina-actions combina-column-actions"><button class="button button-primary" type="button" data-combo-action="add-column">+ Колонка</button><button class="button button-light" type="button" data-combo-action="equal-columns">Равные ширины</button></div>
   <div class="combina-editor-columns">

@@ -2083,9 +2083,23 @@
     };
   }
   var validOver = (v) => v !== null && v !== void 0 && v !== "" && Number(v) >= 0 && Number(v) <= 300;
+  function sanitizeTrimFlat(value, types) {
+    if (!value || !types.includes(value.type)) return null;
+    return {
+      type: value.type,
+      ...value.type === "strip" ? { size_mm: trimSize(value.size_mm, TRIM_SIDE_DEFAULTS.ear_mm) } : {},
+      ...value.type === "plinth" && Number(value.back_mm) > 0 ? { back_mm: round1(Math.min(300, Number(value.back_mm))) } : {},
+      ...value.type === "panel" ? {
+        thickness_mm: trimSize(value.thickness_mm, TRIM_SIDE_DEFAULTS.thickness_mm),
+        ...validOver(value.over_mm) ? { over_mm: round1(Number(value.over_mm)) } : {},
+        ...value.inside === true ? { inside: true } : {}
+      } : {}
+    };
+  }
   function sanitizeCombinaTrim(value) {
     if (value?.enabled !== true) return null;
     const left = sanitizeTrimSide(value.left), right2 = sanitizeTrimSide(value.right);
+    const roof = sanitizeTrimFlat(value.top, ["panel"]), bottom = sanitizeTrimFlat(value.bottom, ["plinth", "strip", "panel"]);
     return {
       enabled: true,
       side_mm: trimSize(value.side_mm, 30),
@@ -2093,22 +2107,44 @@
       mode: value.mode === "stepped" ? "stepped" : "straight",
       ...left ? { left } : {},
       ...right2 ? { right: right2 } : {},
-      ...value.top === false ? { top: false } : {}
+      ...value.top === false ? { top: false } : roof ? { top: roof } : {},
+      ...bottom ? { bottom } : {}
     };
   }
   function combinaTrimEdges(value) {
     const trim = sanitizeCombinaTrim(value);
-    if (!trim) return { left: { type: "none", width: 0 }, right: { type: "none", width: 0 }, top: 0, stepped: false };
+    if (!trim) return { left: { type: "none", width: 0 }, right: { type: "none", width: 0 }, top: 0, bottom: 0, stepped: false };
     const side = (saved) => {
       const item2 = saved ?? { type: "ear", size_mm: trim.side_mm };
       return { ...item2, width: item2.type === "none" ? 0 : item2.type === "ear" ? item2.size_mm : item2.thickness_mm };
     };
-    return { left: side(trim.left), right: side(trim.right), top: trim.top === false ? 0 : trim.top_mm, stepped: trim.mode === "stepped" };
+    return {
+      left: side(trim.left),
+      right: side(trim.right),
+      top: trim.top === false ? 0 : trim.top?.thickness_mm ?? trim.top_mm,
+      bottom: trim.bottom?.thickness_mm ?? trim.bottom?.size_mm ?? 0,
+      ...trim.top ? { roof: trim.top } : {},
+      ...trim.bottom ? { base: trim.bottom } : {},
+      stepped: trim.mode === "stepped"
+    };
   }
   function combinaOuterDimensions(group) {
-    const { left, right: right2, top: top2 } = combinaTrimEdges(group?.trim);
+    const { left, right: right2, top: top2, bottom, roof, base } = combinaTrimEdges(group?.trim);
+    const over = (flat, edge) => flat?.over_mm ? flat.over_mm - combinaEdgeDepth(group, edge).front : 0;
     const reach = combinaBoardReach(group);
-    return { width: round1(group.width + Math.max(left.width, reach.left) + Math.max(right2.width, reach.right)), height: round1(group.height + top2), depth: combinaDepth(group, Math.max(left.over_mm || 0, right2.over_mm || 0)) };
+    return { width: round1(group.width + Math.max(left.width, reach.left) + Math.max(right2.width, reach.right)), height: round1(group.height + top2 + bottom), depth: combinaDepth(group, Math.max(left.over_mm || 0, right2.over_mm || 0, over(roof, "top"), over(base, "bottom"))) };
+  }
+  function combinaEdgeDepth(group, edge, { x = 0, width = Number(group.width) } = {}) {
+    const over = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell.module && !cell.module.empty && cell.x < x + width - 0.05 && cell.x + cell.width > x + 0.05);
+    const at = (cell) => edge === "top" ? -cell.y : cell.y + cell.height, far = Math.max(...over.map(at));
+    const beside = over.filter((cell) => at(cell) > far - 0.05).map((cell) => cell.module);
+    if (!beside.length) return { front: 0, depth: Number(group.depth) || 0 };
+    const front = Math.min(...beside.map((module) => combinaSetback(group, module)));
+    return { front, depth: round1(Math.max(...beside.map((module) => combinaSetback(group, module) + Number(module.depth_mm))) - front) };
+  }
+  function combinaClearance(group) {
+    const ends = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell.module && !cell.module.empty && Math.abs(cell.y + cell.height - group.height) < 0.05).map((cell) => cell.y + (cell.bodyHeight ?? cell.height) - (cell.module.combina?.extension_mm || 0));
+    return ends.length ? round1(Math.max(0, group.height - Math.max(...ends))) : 0;
   }
   function boardCell(cell) {
     const { over_left_mm: left = 0, over_right_mm: right2 = 0 } = cell.module.board || {};
@@ -2242,8 +2278,8 @@
   function sanitizeCombinaBoard(value) {
     if (!value || !["h", "v"].includes(value.dir) || typeof value.id !== "string" || !/^[a-z0-9-]{1,20}$/i.test(value.id)) return null;
     const over = (key) => {
-      const mm9 = round1(Number(value[key]));
-      return value.dir === "h" && mm9 > 0 && mm9 <= BOARD_OVER_MAX_MM ? { [key]: mm9 } : {};
+      const mm10 = round1(Number(value[key]));
+      return value.dir === "h" && mm10 > 0 && mm10 <= BOARD_OVER_MAX_MM ? { [key]: mm10 } : {};
     };
     return {
       id: value.id,
@@ -2311,11 +2347,11 @@
     if (draft.columns.reduce((s, col) => s + (col.rows?.length || 0), 0) > 100) errors.push("\u0412 \u043F\u0440\u043E\u0442\u043E\u0442\u0438\u043F\u0435 \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 100 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u0432 \u043E\u0434\u043D\u043E\u043C \u0438\u0437\u0434\u0435\u043B\u0438\u0438.");
     const trimSizes = draft.trim?.enabled ? [
       ...draft.trim.left && draft.trim.right ? [] : [draft.trim.side_mm],
-      ...draft.trim.top === false ? [] : [draft.trim.top_mm],
-      ...[draft.trim.left, draft.trim.right].flatMap((side) => [side?.size_mm, side?.thickness_mm].filter((v) => v !== void 0))
+      ...draft.trim.top === false ? [] : [draft.trim.top ? draft.trim.top.thickness_mm : draft.trim.top_mm],
+      ...[draft.trim.left, draft.trim.right, draft.trim.bottom].flatMap((side) => [side?.size_mm, side?.thickness_mm].filter((v) => v !== void 0))
     ] : [];
     if (!trimSizes.every((v) => valid(v) && Number(v) <= 300)) errors.push("\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A \u0434\u043E\u043B\u0436\u043D\u044B \u0431\u044B\u0442\u044C \u043E\u0442 0,1 \u0434\u043E 300 \u043C\u043C.");
-    if ([draft.trim?.left, draft.trim?.right].some((side) => draft.trim?.enabled && side?.type === "panel" && side.over_mm !== void 0 && !validOver(side.over_mm))) errors.push("\u0412\u044B\u043D\u043E\u0441 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u0441\u0442\u0435\u043D\u043A\u0438 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u043E\u0442 0 \u0434\u043E 300 \u043C\u043C.");
+    if ([draft.trim?.left, draft.trim?.right, draft.trim?.top, draft.trim?.bottom].some((side) => draft.trim?.enabled && side?.type === "panel" && side.over_mm !== void 0 && !validOver(side.over_mm))) errors.push("\u0412\u044B\u043D\u043E\u0441 \u0441\u0442\u0435\u043D\u043A\u0438, \u043A\u0440\u044B\u0448\u0438 \u0438\u043B\u0438 \u0434\u043D\u0430 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u043E\u0442 0 \u0434\u043E 300 \u043C\u043C.");
     if (Number.isFinite(depth) && depth <= 0) errors.push("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0443\u043B\u044F.");
     return errors;
   }
@@ -3022,7 +3058,7 @@
   function combinaTrimGeometry(group) {
     if (!group?.trim?.enabled) return null;
     const width = Number(group.width), height = Number(group.height);
-    const { left: leftSide, right: rightSide, top: top2, stepped } = combinaTrimEdges(group.trim);
+    const { left: leftSide, right: rightSide, top: top2, bottom, roof, base, stepped } = combinaTrimEdges(group.trim);
     const left = leftSide.width, right2 = rightSide.width, side = Math.max(left, right2) || TRIM_SIDE_DEFAULTS.ear_mm;
     const columns = group.skyline || group.columns || [];
     const entries = [];
@@ -3031,6 +3067,7 @@
     };
     const level = (col) => stepped ? Math.max(0, height - (Number(col?.height) || height)) : 0;
     const first = level(columns[0]), last = level(columns.at(-1));
+    const rise = roof && !roof.inside ? 0 : top2, drop = base?.type === "panel" && !base.inside ? 0 : bottom;
     const addSide = (kind, x, y, w, h, corners2) => {
       const pieces = sidePieces(group, kind, y, round1(y + h));
       pieces.forEach((piece, i) => {
@@ -3039,9 +3076,21 @@
         if (pieces.length > 1 && w > 0 && piece.h > 0) Object.assign(entries.at(-1), { piece: { index: i, count: pieces.length, front: piece.front, depth: piece.depth } });
       });
     };
-    addSide("left", -left, first - top2, left, height - first + top2, ["bl", "tl"]);
-    addSide("right", width, last - top2, right2, height - last + top2, ["br", "tr"]);
-    if (!stepped || !columns.length) {
+    addSide("left", -left, first - rise, left, height - first + rise + drop, ["bl", "tl"]);
+    addSide("right", width, last - rise, right2, height - last + rise + drop, ["br", "tr"]);
+    if (roof) {
+      const runs = [];
+      for (const [i, col] of (stepped && columns.length ? columns : [{ x: 0, width }]).entries()) {
+        const y = level(col), last2 = runs.at(-1);
+        if (last2 && Math.abs(last2.y - y) < 0.05) last2.width = round1(last2.width + col.width);
+        else runs.push({ at: i, x: col.x, width: col.width, y });
+      }
+      runs.forEach((run, i) => {
+        const from = i || roof.inside ? 0 : left, to = i < runs.length - 1 || roof.inside ? 0 : right2;
+        add("top", round1(run.x - from), round1(run.y - top2), round1(run.width + from + to), top2, [], stepped ? run.at : void 0);
+        Object.assign(entries.at(-1), combinaEdgeDepth(group, "top", run), { count: runs.length, index: i });
+      });
+    } else if (!stepped || !columns.length) {
       add("top", 0, -top2, width, top2, []);
     } else {
       for (let i = 1; i < columns.length; i++) {
@@ -3060,11 +3109,16 @@
         add("top", col.x, level(col) - top2, col.width, top2, corners2, i);
       }
     }
-    for (const entry of entries) if (entry.kind === "top" || entry.kind === "riser") {
+    for (const entry of entries) if (entry.kind === "top" && !roof || entry.kind === "riser") {
       const front = stripFront(group, entry, entry.at === void 0 ? { x: 0, width } : columns[entry.at], top2);
       if (front) entry.front = front;
     }
-    return { left, right: right2, top: top2, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
+    if (base) {
+      const plinth = base.type === "plinth", h = plinth ? combinaClearance(group) : bottom, over = base.type === "panel" && !base.inside;
+      add("bottom", over ? -left : 0, plinth ? round1(height - h) : height, over ? round1(width + left + right2) : width, h);
+      if (h > 0) Object.assign(entries.at(-1), combinaEdgeDepth(group, "bottom"));
+    }
+    return { left, right: right2, top: top2, bottom, sides: { left: leftSide, right: rightSide, ...roof ? { top: roof } : {}, ...base ? { bottom: base } : {} }, width: round1(width + left + right2), height: round1(height + top2 + bottom), entries };
   }
   function sidePieces(group, kind, from, to) {
     const cells = (group.columns || []).flatMap((col) => col.cells), outside = (cell) => kind === "left" ? cell.x < -0.05 : cell.x + cell.width > group.width + 0.05;
@@ -3091,11 +3145,11 @@
   }
   function combinaExtent(group) {
     const trim = combinaTrimGeometry(group), reach = combinaBoardReach(group);
-    const left = Math.max(trim?.left || 0, reach.left), right2 = Math.max(trim?.right || 0, reach.right), top2 = trim?.top || 0;
-    return { left, right: right2, top: top2, width: round1(Number(group.width) + left + right2), height: round1(Number(group.height) + top2) };
+    const left = Math.max(trim?.left || 0, reach.left), right2 = Math.max(trim?.right || 0, reach.right), top2 = trim?.top || 0, bottom = trim?.bottom || 0;
+    return { left, right: right2, top: top2, bottom, width: round1(Number(group.width) + left + right2), height: round1(Number(group.height) + top2 + bottom) };
   }
-  function plankReach(group, trim, { kind, piece, front = 0 }, face) {
-    const spec = trim.sides[kind], at = piece?.front ?? front, deep = piece?.depth ?? Math.max(0, Number(group.depth) || 0);
+  function plankReach(group, trim, { kind, piece, front = 0, depth }, face) {
+    const spec = trim.sides[kind], at = (piece?.front ?? front) + (spec?.back_mm || 0), deep = piece?.depth ?? depth ?? Math.max(0, Number(group.depth) || 0);
     return spec?.type === "panel" ? [at - (spec.over_mm ?? face), at + deep] : [at - face, at + (spec?.type === "return" ? Math.min(deep, spec.size_mm - face) : 0)];
   }
 
@@ -3110,9 +3164,9 @@
     const W3 = Number(group.width), H3 = Number(group.height);
     if (!(W3 > 0 && H3 > 0)) return "";
     const trim = compact ? null : combinaTrimGeometry(group);
-    const extent = compact ? { left: 0, right: 0, top: 0, width: W3, height: H3 } : combinaExtent(group), wider = extent.left || extent.right || extent.top;
-    const scale = Math.min(700 / extent.width, 670 / extent.height), width = round1(W3 * scale), height = round1(H3 * scale);
-    const pad = compact ? 4 : 26, bottom = compact ? 4 : wider ? 57 : 43;
+    const extent = compact ? { left: 0, right: 0, top: 0, bottom: 0, width: W3, height: H3 } : combinaExtent(group), wider = extent.left || extent.right || extent.top || extent.bottom;
+    const scale = Math.min(700 / extent.width, 670 / extent.height), width = round1(W3 * scale), height = round1(H3 * scale), low = round1((H3 + extent.bottom) * scale);
+    const pad = compact ? 4 : 26, bottom = (compact ? 4 : wider ? 57 : 43) + low - height;
     const sidePad = extent.left * scale, rightPad = extent.right * scale, topPad = extent.top * scale;
     const tops = group.skyline || group.columns, varied = tops.some((col) => Number.isFinite(col.height) && Math.abs(col.height - H3) > 0.05);
     const rect = (x, y, w, h, extra = "") => `<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0, w))}" height="${round1(Math.max(0, h))}" ${extra}/>`;
@@ -3230,12 +3284,12 @@
       }
       for (const [ci, col] of (group.baseline || group.columns).entries()) {
         const x = col.x * scale, w = col.width * scale;
-        lines.push(`<path d="M${x} ${height + 3}v17 M${x + w} ${height + 3}v17 M${x} ${height + 12}H${x + w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
-        lines.push(`<text x="${x + w / 2}" y="${height + 10}" text-anchor="middle" font-size="${visualEditor ? 18 : 11}"${visualEditor ? ` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0448\u0438\u0440\u0438\u043D\u0443 ${group.free ? "\u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0431\u043B\u043E\u043A\u0430" : "\u043A\u043E\u043B\u043E\u043D\u043A\u0438"} ${ci + 1}"` : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
+        lines.push(`<path d="M${x} ${low + 3}v17 M${x + w} ${low + 3}v17 M${x} ${low + 12}H${x + w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
+        lines.push(`<text x="${x + w / 2}" y="${low + 10}" text-anchor="middle" font-size="${visualEditor ? 18 : 11}"${visualEditor ? ` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0448\u0438\u0440\u0438\u043D\u0443 ${group.free ? "\u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0431\u043B\u043E\u043A\u0430" : "\u043A\u043E\u043B\u043E\u043D\u043A\u0438"} ${ci + 1}"` : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
       }
-      lines.push(`<path d="M0 ${height + 25}v12 M${width} ${height + 25}v12 M0 ${height + 31}H${width} M${-20 - sidePad} 0h16 M${-20 - sidePad} ${height}h16 M${-14 - sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width / 2}" y="${height + 28}" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="width" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0448\u0438\u0440\u0438\u043D\u0443"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W3} \u043C\u043C</text><text transform="translate(${-17 - sidePad} ${height / 2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="height" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u044B\u0441\u043E\u0442\u0443 \u043E\u0442 \u043F\u043E\u043B\u0430"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H3} \u043C\u043C</text>`);
+      lines.push(`<path d="M0 ${low + 25}v12 M${width} ${low + 25}v12 M0 ${low + 31}H${width} M${-20 - sidePad} 0h16 M${-20 - sidePad} ${height}h16 M${-14 - sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width / 2}" y="${low + 28}" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="width" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0448\u0438\u0440\u0438\u043D\u0443"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W3} \u043C\u043C</text><text transform="translate(${-17 - sidePad} ${height / 2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="height" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u044B\u0441\u043E\u0442\u0443 \u043E\u0442 \u043F\u043E\u043B\u0430"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H3} \u043C\u043C</text>`);
     }
-    if (wider) lines.push(`<text x="${width / 2}" y="${height + 46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim ? "\u0421 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0421\u043E \u0449\u0438\u0442\u043E\u043C"}: ${extent.width} \xD7 ${extent.height} \u043C\u043C</text>`);
+    if (wider) lines.push(`<text x="${width / 2}" y="${low + 46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim ? "\u0421 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0421\u043E \u0449\u0438\u0442\u043E\u043C"}: ${extent.width} \xD7 ${extent.height} \u043C\u043C</text>`);
     lines.push(...drillLabels);
     if (selection) for (const cell of group.columns.flatMap((col) => col.cells).map(boardCell).sort((a, b) => Number(!!a.module.board) - Number(!!b.module.board))) {
       const on = selection.has(cell.module.id);
@@ -4306,6 +4360,7 @@
     });
   }
   var SIDE_NAMES = { left: "\u043B\u0435\u0432\u0430\u044F", right: "\u043F\u0440\u0430\u0432\u0430\u044F" };
+  var BOTTOM_NAMES = { plinth: "\u0426\u043E\u043A\u043E\u043B\u044C", strip: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u043D\u0438\u0436\u043D\u044F\u044F", panel: "\u0414\u043D\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u043E\u0435" };
   var PLANK_NAMES = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
   function combinaFrontParts(group, project, slideSettings) {
     const plan = planCombinaFronts(group);
@@ -4330,19 +4385,19 @@
     const tops = group.skyline ?? group.columns, stepped = combinaTrimEdges(group.trim).stepped;
     const firstCell = (column) => column.cells.find((cell) => !cell.module.empty)?.module.id ?? group.modules[0].id;
     let risers = 0;
-    return geometry.entries.map(({ kind, x, y, w, h, at = 0, piece }) => {
-      const spec = geometry.sides[kind], owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
+    return geometry.entries.map(({ kind, x, y, w, h, at = 0, piece, depth, count: count2, index }) => {
+      const spec = geometry.sides[kind], flat = kind === "top" || kind === "bottom", owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
       const own = ["return", "panel"].includes(spec?.type) ? spec.thickness_mm : thickness2;
-      const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? (piece?.depth ?? group.depth) + (spec.over_mm ?? thickness2) : w;
-      const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : piece?.index ? `${kind}${piece.index + 1}` : kind;
+      const width = flat && spec?.type === "panel" ? depth + (spec.over_mm ?? thickness2) : spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? (piece?.depth ?? group.depth) + (spec.over_mm ?? thickness2) : w;
+      const id = flat && spec?.type === "panel" ? `${kind === "top" ? "roof" : "floor"}${index ? index + 1 : ""}` : kind === "bottom" ? spec.type : kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : piece?.index ? `${kind}${piece.index + 1}` : kind;
       const place = !piece ? "" : piece.index === 0 ? " \u0432\u0435\u0440\u0445\u043D\u044F\u044F" : piece.index === piece.count - 1 ? " \u043D\u0438\u0436\u043D\u044F\u044F" : " \u0441\u0440\u0435\u0434\u043D\u044F\u044F";
-      const name2 = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}${place}` : kind === "top" ? "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0432\u0435\u0440\u0445\u043D\u044F\u044F" : "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0443 \u0441\u0442\u0443\u043F\u0435\u043D\u0438";
+      const name2 = flat && spec ? kind === "bottom" ? BOTTOM_NAMES[spec.type] : count2 > 1 ? `\u041A\u0440\u044B\u0448\u0430 ${index === 0 ? "\u043B\u0435\u0432\u0430\u044F" : index === count2 - 1 ? "\u043F\u0440\u0430\u0432\u0430\u044F" : "\u0441\u0440\u0435\u0434\u043D\u044F\u044F"}` : "\u041A\u0440\u044B\u0448\u0430" : spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}${place}` : kind === "top" ? "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0432\u0435\u0440\u0445\u043D\u044F\u044F" : "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0443 \u0441\u0442\u0443\u043F\u0435\u043D\u0438";
       return {
         id: `auto:${owner}:front-trim:${id}`,
         moduleId: owner,
         name: name2,
         width_mm: round1(width),
-        height_mm: round1(h),
+        height_mm: round1(flat && spec?.type === "panel" ? w : h),
         qty: 1,
         material: `${material} ${round1(own)} \u043C\u043C`,
         cut,
@@ -4416,12 +4471,12 @@
   }
   var PLATE_FONT = 17;
   var PLATE_PAD = 30;
-  function plateLabel(part, scale) {
+  function plateLabel(part, scale, groupHeight) {
     const { kind, x, y, w, h } = part.at, text3 = `${number(part.width_mm)} \xD7 ${number(part.height_mm)}`;
-    const flat = kind === "top" || kind === "board-h", length = (flat ? w : h) * scale;
+    const flat = kind === "top" || kind === "bottom" || kind === "board-h", length = (flat ? w : h) * scale;
     if (text3.length * PLATE_FONT * 0.56 > length * 0.96) return "";
     const cx = kind === "left" ? x * scale - 12 : kind === "right" ? (x + w) * scale + 13 : (x + w / 2) * scale;
-    const cy = kind === "top" ? y * scale - 11 : (y + h / 2) * scale;
+    const cy = kind === "top" ? y * scale - 11 : kind === "bottom" && y >= groupHeight - 0.05 ? (y + h) * scale + 13 : (y + h / 2) * scale;
     return `<text data-plate="${kind}" x="${px(cx)}" y="${px(cy)}" font-size="${PLATE_FONT}" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#242a27" stroke="#fffefa" stroke-width="3" paint-order="stroke" pointer-events="none"${flat ? "" : ` transform="rotate(-90 ${px(cx)} ${px(cy)})"`}>${text3}</text>`;
   }
   function cabinetInside(module, width, height, shape, t) {
@@ -4507,9 +4562,9 @@
       if (!interactive && !bad) continue;
       out.push(box2(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="\u041A\u043E\u0440\u043F\u0443\u0441 ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? 0.14 : active ? 0.09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
     }
-    for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale));
+    for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale, H3));
     const pad = 8, room = (side) => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(extent.left), right2 = s(extent.right), top2 = s(extent.top);
-    return `<svg class="combina-elevation combina-fronts-svg" data-mm-scale="${scale}" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W3) + left + right2 + room("left") + room("right"))} ${px(s(H3) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
+    return `<svg class="combina-elevation combina-fronts-svg" data-mm-scale="${scale}" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W3) + left + right2 + room("left") + room("right"))} ${px(s(H3) + top2 + s(extent.bottom) + room("top") + room("bottom"))}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
   }
 
   // src/renderers/module-isometric.js
@@ -4804,7 +4859,8 @@
     const draw = (plank) => {
       const { x, y, w, h } = plank, X = x + w, Y = y + h, [n, t] = plankReach(group, trim, plank, face);
       measure2([[x, y, n], [X, y, n], [X, Y, n], [x, Y, n], [x, y, t], [X, y, t], [X, Y, t], [x, Y, t]].map((a) => point(...a)));
-      return `<g data-trim="${plank.kind}"><polygon points="${pts([[x, y, n], [X, y, n], [X, y, t], [x, y, t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT * n)} ${round1(-height - DEPTH_SLOPE * n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`;
+      const roof = trim.sides.top, hidden = plank.kind === "bottom" && trim.sides.bottom.type === "plinth" || ["left", "right"].includes(plank.kind) && roof && !roof.inside && !plank.piece?.index;
+      return `<g data-trim="${plank.kind}">${hidden ? "" : `<polygon points="${pts([[x, y, n], [X, y, n], [X, y, t], [x, y, t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/>`}<polygon points="${pts([[X, y, n], [X, Y, n], [X, Y, t], [X, y, t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT * n)} ${round1(-height - DEPTH_SLOPE * n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`;
     };
     const wrap = (where, items) => items.length ? [`<g data-combina-trim="${where}" pointer-events="none" stroke="${paint.outline || paint.ink}" stroke-linejoin="round" stroke-width=".8">${items.join("")}</g>`] : [];
     const behind = [], front = [], before = /* @__PURE__ */ new Map(), after = /* @__PURE__ */ new Map();
@@ -4812,11 +4868,22 @@
     for (const plank of [...trim.entries].sort((a, b) => Number(a.kind === "right") - Number(b.kind === "right"))) {
       const { kind, piece, y, h } = plank, out = (cell) => kind === "left" ? cell.x < -0.05 : cell.x + cell.width > group.width + 0.05;
       const over = piece && boards.find((cell) => out(cell) && Math.abs(cell.y + cell.height - y) < 0.05), under = piece && boards.find((cell) => out(cell) && Math.abs(cell.y - y - h) < 0.05);
-      if (kind === "left" && trim.sides.left.type !== "ear") under ? add(after, under, draw(plank)) : behind.push(draw(plank));
+      if (kind === "bottom") {
+        const spec = trim.sides.bottom;
+        if (spec.type === "plinth") {
+          const cover = Math.max(0, (spec.back_mm || 0) - face) * (FRONT_SLOPE * DEPTH_SHIFT + DEPTH_SLOPE);
+          const side = trim.entries.findLast((entry) => entry.kind === "right"), deck = side?.piece && boards.find((cell) => cell.x + cell.width > group.width + 0.05 && Math.abs(cell.y + cell.height - side.y) < 0.05);
+          if (cover < h) {
+            const item2 = draw({ ...plank, y: round1(y + cover), h: round1(h - cover) });
+            deck ? add(before, deck, item2) : front.push(item2);
+          }
+        } else if (spec.type === "panel" && !spec.inside) behind.unshift(draw(plank));
+        else behind.push(draw(plank));
+      } else if (kind === "left" && trim.sides.left.type !== "ear") under ? add(after, under, draw(plank)) : behind.push(draw(plank));
       else if (over) add(before, over, draw(plank));
       else {
         const span = plank.at === void 0 ? { x: plank.x, width: plank.w } : (group.skyline || group.columns)[plank.at];
-        const candidates2 = plank.front && ["top", "riser"].includes(kind) ? cells.filter((cell) => !cell.module.empty && cell.x < span.x + span.width - 0.05 && cell.x + cell.width > span.x + 0.05) : [];
+        const candidates2 = (plank.front || kind === "top" && trim.sides.top) && ["top", "riser"].includes(kind) ? cells.filter((cell) => !cell.module.empty && cell.x < span.x + span.width - 0.05 && cell.x + cell.width > span.x + 0.05) : [];
         const highest = Math.min(...candidates2.map((cell) => cell.y));
         const own = candidates2.findLast((cell) => kind === "riser" ? cell.y < y + trim.top + h - 0.05 && cell.y + cell.height > y + trim.top + 0.05 : cell.y < highest + 0.05);
         own ? add(after, own, draw(plank)) : front.push(draw(plank));
@@ -4910,8 +4977,9 @@
         continue;
       }
       let drawing;
+      const noLegs = trim?.sides.bottom?.type === "plinth" && trim.sides.bottom.back_mm > 0 && trim.sides.right.type === "panel" && cell.base_mm === 100;
       try {
-        drawing = readModuleDrawing(module, project, settings, group.defaultDepth);
+        drawing = readModuleDrawing(noLegs ? { ...module, bottomModule: false } : module, project, settings, group.defaultDepth);
       } catch {
         continue;
       }
@@ -4935,7 +5003,7 @@
     lines.push(...planks.front);
     const extent = combinaExtent(group), margin = Math.max(12, Math.max(width, height, depth) * 0.014);
     const bounds = [xMin - margin, yMin - margin, xMax - xMin + 2 * margin, yMax - yMin + 2 * margin].map(round1);
-    return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 3D \xB7 ${width} \xD7 ${height} \u043C\u043C${extent.left || extent.right || extent.top ? ` \xB7 ${trim ? "\u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0441\u043E \u0449\u0438\u0442\u043E\u043C"} ${extent.width} \xD7 ${extent.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
+    return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 3D \xB7 ${width} \xD7 ${height} \u043C\u043C${extent.left || extent.right || extent.top || extent.bottom ? ` \xB7 ${trim ? "\u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0441\u043E \u0449\u0438\u0442\u043E\u043C"} ${extent.width} \xD7 ${extent.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
   }
 
   // src/ui/features/visual-workspace.js
@@ -5737,8 +5805,12 @@
   }
 
   // src/ui/features/trim-fields.js
-  var SIDES = [["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]];
-  var input = (label, value, attrs, min = 0.1) => `<label class="field"><span>${label}</span><input type="number" min="${min}" max="300" step="0.1" value="${escapeHtml(value)}" ${attrs}/></label>`;
+  var PLINTH_MIN_MM = 30;
+  var TRIM_PLACES = Object.freeze([["top", "\u0421\u0432\u0435\u0440\u0445\u0443"], ["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"], ["bottom", "\u0421\u043D\u0438\u0437\u0443"]]);
+  var QUESTIONS = { top: "\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0445", bottom: "\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043D\u0438\u0437", left: "\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A", right: "\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A" };
+  var TOP_TYPES = [["strip", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435"], ["panel", "\u041A\u0440\u044B\u0448\u0430 \u0446\u0435\u043B\u0438\u043A\u043E\u043C"], ["none", "\u041D\u0438\u0447\u0435\u0433\u043E"]];
+  var BOTTOM_TYPES = [["plinth", "\u0426\u043E\u043A\u043E\u043B\u044C, \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043D\u043E\u0436\u043A\u0438"], ["strip", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435"], ["panel", "\u0414\u043D\u043E \u0446\u0435\u043B\u0438\u043A\u043E\u043C"], ["none", "\u041D\u0438\u0447\u0435\u0433\u043E"]];
+  var input = (label, value, attrs, min = 0.1) => `<label class="field"><span>${label}</span><input type="number" inputmode="decimal" min="${min}" max="300" step="0.1" value="${escapeHtml(value)}" ${attrs}/></label>`;
   var defaultTrimSide = (type, thickness2 = TRIM_SIDE_DEFAULTS.thickness_mm) => ({
     type,
     ...type === "ear" ? { size_mm: TRIM_SIDE_DEFAULTS.ear_mm } : type === "return" ? { size_mm: TRIM_SIDE_DEFAULTS.return_mm } : {},
@@ -5752,58 +5824,74 @@
       ${own ? input("\u0421\u0432\u043E\u044F \u0442\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", value, `data-trim-size="${side}:thickness_mm"`) : ""}`;
   }
   var trimSide = (trim, side) => trim[side] ?? { type: "ear", size_mm: trim.side_mm };
-  function renderTrimFields(trim, facadeThickness = TRIM_SIDE_DEFAULTS.thickness_mm) {
-    return `<div class="trim-sides">${SIDES.map(([side, label]) => {
-      const item2 = trimSide(trim, side);
-      return `<fieldset class="trim-side"><legend>${label}</legend>
-      <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A</span><select data-trim-type="${side}">${TRIM_SIDE_TYPES.map(([type, name2]) => `<option value="${type}"${type === item2.type ? " selected" : ""}>${name2}</option>`).join("")}</select></label>
-      ${item2.type === "ear" ? input("\u0428\u0438\u0440\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
-      ${item2.type === "return" ? input("\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm, `data-trim-size="${side}:size_mm"`) : ""}
-      ${item2.type === "panel" ? input("\u0413\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0430, \u043C\u043C", item2.over_mm ?? facadeThickness, `data-trim-size="${side}:over_mm"`, 0) : ""}
-      ${item2.type === "return" || item2.type === "panel" ? thicknessFields(side, item2.thickness_mm) : ""}</fieldset>`;
-    }).join("")}</div>
-  <fieldset class="trim-side"><legend>\u0421\u0432\u0435\u0440\u0445\u0443</legend>
-    <label class="field"><span>\u0427\u0442\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0445</span><select data-trim-top>${option2("strip", "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", trim.top !== false)}${option2("none", "\u041D\u0438\u0447\u0435\u0433\u043E", trim.top === false)}</select></label>
-    ${trim.top === false ? "" : input("\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", trim.top_mm, "data-trim-top-size")}</fieldset>
-  <p class="vc-hint">\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0441\u0442\u043E\u0438\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438.</p>`;
+  var trimPlace = (trim, place) => place === "top" ? trim.top === false ? { type: "none" } : trim.top || { type: "strip" } : place === "bottom" ? trim.bottom || { type: "none" } : trimSide(trim, place);
+  function placeTypes(place, now, clearance) {
+    if (place === "top") return TOP_TYPES;
+    if (place !== "bottom") return TRIM_SIDE_TYPES;
+    return BOTTOM_TYPES.filter(([type]) => type === "none" || type === now || clearance === void 0 || type === "plinth" === clearance >= PLINTH_MIN_MM);
+  }
+  function renderTrimPlace(trim, place, facadeThickness = TRIM_SIDE_DEFAULTS.thickness_mm, { clearance, choices = false } = {}) {
+    const item2 = trimPlace(trim, place), types = placeTypes(place, item2.type, clearance), flat = place === "top" || place === "bottom";
+    const panel = item2.type === "panel", size = (key, label, value, min) => input(label, value, `data-trim-size="${place}:${key}"`, min);
+    return (choices ? `<div class="trim-choices" role="radiogroup" aria-label="${QUESTIONS[place]}">${types.map(([type, name2]) => `<label><input type="radio" name="trim-${place}" value="${type}" data-trim-type="${place}"${type === item2.type ? " checked" : ""}><span>${name2}</span></label>`).join("")}</div>` : `<label class="field"><span>${QUESTIONS[place]}</span><select data-trim-type="${place}">${types.map(([type, name2]) => option2(type, name2, type === item2.type)).join("")}</select></label>`) + (item2.type === "ear" ? size("size_mm", "\u0428\u0438\u0440\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm) : "") + (item2.type === "return" ? size("size_mm", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm) : "") + (item2.type === "strip" ? place === "top" ? input("\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", trim.top_mm, "data-trim-top-size") : size("size_mm", "\u0412\u044B\u0441\u043E\u0442\u0430 \u043F\u043B\u0430\u043D\u043A\u0438, \u043C\u043C", item2.size_mm) : "") + (panel ? size("over_mm", flat ? "\u0412\u044B\u0441\u0442\u0443\u043F \u0432\u043F\u0435\u0440\u0451\u0434 \u0437\u0430 \u043A\u043E\u0440\u043F\u0443\u0441, \u043C\u043C" : "\u0413\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0430, \u043C\u043C", item2.over_mm ?? facadeThickness, 0) : "") + (panel || item2.type === "return" ? thicknessFields(place, item2.thickness_mm) : "") + (panel && flat ? `<label class="field is-wide"><span>\u041F\u043E \u0448\u0438\u0440\u0438\u043D\u0435</span><select data-trim-inside="${place}">${option2("over", "\u041D\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438", !item2.inside)}${option2("inside", "\u041C\u0435\u0436\u0434\u0443 \u0431\u043E\u043A\u043E\u0432\u044B\u043C\u0438 \u0434\u0435\u0442\u0430\u043B\u044F\u043C\u0438", item2.inside === true)}</select></label>` : "") + (item2.type === "plinth" ? size("back_mm", "\u0423\u0442\u043E\u043F\u0438\u0442\u044C \u043E\u0442 \u043B\u0438\u0446\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432, \u043C\u043C", item2.back_mm ?? 0, 0) + `<p class="vc-hint">${clearance === 0 ? "\u0423 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043D\u0435\u0442 \u043D\u043E\u0436\u0435\u043A, \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C \u043F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E." : "\u0412\u044B\u0441\u043E\u0442\u0430 \u0431\u0435\u0440\u0451\u0442\u0441\u044F \u043F\u043E \u043D\u043E\u0436\u043A\u0430\u043C, \u0446\u043E\u043A\u043E\u043B\u044C \u0441\u0442\u043E\u0438\u0442 \u043C\u0435\u0436\u0434\u0443 \u0431\u043E\u043A\u043E\u0432\u044B\u043C\u0438 \u0434\u0435\u0442\u0430\u043B\u044F\u043C\u0438."}</p>` : "") + (["ear", "strip"].includes(item2.type) ? '<p class="vc-hint">\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u0441\u0442\u043E\u0438\u0442 \u0432\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438.</p>' : "") + (place === "bottom" && ["strip", "panel"].includes(item2.type) ? '<p class="vc-hint">\u0414\u0435\u0442\u0430\u043B\u044C \u0441\u0442\u043E\u0438\u0442 \u043F\u043E\u0434 \u043A\u043E\u0440\u043F\u0443\u0441\u0430\u043C\u0438 \u0438 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u043A \u043E\u0431\u0449\u0435\u0439 \u0432\u044B\u0441\u043E\u0442\u0435.</p>' : "");
+  }
+  function renderTrimFields(trim, facadeThickness, { clearance } = {}) {
+    return `<div class="trim-sides">${TRIM_PLACES.map(([place, label]) => `<fieldset class="trim-side"><legend>${label}</legend>${renderTrimPlace(trim, place, facadeThickness, { clearance })}</fieldset>`).join("")}</div>`;
   }
   function applyTrimField(trim, el, thickness2) {
+    const number3 = () => el.value === "" ? "" : Number(el.value);
     for (const side of ["left", "right"]) if (!trim[side]) trim[side] = trimSide(trim, side);
     if (el.dataset.trimType) {
-      trim[el.dataset.trimType] = defaultTrimSide(el.value, thickness2);
+      const place = el.dataset.trimType, type = el.value;
+      if (place === "left" || place === "right") {
+        trim[place] = defaultTrimSide(type, thickness2);
+        return true;
+      }
+      delete trim[place];
+      if (type === "panel") trim[place] = { type, thickness_mm: thickness2 ?? TRIM_SIDE_DEFAULTS.thickness_mm };
+      else if (place === "bottom" && type !== "none") trim.bottom = { type, ...type === "strip" ? { size_mm: TRIM_SIDE_DEFAULTS.ear_mm } : {} };
+      else if (place === "top" && type === "none") trim.top = false;
+      if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
       return true;
     }
     if (el.dataset.trimThickness) {
-      trim[el.dataset.trimThickness].thickness_mm = el.value === "" ? "" : Number(el.value);
+      trim[el.dataset.trimThickness].thickness_mm = number3();
       return true;
     }
-    if (el.dataset.trimSize) {
-      const [side, key] = el.dataset.trimSize.split(":");
-      trim[side][key] = el.value === "" ? "" : Number(el.value);
+    if (el.dataset.trimInside) {
+      const item2 = trim[el.dataset.trimInside];
+      if (el.value === "inside") item2.inside = true;
+      else delete item2.inside;
       return false;
     }
-    if (el.hasAttribute("data-trim-top")) {
-      delete trim.top;
-      if (el.value === "none") trim.top = false;
-      else if (!(Number(trim.top_mm) > 0)) trim.top_mm = 30;
-      return true;
+    if (el.dataset.trimSize) {
+      const [place, key] = el.dataset.trimSize.split(":");
+      trim[place][key] = number3();
+      return false;
     }
     if (el.hasAttribute("data-trim-top-size")) {
-      trim.top_mm = el.value === "" ? "" : Number(el.value);
+      trim.top_mm = number3();
       return false;
     }
     return null;
+  }
+  var mm3 = (value) => String(Math.round(value * 10) / 10).replace(".", ",");
+  function describePlace(trim, place) {
+    const item2 = trim ? trimPlace(trim, place) : { type: "none" };
+    const size = item2.type === "strip" && place === "top" ? trim.top_mm : item2.type === "panel" ? item2.thickness_mm : item2.size_mm;
+    const name2 = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430", strip: "\u041F\u043B\u0430\u043D\u043A\u0430", return: "\u0412 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: { top: "\u041A\u0440\u044B\u0448\u0430", bottom: "\u0414\u043D\u043E" }[place] ?? "\u0421\u0442\u0435\u043D\u043A\u0430", plinth: "\u0426\u043E\u043A\u043E\u043B\u044C", none: "\u041D\u0435\u0442" }[item2.type];
+    return size > 0 ? `${name2} ${mm3(size)}` : name2;
   }
 
   // src/ui/features/combina-fronts-wizard.js
   var KINDS = [[null, "\u0411\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u0430"], ["doors", "\u0414\u0432\u0435\u0440\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"], ["joined", "\u0414\u0432\u0435\u0440\u044C \u0441\u0432\u0435\u0440\u0445\u0443"]];
   var DRAWERS_MAX = 5;
-  var mm3 = (value) => String(round1(value)).replace(".", ",");
+  var mm4 = (value) => String(round1(value)).replace(".", ",");
   var issues = (items, className) => items.length ? `<ul class="${className}">${items.map((item2) => `<li><b>${escapeHtml(item2.moduleId)}:</b> ${escapeHtml(item2.text)}</li>`).join("")}</ul>` : "";
   var unique = (items) => [...new Map(items.map((item2) => [`${item2.moduleId}|${item2.text}`, item2])).values()];
   function renderFrontPartsTable({ rows, problems = [], notes = [], hinges = [] }, { pdf = false } = {}) {
     if (!rows.length && !problems.length) return "";
-    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm3(row.width_mm)} \xD7 ${mm3(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
+    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm4(row.width_mm)} \xD7 ${mm4(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
     const table = `<table class="${pdf ? "pdf-table" : "front-parts-table"}"><thead><tr><th>\u0414\u0435\u0442\u0430\u043B\u044C</th><th>\u0428\u0438\u0440\u0438\u043D\u0430 \xD7 \u0432\u044B\u0441\u043E\u0442\u0430, \u043C\u043C</th><th>\u0428\u0442.</th><th>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</th><th>\u041A\u043E\u0440\u043F\u0443\u0441</th></tr></thead><tbody>${body}</tbody></table>`;
     const hingeList = hinges.length ? `<p class="${pdf ? "pdf-footer-note" : "combina-note"}">${hinges.map((row) => `${escapeHtml(row.name)}: ${row.qty} \u0448\u0442.`).join("<br>")}</p>` : "";
     const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
@@ -5831,12 +5919,12 @@
     dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog";
     dialog.setAttribute("aria-labelledby", "combina-fronts-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</h2><p>${escapeHtml(group.name)} \xB7 ${mm3(group.width)} \xD7 ${mm3(group.height)} \u043C\u043C</p></div>
+    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</h2><p>${escapeHtml(group.name)} \xB7 ${mm4(group.width)} \xD7 ${mm4(group.height)} \u043C\u043C</p></div>
       <button class="vc-close" type="button" data-cf-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
         <div data-cf-cell></div>
-        <details class="vc-advanced"><summary>\u0411\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445</summary><div data-cf-trim></div></details>
+        <details class="vc-advanced"><summary>\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</summary><div data-cf-trim></div></details>
         <details class="vc-advanced"><summary>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \u0438 \u0442\u043E\u043B\u0449\u0438\u043D\u0430 \xB7 <span data-cf-material-title></span></summary><div data-cf-material></div></details>
         <details class="vc-advanced"><summary>\u0417\u0430\u0437\u043E\u0440\u044B \xB7 <span data-cf-gap-title></span></summary><div class="ds-offsets">
           ${[["gap_mm", "\u041C\u0435\u0436\u0434\u0443 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438"], ["side_mm", "\u041E\u0442 \u0431\u043E\u043A\u043E\u0432\u044B\u0445 \u043F\u043B\u0430\u043D\u043E\u043A"], ["top_mm", "\u041E\u0442 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u043F\u043B\u0430\u043D\u043A\u0438"], ["bottom_mm", "\u0421\u043D\u0438\u0437\u0443"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
@@ -5859,7 +5947,7 @@
       const openings = drawerSetOpenings(module, project), scope = item2.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
       q("[data-cf-cell]").innerHTML = `<div class="cf-cell">
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index ? "" : " disabled"}>\u2039</button>
-        <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm3(cell.width)} \xD7 ${mm3(module.height_mm)} \u043C\u043C</small></div>
+        <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm4(cell.width)} \xD7 ${mm4(module.height_mm)} \u043C\u043C</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index < cells.length - 1 ? "" : " disabled"}>\u203A</button></div>
       <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind2]) => kind2 !== "joined" || above).map(([kind2, label]) => press("data-cf-kind", kind2 ?? "", label, item2.kind === kind2, !drawersOk && (kind2 === "drawers" || kind2 === "mixed"))).join("")}</div></div>
       ${item2.kind === "joined" ? '<p class="vc-hint">\u042D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u043E\u0435\u0442 \u0434\u0432\u0435\u0440\u044C \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0441\u0442\u043E\u0438\u0442 \u0432\u044B\u0448\u0435.</p>' : ""}
@@ -5870,13 +5958,13 @@
       ${drawers ? `<div class="vc-field"><span id="cf-drawers">\u0421\u043A\u043E\u043B\u044C\u043A\u043E \u044F\u0449\u0438\u043A\u043E\u0432</span><div class="ds-counts" role="group" aria-labelledby="cf-drawers">${Array.from({ length: DRAWERS_MAX }, (_, i) => press("data-cf-drawers", i + 1, i + 1, count2 === i + 1)).join("")}</div></div>
         <div class="ds-heights">${item2.rows.map((row, i) => `<label class="vc-field"><span>${row.guide ? `\u0424\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${item2.rows.slice(0, i + 1).filter((r) => r.guide).length}` : i ? "\u0413\u043B\u0443\u0445\u043E\u0439 \u0444\u0430\u0441\u0430\u0434" : "\u0414\u0432\u0435\u0440\u044C"}<small data-cf-auto="${i}"></small></span><input type="number" min="0.1" step="0.1" data-cf-height="${i}"></label>`).join("")}</div>` : ""}
       ${!drawers && drawersOk ? `<div class="vc-field"><span id="cf-inner">\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u044F\u0449\u0438\u043A\u0438 \u0437\u0430 \u0434\u0432\u0435\u0440\u044C\u044E</span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-inner">${Array.from({ length: DRAWERS_MAX + 1 }, (_, i) => press("data-cf-inner", i, i || "\u041D\u0435\u0442", innerCount === i)).join("")}</div></div>
-        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm3(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
+        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm4(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
         ${item2.inner?.count ? `<div class="ds-gaps">${[["top", "\u041D\u0430\u0434 \u0432\u0435\u0440\u0445\u043D\u0438\u043C"], ["gap", "\u041C\u0435\u0436\u0434\u0443"], ["bottom", "\u041F\u043E\u0434 \u043D\u0438\u0436\u043D\u0438\u043C"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" step="0.1" value="${item2.inner.gaps[key]}" data-cf-inner-gap="${key}"></label>`).join("")}</div>` : ""}` : ""}
       ${askOffset && (drawers || item2.inner?.count) ? `<div class="ds-offsets"><label class="vc-field"><span>\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.next ?? ""}" data-cf-offset="next"></label><label class="vc-field"><span>\u0423 \u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.last ?? ""}" data-cf-offset="last"></label><p class="vc-hint">\u0414\u043B\u044F \u044D\u0442\u043E\u0439 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F\u044B \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.</p></div>` : ""}
     </div>`;
     }
     function renderTrim() {
-      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
+      q("[data-cf-trim]").innerHTML = opening ? `<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-light" data-cf-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>` : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm, { clearance: combinaClearance(group) }) : ""}`;
     }
     function renderMaterial() {
       const { outer, inner } = draft.settings;
@@ -5885,13 +5973,13 @@
         <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><input type="text" maxlength="60" value="${escapeHtml(outer.name)}" data-cf-name="outer"></label>${thicknessField("outer", outer.thickness_mm)}
         <label class="vc-field"><span>\u0426\u0435\u043D\u0442\u0440 \u0447\u0430\u0448\u043A\u0438 \u043F\u0435\u0442\u043B\u0438 \u043E\u0442 \u043A\u0440\u0430\u044F, \u043C\u043C</span><input type="number" min="19" max="30" step="0.5" value="${draft.settings.cup_mm}" data-cf-cup></label>${cut("outer", outer.cut)}</fieldset>
       <fieldset class="trim-side"><legend>\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u044F\u0449\u0438\u043A\u043E\u0432</legend>
-        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm3(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm4(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         ${inner.mode === "own" ? `<label class="vc-field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</span><input type="text" maxlength="60" value="${escapeHtml(inner.name)}" data-cf-name="inner"></label>${thicknessField("inner", inner.thickness_mm)}${cut("inner", inner.cut)}` : inner.mode === "body" ? '<p class="vc-hint">\u041F\u043E\u043F\u0430\u0434\u0443\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p>' : ""}</fieldset>`;
     }
     function update() {
       const { settings: rules } = draft;
-      q("[data-cf-material-title]").textContent = `${mm3(rules.outer.thickness_mm)} \u043C\u043C`;
-      q("[data-cf-gap-title]").textContent = `${mm3(rules.gap_mm)} \u043C\u043C`;
+      q("[data-cf-material-title]").textContent = `${mm4(rules.outer.thickness_mm)} \u043C\u043C`;
+      q("[data-cf-gap-title]").textContent = `${mm4(rules.gap_mm)} \u043C\u043C`;
       const wantsOffsets = askOffset && Object.values(draft.cells).some((cell) => cell.kind === "drawers" || cell.kind === "mixed" || cell.inner?.count);
       result = buildCombinaFronts(project, group.id, draft, settings, {
         idPrefix,
@@ -5958,7 +6046,7 @@
       const before = draft.settings[scope].thickness_mm;
       draft.settings[scope].thickness_mm = value;
       if (scope !== "outer" || opening || !draft.trim) return;
-      for (const side of ["left", "right"]) if (draft.trim[side]?.thickness_mm === before) draft.trim[side].thickness_mm = value;
+      for (const side of ["left", "right", "top", "bottom"]) if (draft.trim[side]?.thickness_mm === before) draft.trim[side].thickness_mm = value;
       renderTrim();
     }
     const refresh = () => {
@@ -6122,13 +6210,10 @@
   }
 
   // src/ui/features/fronts-page.js
-  var mm4 = (value) => String(round1(value)).replace(".", ",");
-  var SIDE_TEXT = { ear: "\u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0441\u0442\u0435\u043D\u043A\u0430 \u0446\u0435\u043B\u0438\u043A\u043E\u043C" };
+  var mm5 = (value) => String(round1(value)).replace(".", ",");
   function describeTrim(group) {
-    const { left, right: right2, top: top2 } = combinaTrimEdges(group.trim), parts = [];
-    for (const [label, side] of [["\u0441\u043B\u0435\u0432\u0430", left], ["\u0441\u043F\u0440\u0430\u0432\u0430", right2]]) if (side.width) parts.push(`${label} ${SIDE_TEXT[side.type]} ${mm4(side.size_mm ?? side.width)} \u043C\u043C`);
-    if (top2) parts.push(`\u0441\u0432\u0435\u0440\u0445\u0443 ${mm4(top2)} \u043C\u043C`);
-    return parts.length ? parts.join(", ") : "\u0421\u0435\u0439\u0447\u0430\u0441 \u043F\u043B\u0430\u043D\u043E\u043A \u043D\u0435\u0442";
+    const trim = sanitizeCombinaTrim(group.trim), parts = TRIM_PLACES.map(([place, label]) => [label.toLowerCase(), describePlace(trim, place)]).filter(([, text3]) => text3 !== "\u041D\u0435\u0442");
+    return parts.length ? parts.map(([label, text3]) => `${label} ${text3.toLowerCase()} \u043C\u043C`.replace("\u0446\u043E\u043A\u043E\u043B\u044C \u043C\u043C", "\u0446\u043E\u043A\u043E\u043B\u044C")).join(", ") : "\u0421\u0432\u0435\u0440\u0445\u0443, \u0441\u043D\u0438\u0437\u0443 \u0438 \u043F\u043E \u0431\u043E\u043A\u0430\u043C. \u041F\u043E\u043A\u0430 \u043D\u0438\u0447\u0435\u0433\u043E \u043D\u0435\u0442";
   }
   function describeBoards(group) {
     const count2 = group.boards?.length || 0;
@@ -6139,14 +6224,14 @@
     const action = (name2, group, title, note, primary = false) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}" data-fronts-action="${name2}" data-group="${escapeHtml(group.id)}"><span>${title}</span><small>${escapeHtml(note)}</small></button>`;
     host.innerHTML = groups2.map((group) => {
       const outer = combinaOuterDimensions(group), wider = outer.width !== group.width || outer.height !== group.height;
-      return `<article class="fronts-card" data-fronts-group="${escapeHtml(group.id)}"><header><h2>${escapeHtml(group.name)}</h2><small>${mm4(group.width)} \xD7 ${mm4(group.height)} \xD7 ${mm4(combinaDepth(group))} \u043C\u043C${wider ? ` \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm4(outer.width)} \xD7 ${mm4(outer.height)} \u043C\u043C` : ""}</small></header>
+      return `<article class="fronts-card" data-fronts-group="${escapeHtml(group.id)}"><header><h2>${escapeHtml(group.name)}</h2><small>${mm5(group.width)} \xD7 ${mm5(group.height)} \xD7 ${mm5(combinaDepth(group))} \u043C\u043C${wider ? ` \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm5(outer.width)} \xD7 ${mm5(outer.height)} \u043C\u043C` : ""}</small></header>
       <div class="fronts-card-drawing">${renderDrawing(group)}</div>
       <div class="fronts-card-actions">${action("fronts", group, "\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B", group.fronts ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C. \u041C\u043E\u0436\u043D\u043E \u043D\u0430\u0436\u0430\u0442\u044C \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435" : "\u041F\u043E\u043A\u0430 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u044B", true)}
-        ${action("trim", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438", describeTrim(group))}${action("boards", group, "\u0429\u0438\u0442\u044B", describeBoards(group))}
-        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${group.fronts || group.boards || group.trim?.enabled ? action("cover", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 \u0438 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430", "\u0427\u0435\u0440\u0442\u0435\u0436\u0438 \u043D\u0430 \u04104, \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043B\u0438\u0441\u0442\u0430, \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
+        ${action("trim", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438", describeTrim(group))}${action("boards", group, "\u0429\u0438\u0442\u044B", describeBoards(group))}
+        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${group.fronts || group.boards || group.trim?.enabled ? action("cover", group, "\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u04104 \u0438 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430", "\u0427\u0435\u0440\u0442\u0435\u0436\u0438, \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043B\u0438\u0441\u0442\u0430, \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
       ${renderTable(group)}</article>`;
     }).join("") + (standalone.length ? `<article class="fronts-card"><header><h2>\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u0448\u043A\u0430\u0444\u044B</h2><small>\u041F\u043E\u0441\u043B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0434\u0432\u0435\u0440\u0435\u0439 \u0448\u043A\u0430\u0444 \u0441\u0442\u0430\u043D\u0435\u0442 \u0438\u0437\u0434\u0435\u043B\u0438\u0435\u043C, \u0438 \u0443 \u043D\u0435\u0433\u043E \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043B\u0430\u043D\u043A\u0438.</small></header>
-      <div style="grid-column:1/-1">${standalone.map((m) => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> \xB7 ${mm4(m.width_mm)} \xD7 ${mm4(m.height_mm)} \xD7 ${mm4(m.depth_mm)} \u043C\u043C</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">\u0414\u0432\u0435\u0440\u0438</button></div>`).join("")}</div></article>` : "") + (groups2.length || standalone.length ? "" : '<article class="fronts-card"><header><h2>\u041F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C</h2><small>\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435, \u0438 \u0437\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0435\u0433\u043E \u0434\u0432\u0435\u0440\u0438, \u043F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B.</small></header><div class="fronts-card-actions"><button type="button" class="button button-primary" data-fronts-create>\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435</button></div></article>');
+      <div style="grid-column:1/-1">${standalone.map((m) => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> \xB7 ${mm5(m.width_mm)} \xD7 ${mm5(m.height_mm)} \xD7 ${mm5(m.depth_mm)} \u043C\u043C</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">\u0414\u0432\u0435\u0440\u0438</button></div>`).join("")}</div></article>` : "") + (groups2.length || standalone.length ? "" : '<article class="fronts-card"><header><h2>\u041F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C</h2><small>\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435, \u0438 \u0437\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0435\u0433\u043E \u0434\u0432\u0435\u0440\u0438, \u043F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B.</small></header><div class="fronts-card-actions"><button type="button" class="button button-primary" data-fronts-create>\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435</button></div></article>');
     host.querySelectorAll("[data-fronts-action]").forEach((button2) => button2.addEventListener("click", () => callbacks[button2.dataset.frontsAction](button2.dataset.group)));
     host.querySelectorAll("[data-fronts-doors]").forEach((button2) => button2.addEventListener("click", () => callbacks.doors(button2.dataset.frontsDoors)));
     host.querySelector("[data-fronts-create]")?.addEventListener("click", () => callbacks.create());
@@ -6163,49 +6248,88 @@
   }
 
   // src/ui/features/combina-trim-dialog.js
-  var mm5 = (value) => String(round1(value)).replace(".", ",");
+  var mm6 = (value) => String(round1(value)).replace(".", ",");
+  var OTHER = { left: ["right", "\u0441\u043F\u0440\u0430\u0432\u0430"], right: ["left", "\u0441\u043B\u0435\u0432\u0430"] };
+  function markPlace(svg2, group, place) {
+    const scale = Number(svg2?.dataset.mmScale);
+    if (!scale) return;
+    const w = group.width * scale, h = group.height * scale;
+    const path = svg2.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", { top: `M0 0H${w}`, bottom: `M0 ${h}H${w}`, left: `M0 0V${h}`, right: `M${w} 0V${h}` }[place]);
+    for (const [name2, value] of [["stroke", "#16806f"], ["stroke-width", 16], ["stroke-opacity", 0.45], ["stroke-linecap", "round"], ["fill", "none"], ["data-ct-mark", place]]) path.setAttribute(name2, value);
+    svg2.append(path);
+  }
+  function placeAt(svg2, group, event) {
+    const scale = Number(svg2.dataset.mmScale), matrix = svg2.getScreenCTM?.();
+    if (!scale || !matrix) return null;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const x = point.x / scale, y = point.y / scale;
+    return [["left", x], ["right", group.width - x], ["top", y], ["bottom", group.height - y]].reduce((a, b) => b[1] < a[1] ? b : a)[0];
+  }
   function openCombinaTrim({ documentRef = document, group, renderDrawing, onApply, onEditBreakdown } = {}) {
     documentRef.querySelector(".combina-trim-dialog")?.remove();
-    const thickness2 = boardFrontThickness(group), opening = group.dimensionMode === "opening", previousFocus = documentRef.activeElement;
-    const initial = () => sanitizeCombinaTrim({ enabled: true, left: defaultTrimSide("ear"), right: defaultTrimSide("ear"), top: false, mode: group.differentHeights ? "stepped" : "straight" });
-    let trim = sanitizeCombinaTrim(group.trim);
+    const thickness2 = boardFrontThickness(group), opening = group.dimensionMode === "opening", previousFocus = documentRef.activeElement, clearance = combinaClearance(group);
+    const trim = sanitizeCombinaTrim(group.trim) ?? sanitizeCombinaTrim({ enabled: true, left: { type: "none" }, right: { type: "none" }, top: false, mode: group.differentHeights ? "stepped" : "straight" });
+    let place = TRIM_PLACES.map(([key]) => key).find((key) => describePlace(trim, key) !== "\u041D\u0435\u0442") ?? "top";
     const dialog = documentRef.createElement("dialog");
     dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog combina-trim-dialog";
     dialog.setAttribute("aria-labelledby", "combina-trim-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-trim-title">\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</h2><p data-ct-size></p></div><button class="vc-close" type="button" data-ct-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
-    <div class="drawer-set-body"><div class="drawer-set-controls" data-ct-fields></div><div class="drawer-set-preview" data-ct-preview></div></div>
-    <footer class="visual-create-footer"><button type="button" class="button button-light" data-ct-close>\u041E\u0442\u043C\u0435\u043D\u0430</button>${opening ? "" : '<button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438</button>'}</footer></form>`;
+    <header class="visual-create-head"><div><h2 id="combina-trim-title">\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</h2><p data-ct-size></p></div><button class="vc-close" type="button" data-ct-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="drawer-set-body"><div class="drawer-set-controls">${opening ? '<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0440\u0430\u0437\u043C\u0435\u0440 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u043E\u043D\u0438 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-primary" data-ct-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>' : `<div class="trim-places" role="group" aria-label="\u0421\u0442\u043E\u0440\u043E\u043D\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F">${TRIM_PLACES.map(([key, label]) => `<button type="button" data-ct-place="${key}"><b>${label}</b><small></small></button>`).join("")}</div><div class="trim-place" data-ct-fields></div>`}</div>
+      <div class="drawer-set-preview" data-ct-preview></div></div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-ct-close>\u041E\u0442\u043C\u0435\u043D\u0430</button>${opening ? "" : '<button type="submit" class="button button-primary">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C</button>'}</footer></form>`;
     const q = (selector) => dialog.querySelector(selector), close = () => dialog.close();
+    const result = () => TRIM_PLACES.some(([key]) => describePlace(trim, key) !== "\u041D\u0435\u0442") ? sanitizeCombinaTrim(trim) : null;
     function fields() {
-      q("[data-ct-fields]").innerHTML = opening ? '<p class="vc-hint">\u0420\u0430\u0437\u043C\u0435\u0440 \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u043F\u043E \u043F\u0440\u043E\u0451\u043C\u0443. \u0415\u0441\u043B\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0438, \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u0441\u044F \u0448\u0438\u0440\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0431\u043E\u043A\u0430 \u0438 \u0432\u0435\u0440\u0445 \u043D\u0430\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0435\xBB.</p><button type="button" class="button button-primary" data-ct-breakdown>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \xAB\u0420\u0430\u0437\u0431\u0438\u0432\u043A\u0443\xBB</button>' : `<label class="vc-check"><input type="checkbox" data-ct-on${trim ? " checked" : ""}> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>${trim ? renderTrimFields(trim, thickness2) : ""}`;
+      const other = OTHER[place];
+      q("[data-ct-fields]").innerHTML = renderTrimPlace(trim, place, thickness2, { clearance, choices: true }) + (other ? `<button type="button" class="button button-light" data-ct-copy>\u0421\u0434\u0435\u043B\u0430\u0442\u044C ${other[1]} \u0442\u0430\u043A \u0436\u0435</button>` : "");
     }
-    function preview() {
-      const next = { ...group, trim: sanitizeCombinaTrim(trim) }, outer = combinaOuterDimensions(next);
-      q("[data-ct-size]").textContent = `${group.name} \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm5(outer.width)} \xD7 ${mm5(outer.height)} \u043C\u043C`;
+    function update() {
+      const next = { ...group, trim: opening ? group.trim : result() }, outer = combinaOuterDimensions(next);
+      q("[data-ct-size]").textContent = `${group.name} \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm6(outer.width)} \xD7 ${mm6(outer.height)} \u043C\u043C`;
       q("[data-ct-preview]").innerHTML = renderDrawing(next);
+      if (opening) return;
+      markPlace(q("[data-ct-preview] svg"), group, place);
+      dialog.querySelectorAll("[data-ct-place]").forEach((button2) => {
+        button2.setAttribute("aria-pressed", String(button2.dataset.ctPlace === place));
+        button2.querySelector("small").textContent = describePlace(trim, button2.dataset.ctPlace);
+      });
+      const copy = q("[data-ct-copy]");
+      if (copy) copy.disabled = JSON.stringify(trimSide(trim, place)) === JSON.stringify(trimSide(trim, OTHER[place][0]));
     }
-    const onField = (event) => {
-      const el = event.target, number3 = el.type === "number";
-      if (number3 !== (event.type === "input")) return;
-      if (el.hasAttribute("data-ct-on")) {
-        trim = el.checked ? initial() : null;
+    const show = (next) => {
+      if (next && next !== place) {
+        place = next;
         fields();
-      } else if (trim) {
-        const again = applyTrimField(trim, el, thickness2);
-        if (again === null) return;
-        if (again) fields();
+        update();
       }
-      preview();
+    };
+    const onField = (event) => {
+      const el = event.target;
+      if (el.type === "number" !== (event.type === "input")) return;
+      const again = applyTrimField(trim, el, thickness2);
+      if (again === null) return;
+      if (again) {
+        const key = el.dataset.trimType ? `[data-trim-type="${place}"]:checked` : `[data-trim-thickness="${place}"]`;
+        fields();
+        q(key)?.focus({ preventScroll: true });
+      }
+      update();
     };
     dialog.addEventListener("input", onField);
     dialog.addEventListener("change", onField);
     dialog.addEventListener("click", (event) => {
+      const button2 = event.target.closest("[data-ct-place]"), svg2 = event.target.closest("[data-ct-preview] svg");
       if (event.target.closest("[data-ct-close]")) close();
       else if (event.target.closest("[data-ct-breakdown]")) {
         close();
         onEditBreakdown?.();
-      }
+      } else if (button2) show(button2.dataset.ctPlace);
+      else if (event.target.closest("[data-ct-copy]")) {
+        trim[OTHER[place][0]] = { ...trimSide(trim, place) };
+        update();
+      } else if (svg2 && !opening) show(placeAt(svg2, group, event));
     });
     dialog.addEventListener("close", () => {
       dialog.remove();
@@ -6214,12 +6338,12 @@
     q("form").addEventListener("submit", (event) => {
       event.preventDefault();
       if (opening) return;
-      onApply(sanitizeCombinaTrim(trim));
+      onApply(result());
       close();
     });
     documentRef.body.append(dialog);
-    fields();
-    preview();
+    if (!opening) fields();
+    update();
     dialog.showModal();
     return dialog;
   }
@@ -6376,8 +6500,8 @@
     return out.join("");
   }
   function scheme(group, items, x, y0, w, h) {
-    const { left, top: up, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0;
-    const k = Math.min((w - 2 * side) / across, (h - head) / tall), y = y0 + head + up * k;
+    const { left, top: up, bottom: below, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0, foot = below ? 3 : 0;
+    const k = Math.min((w - 2 * side) / across, (h - head - foot) / tall), y = y0 + head + up * k;
     const dx = x + (w - across * k) / 2 + left * k, out = [];
     out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
     for (const item2 of items) for (const front of item2.fronts) {
@@ -6386,9 +6510,9 @@
       out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * 0.35, item2.code, { size: f(size), weight: 700 }));
     }
     for (const item2 of items) for (const { kind, ...at } of item2.places) {
-      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser" || kind === "bottom" && at.y < group.height - 0.05;
       out.push(`<rect x="${f(px2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
-      const [tx, ty, anchor] = kind === "left" ? [px2 - 1, py + ph / 2, "end"] : kind === "right" ? [px2 + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px2 + pw / 2, py - 1.7, "middle"] : [px2 + pw / 2, py + ph / 2, "middle"];
+      const [tx, ty, anchor] = kind === "left" ? [px2 - 1, py + ph / 2, "end"] : kind === "right" ? [px2 + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px2 + pw / 2, py - 1.7, "middle"] : kind === "bottom" && at.y >= group.height - 0.05 ? [px2 + pw / 2, py + ph + 1.7, "middle"] : [px2 + pw / 2, py + ph / 2, "middle"];
       if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
       out.push(text(tx, ty + 0.85, item2.code, { size: 2.4, weight: 700, anchor }));
     }
@@ -6440,7 +6564,7 @@
   var BLUE2 = "#1583b8";
   var AREA2 = { x: M2 + 4, y: M2 + HEAD2 + 4, w: W2 - 2 * M2 - 8, h: H2 - 2 * M2 - HEAD2 - 12 };
   var f2 = (value) => Math.round(value * 100) / 100;
-  var mm6 = (value) => sheetNumber(value, "mm");
+  var mm7 = (value) => sheetNumber(value, "mm");
   var svg = (w, h, label, body) => `<svg class="fronts-sheet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(label)}" font-family="Arial, sans-serif" stroke-linecap="round"><rect width="${w}" height="${h}" fill="#fff"/><g stroke="none" fill="none">${body.join("")}</g></svg>`;
   var frame2 = (w, h) => `<rect x="${M2}" y="${M2}" width="${w - 2 * M2}" height="${h - 2 * M2}" fill="none" stroke="#111" stroke-width=".5"/>`;
   function coverItems(group, project, slideSettings, value = group.cover) {
@@ -6479,14 +6603,14 @@
         text(M2 + 4, M2 + 9, cutText([project.projectName, group.name].filter(Boolean).join(" \xB7 "), 62), { anchor: "start", size: 5.5, weight: 700 }),
         text(M2 + 4, M2 + 17, cutText(material, 70), { anchor: "start", size: 4.4 }),
         text(w - M2 - 4, M2 + 9, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`, { anchor: "end", size: 5, weight: 700 }),
-        text(w - M2 - 4, M2 + 17, `${mm6(settings.length_mm)} \xD7 ${mm6(settings.width_mm)} \u043C\u043C \xB7 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 ${mm6(utilization)}%`, { anchor: "end", size: 4 }),
+        text(w - M2 - 4, M2 + 17, `${mm7(settings.length_mm)} \xD7 ${mm7(settings.width_mm)} \u043C\u043C \xB7 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 ${mm7(utilization)}%`, { anchor: "end", size: 4 }),
         `<rect data-cut-sheet="true" x="${f2(ox)}" y="${f2(oy)}" width="${f2(sw)}" height="${f2(sh)}" fill="#eceae4" stroke="#111" stroke-width=".4"/>`,
         ...edge ? [`<rect x="${f2(ox + edge)}" y="${f2(oy + edge)}" width="${f2(sw - 2 * edge)}" height="${f2(sh - 2 * edge)}" fill="none" stroke="#999" stroke-width=".15" stroke-dasharray="1.5 1"/>`] : []
       ];
       for (const { item: item2, x, y, w: a, h: b, grain } of pieces) {
         const px2 = ox + x * k, py = oy + y * k, pw = a * k, ph = b * k, cx = px2 + pw / 2, cy = py + ph / 2;
         out.push(`<rect data-cut-piece="${item2.code}" x="${f2(px2)}" y="${f2(py)}" width="${f2(pw)}" height="${f2(ph)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
-        const value = `${item2.code} \xB7 ${mm6(a)} \xD7 ${mm6(b)}`, turn = ph > pw, length = turn ? ph : pw, across = turn ? pw : ph;
+        const value = `${item2.code} \xB7 ${mm7(a)} \xD7 ${mm7(b)}`, turn = ph > pw, length = turn ? ph : pw, across = turn ? pw : ph;
         const size = Math.min(3.6, across * 0.7, length * 0.94 / textWidth(value, 1));
         if (size >= 1.1) out.push(text(turn ? cx + size * 0.35 : cx, turn ? cy : cy + size * 0.35, value, { size: f2(size), weight: 700, turn }));
         if (grain && Math.min(pw, ph) > 12) for (const i of [0, 1, 2]) out.push(grain === "x" ? line(px2 + 2, py + 2 + i * 1.1, px2 + 8, py + 2 + i * 1.1, { color: BLUE2, width: 0.25 }) : line(px2 + 2 + i * 1.1, py + 2, px2 + 2 + i * 1.1, py + 8, { color: BLUE2, width: 0.25 }));
@@ -6497,7 +6621,7 @@
         line(ox + 13.5, below - 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
         line(ox + 13.5, below + 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
         text(ox + 19, below + 1.2, `\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043B\u0438\u0441\u0442\u0430. ${settings.rotate ? "\u041F\u043E\u0432\u043E\u0440\u043E\u0442 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D." : "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u0435\u0436\u0430\u0442 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u043E\u0439 \u0432\u0434\u043E\u043B\u044C \u043B\u0438\u0441\u0442\u0430."}`, { anchor: "start", size: 3.2, fill: BLUE2 }),
-        text(M2 + 4, h - M2 - 2.5, `\u041F\u0440\u043E\u043F\u0438\u043B ${mm6(settings.kerf_mm)} \u043C\u043C, \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043A\u0440\u0430\u044F ${mm6(settings.edge_mm)} \u043C\u043C. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.`, { anchor: "start", size: 2.8, fill: "#555" })
+        text(M2 + 4, h - M2 - 2.5, `\u041F\u0440\u043E\u043F\u0438\u043B ${mm7(settings.kerf_mm)} \u043C\u043C, \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043A\u0440\u0430\u044F ${mm7(settings.edge_mm)} \u043C\u043C. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.`, { anchor: "start", size: 2.8, fill: "#555" })
       );
       return svg(w, h, `\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 ${material}, \u043B\u0438\u0441\u0442 ${index + 1}`, out);
     }));
@@ -6517,7 +6641,7 @@
   }
 
   // src/ui/features/cover-sheet-dialog.js
-  var mm7 = (value) => sheetNumber(value, "mm");
+  var mm8 = (value) => sheetNumber(value, "mm");
   var TABS = [["parts", "\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u04104"], ["layout", "\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435"]];
   function openCoverSheet({ documentRef = document, group, project, settings, onPrint, onSave } = {}) {
     documentRef.querySelector(".cover-sheet-dialog")?.remove();
@@ -6543,7 +6667,7 @@
     <div class="vc-toggle" role="group" aria-label="\u0427\u0442\u043E \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u044C" data-cv-tabs>${TABS.map(([key, label]) => `<button type="button" data-cv-tab="${key}"${key === "parts" && onlyDoors ? " disabled" : ""}>${label}</button>`).join("")}</div>
     <p class="vc-errors fronts-sheet-warning" data-cv-warning role="status" hidden></p>
     <div class="fronts-sheet-body">
-      <div class="fronts-sheet-pages" data-cv-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0441\u0442\u0440\u0430\u043D\u0438\u0446"></div>
+      <div class="cover-view"><div class="fronts-sheet-pages" data-cv-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0441\u0442\u0440\u0430\u043D\u0438\u0446. \u041D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0435\u043B\u0438\u0447\u0438\u0442\u044C"></div><p class="vc-hint" data-cv-swipe></p></div>
       <div class="fronts-sheet-fields">
         <div data-cv-layout-fields class="fronts-sheet-fields">
           <label class="vc-field"><span>\u0424\u043E\u0440\u043C\u0430\u0442 \u043B\u0438\u0441\u0442\u0430, \u043C\u043C</span><select data-cv-format>${COVER_SHEETS.map(([l, w]) => `<option value="${l}x${w}"${!own && l === draft.length_mm && w === draft.width_mm ? " selected" : ""}>${l} \xD7 ${w}</option>`).join("")}<option value="own"${own ? " selected" : ""}>\u0421\u0432\u043E\u0439 \u0440\u0430\u0437\u043C\u0435\u0440</option></select></label>
@@ -6553,7 +6677,7 @@
           <p class="vc-hint" data-cv-rotate-hint></p>
           ${built.hasDoors && !onlyDoors ? `<label class="vc-check"><input type="checkbox" data-cv-flag="fronts"${draft.fronts ? " checked" : ""}> \u0412\u043C\u0435\u0441\u0442\u0435 \u0441 \u0434\u0432\u0435\u0440\u044F\u043C\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</label>` : ""}
         </div>
-        <fieldset class="fronts-sheet-pick"><legend>\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B</legend><div data-cv-grains></div></fieldset>
+        <fieldset class="fronts-sheet-pick"><legend>\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B</legend><div class="fronts-sheet-all"><button type="button" class="button button-light" data-cv-all="long">\u0412\u0441\u0435 \u0432\u0434\u043E\u043B\u044C</button><button type="button" class="button button-light" data-cv-all="any">\u0412\u0441\u0435 \u0431\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F</button></div><div data-cv-grains></div></fieldset>
       </div>
     </div>
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-cv-close>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button><button type="submit" class="button button-primary">\u041F\u0435\u0447\u0430\u0442\u044C \u0438\u043B\u0438 PDF</button></footer></form>`;
@@ -6565,8 +6689,12 @@
     function renderGrains() {
       q("[data-cv-grains]").innerHTML = shown().map((item2, index) => {
         const long = item2.w >= item2.h ? "x" : "y", now = item2.grain === null ? "any" : item2.grain === long ? "long" : "short";
-        return `<label class="cover-grain"><span><b>${item2.code} \xB7 ${mm7(item2.w)} \xD7 ${mm7(item2.h)}</b> \xB7 ${item2.qty} \u0448\u0442.<br><small>${escapeHtml(item2.name)}</small></span><select data-cv-grain="${index}">${[["long", "\u0412\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["short", "\u0412\u0434\u043E\u043B\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["any", "\u0411\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+        return `<label class="cover-grain"><span><b>${item2.code} \xB7 ${mm8(item2.w)} \xD7 ${mm8(item2.h)}</b> \xB7 ${item2.qty} \u0448\u0442.<br><small>${escapeHtml(item2.name)}</small></span><select data-cv-grain="${index}">${[["long", "\u0412\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["short", "\u0412\u0434\u043E\u043B\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["any", "\u0411\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
       }).join("");
+    }
+    function setGrain(item2, way) {
+      const long = item2.w >= item2.h ? "x" : "y", axis = way === "long" ? long : long === "x" ? "y" : "x";
+      for (const id of item2.ids) draft.grain[id] = way === "any" ? "any" : axis === "x" === item2.lying ? "h" : "w";
     }
     function render() {
       build();
@@ -6575,18 +6703,32 @@
       q("[data-cv-layout-fields]").hidden = tab !== "layout";
       q("[data-cv-own]").hidden = !own;
       q("[data-cv-rotate-hint]").textContent = draft.rotate ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u043E\u0436\u0430\u0442\u0441\u044F \u043A\u0430\u043A \u043F\u043B\u043E\u0442\u043D\u0435\u0435, \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B \u043D\u0435 \u0443\u0447\u0438\u0442\u044B\u0432\u0430\u0435\u0442\u0441\u044F." : "\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0438\u0434\u0451\u0442 \u0432\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u044B \u043B\u0438\u0441\u0442\u0430. \u0414\u0435\u0442\u0430\u043B\u0438 \u0431\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u044C.";
-      q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm7(draft.length_mm)} \xD7 ${mm7(draft.width_mm)}: ${sheets}`;
+      q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm8(draft.length_mm)} \xD7 ${mm8(draft.width_mm)}: ${sheets}`;
       const warning = q("[data-cv-warning]");
       warning.hidden = !problem;
       warning.textContent = problem;
       q("[data-cv-pages]").dataset.cvPages = tab;
       q("[data-cv-pages]").innerHTML = pages.join("") || "<p>\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0442\u044C \u043D\u0435\u0447\u0435\u0433\u043E.</p>";
+      q("[data-cv-swipe]").textContent = pages.length > 1 ? `\u041B\u0438\u0441\u0442\u043E\u0432: ${pages.length}, \u043B\u0438\u0441\u0442\u0430\u0439\u0442\u0435 \u0432\u0431\u043E\u043A. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043B\u0438\u0441\u0442, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0435\u043B\u0438\u0447\u0438\u0442\u044C.` : pages.length ? "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043B\u0438\u0441\u0442, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0435\u043B\u0438\u0447\u0438\u0442\u044C." : "";
       q('[type="submit"]').disabled = !pages.length || !!problem;
     }
     dialog.addEventListener("click", (event) => {
       const next = event.target.closest("[data-cv-tab]")?.dataset.cvTab;
-      if (next) {
+      const all = event.target.closest("[data-cv-all]")?.dataset.cvAll, page = event.target.closest("[data-cv-pages] > svg");
+      if (all) {
+        for (const item2 of shown()) setGrain(item2, all);
+        render();
+        renderGrains();
+      } else if (page) {
+        const view = q("[data-cv-pages]"), before2 = page.getBoundingClientRect(), x = (event.clientX - before2.left) / before2.width, y = (event.clientY - before2.top) / before2.height;
+        view.classList.toggle("is-zoomed");
+        const after = page.getBoundingClientRect(), box2 = view.getBoundingClientRect();
+        view.scrollLeft += after.left + after.width * x - box2.left - box2.width / 2;
+        view.scrollTop += after.top + after.height * y - box2.top - box2.height / 2;
+      } else if (next) {
         tab = next;
+        q("[data-cv-pages]").classList.remove("is-zoomed");
+        q("[data-cv-pages]").scrollTo?.(0, 0);
         render();
         renderGrains();
       } else if (event.target === dialog || event.target.closest("[data-cv-close]")) close();
@@ -6601,10 +6743,8 @@
       else if (cvSize) {
         if (validCoverSize(cvSize, el.valueAsNumber)) draft[cvSize] = el.valueAsNumber;
         else el.value = draft[cvSize];
-      } else if (cvGrain !== void 0) {
-        const item2 = shown()[cvGrain], long = item2.w >= item2.h ? "x" : "y", axis = el.value === "long" ? long : long === "x" ? "y" : "x";
-        for (const id of item2.ids) draft.grain[id] = el.value === "any" ? "any" : axis === "x" === item2.lying ? "h" : "w";
-      } else return;
+      } else if (cvGrain !== void 0) setGrain(shown()[cvGrain], el.value);
+      else return;
       render();
       if (cvFlag === "fronts" || cvGrain !== void 0) {
         renderGrains();
@@ -6732,7 +6872,7 @@
   }
 
   // src/renderers/combina-side-svg.js
-  var mm8 = (value) => String(round1(value)).replace(".", ",");
+  var mm9 = (value) => String(round1(value)).replace(".", ",");
   function renderCombinaSideSvg(group, { thickness: thickness2 = 17, geometry = null, from = "right" } = {}) {
     const W3 = Number(group?.width), H3 = Number(group?.height), depth = Number(group?.depth);
     if (!(W3 > 0 && H3 > 0 && depth > 0)) return "";
@@ -6807,17 +6947,17 @@
         const y = cell.y + at - thickness2 / 2;
         for (const [a2, b2] of visibleAt(solid, y, closer)) hidden.push(`<path data-part="hidden-shelf" d="M${px2(a2)} ${py(y)}H${px2(b2)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
       }
-      const text3 = `${mm8(deep)} \xD7 ${mm8(body)}`;
+      const text3 = `${mm9(deep)} \xD7 ${mm9(body)}`;
       const best = bands.map((b2) => ({ ...b2, font: Math.min(14, (b2.b - b2.a) * scale * 0.9 / (text3.length * 0.6), b2.h * scale * 0.3) })).reduce((a2, b2) => b2.font > a2.font ? b2 : a2);
       if (best.font > 5) texts.push(label((px2(best.a) + px2(best.b)) / 2, py(best.y) + best.font + 7, text3, best.font));
     }
     out.push(...hidden, ...texts);
-    const width = round1((zMax - zMin) * scale), floor = py(H3), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));
+    const width = round1((zMax - zMin) * scale), floor = py(H3 + extent.bottom), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));
     const across = (x1, x2, y, value) => `<path d="M${x1} ${y - 6}v12 M${x2} ${y - 6}v12 M${x1} ${y}H${x2}" fill="none" stroke="${line2}" stroke-width=".7"/>${label((x1 + x2) / 2, y - 3, value, 12)}`;
-    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm8(H3 + extent.top)} \u043C\u043C`, 12, true));
+    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm9(H3 + extent.top + extent.bottom)} \u043C\u043C`, 12, true));
     const full = round1(zMax - zMin), wider = Math.abs(full - depth) > 0.05;
-    out.push(across(a, b, floor + 16, mm8(depth)));
-    if (wider) out.push(across(0, width, floor + 36, `${mm8(full)} \u043C\u043C`));
+    out.push(across(a, b, floor + 16, mm9(depth)));
+    if (wider) out.push(across(0, width, floor + 36, `${mm9(full)} \u043C\u043C`));
     return `<svg class="combina-elevation combina-side" data-mm-scale="${scale}" viewBox="-30 ${round1(top2 - 26)} ${round1(Math.max(width, 60) + 44)} ${round1(floor - top2 + 26 + (wider ? 46 : 28))}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 \u0432\u0438\u0434 ${right2 ? "\u0441\u043F\u0440\u0430\u0432\u0430" : "\u0441\u043B\u0435\u0432\u0430"}">${out.join("")}</svg>`;
   }
 
@@ -6853,10 +6993,10 @@
 
     <label class="checkbox"><input type="checkbox" data-combo-different ${draft.differentHeights ? "checked" : ""}/> \u0420\u0430\u0437\u043D\u044B\u0435 \u0432\u044B\u0441\u043E\u0442\u044B</label>
   </div><section class="combina-trim-controls">
-    <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled ? "checked" : ""}/> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438</label>
+    <label class="checkbox"><input type="checkbox" data-combo-trim ${draft.trim?.enabled ? "checked" : ""}/> \u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</label>
     ${draft.trim?.enabled ? `<div data-combo-trim-fields>${renderTrimFields(draft.trim, draft.fronts?.outer.thickness_mm)}
       ${draft.differentHeights ? `<label class="field"><span>\u0412\u0435\u0440\u0445\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0443\u0440</span><select data-combo-trim-mode><option value="straight" ${draft.trim.mode !== "stepped" ? "selected" : ""}>\u041E\u0434\u043D\u0430 \u043B\u0438\u043D\u0438\u044F</option><option value="stepped" ${draft.trim.mode === "stepped" ? "selected" : ""}>\u041F\u043E \u0441\u0442\u0443\u043F\u0435\u043D\u044F\u043C</option></select></label>` : ""}
-      </div><small>\u0412\u0435\u0440\u0445\u043D\u044F\u044F \u043F\u043B\u0430\u043D\u043A\u0430 \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435 \u0448\u043A\u0430\u0444\u043E\u0432, \u0431\u043E\u043A\u043E\u0432\u044B\u0435 \u043E\u0442 \u043F\u043E\u043B\u0430 \u0434\u043E \u0435\u0451 \u0432\u0435\u0440\u0445\u043D\u0435\u0433\u043E \u043A\u0440\u0430\u044F. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u043F\u043B\u0430\u043D\u043E\u043A \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</small>` : ""}
+      </div><small>\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 \u0432\u0445\u043E\u0434\u044F\u0442 \u0432 \u043D\u0430\u0440\u0443\u0436\u043D\u044B\u0439 \u0440\u0430\u0437\u043C\u0435\u0440 \u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u044F.</small>` : ""}
   </section></details>
   <div class="combina-actions combina-column-actions"><button class="button button-primary" type="button" data-combo-action="add-column">+ \u041A\u043E\u043B\u043E\u043D\u043A\u0430</button><button class="button button-light" type="button" data-combo-action="equal-columns">\u0420\u0430\u0432\u043D\u044B\u0435 \u0448\u0438\u0440\u0438\u043D\u044B</button></div>
   <div class="combina-editor-columns">
@@ -14106,7 +14246,7 @@ ${broken.join("\n")}`);
           else delete item2.combina.trim;
         }
         state.cutChecklist = { strips: {}, cuts: {} };
-        pendingHistoryLabel = `\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438: ${group.name}`;
+        pendingHistoryLabel = `\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438: ${group.name}`;
         rerender();
       }
     });

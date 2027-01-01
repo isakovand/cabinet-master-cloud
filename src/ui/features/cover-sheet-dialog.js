@@ -26,7 +26,7 @@ export function openCoverSheet({ documentRef = document, group, project, setting
     <div class="vc-toggle" role="group" aria-label="Что показать" data-cv-tabs>${TABS.map(([key, label]) => `<button type="button" data-cv-tab="${key}"${key === "parts" && onlyDoors ? " disabled" : ""}>${label}</button>`).join("")}</div>
     <p class="vc-errors fronts-sheet-warning" data-cv-warning role="status" hidden></p>
     <div class="fronts-sheet-body">
-      <div class="fronts-sheet-pages" data-cv-pages tabindex="0" aria-label="Просмотр страниц"></div>
+      <div class="cover-view"><div class="fronts-sheet-pages" data-cv-pages tabindex="0" aria-label="Просмотр страниц. Нажмите, чтобы увеличить"></div><p class="vc-hint" data-cv-swipe></p></div>
       <div class="fronts-sheet-fields">
         <div data-cv-layout-fields class="fronts-sheet-fields">
           <label class="vc-field"><span>Формат листа, мм</span><select data-cv-format>${COVER_SHEETS.map(([l, w]) => `<option value="${l}x${w}"${!own && l === draft.length_mm && w === draft.width_mm ? " selected" : ""}>${l} × ${w}</option>`).join("")}<option value="own"${own ? " selected" : ""}>Свой размер</option></select></label>
@@ -36,7 +36,7 @@ export function openCoverSheet({ documentRef = document, group, project, setting
           <p class="vc-hint" data-cv-rotate-hint></p>
           ${built.hasDoors && !onlyDoors ? `<label class="vc-check"><input type="checkbox" data-cv-flag="fronts"${draft.fronts ? " checked" : ""}> Вместе с дверями и фасадами</label>` : ""}
         </div>
-        <fieldset class="fronts-sheet-pick"><legend>Направление текстуры</legend><div data-cv-grains></div></fieldset>
+        <fieldset class="fronts-sheet-pick"><legend>Направление текстуры</legend><div class="fronts-sheet-all"><button type="button" class="button button-light" data-cv-all="long">Все вдоль</button><button type="button" class="button button-light" data-cv-all="any">Все без направления</button></div><div data-cv-grains></div></fieldset>
       </div>
     </div>
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-cv-close>Закрыть</button><button type="submit" class="button button-primary">Печать или PDF</button></footer></form>`;
@@ -47,6 +47,11 @@ export function openCoverSheet({ documentRef = document, group, project, setting
       const long = item.w >= item.h ? "x" : "y", now = item.grain === null ? "any" : item.grain === long ? "long" : "short";
       return `<label class="cover-grain"><span><b>${item.code} · ${mm(item.w)} × ${mm(item.h)}</b> · ${item.qty} шт.<br><small>${escapeHtml(item.name)}</small></span><select data-cv-grain="${index}">${[["long", "Вдоль длинной стороны"], ["short", "Вдоль короткой стороны"], ["any", "Без направления"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
     }).join("");
+  }
+  // На чертеже планка лежит, поэтому ось рисунка переводится обратно в ширину или высоту детали.
+  function setGrain(item, way) {
+    const long = item.w >= item.h ? "x" : "y", axis = way === "long" ? long : long === "x" ? "y" : "x";
+    for (const id of item.ids) draft.grain[id] = way === "any" ? "any" : (axis === "x") === item.lying ? "h" : "w";
   }
   function render() {
     build();
@@ -62,11 +67,20 @@ export function openCoverSheet({ documentRef = document, group, project, setting
     warning.textContent = problem;
     q("[data-cv-pages]").dataset.cvPages = tab;
     q("[data-cv-pages]").innerHTML = pages.join("") || "<p>Раскладывать нечего.</p>";
+    q("[data-cv-swipe]").textContent = pages.length > 1 ? `Листов: ${pages.length}, листайте вбок. Нажмите на лист, чтобы увеличить.` : pages.length ? "Нажмите на лист, чтобы увеличить." : "";
     q('[type="submit"]').disabled = !pages.length || !!problem;
   }
   dialog.addEventListener("click", event => {
     const next = event.target.closest("[data-cv-tab]")?.dataset.cvTab;
-    if (next) { tab = next; render(); renderGrains(); }
+    const all = event.target.closest("[data-cv-all]")?.dataset.cvAll, page = event.target.closest("[data-cv-pages] > svg");
+    if (all) { for (const item of shown()) setGrain(item, all); render(); renderGrains(); }
+    else if (page) {
+      // Увеличенный лист остаётся под тем же местом, на которое нажали.
+      const view = q("[data-cv-pages]"), before = page.getBoundingClientRect(), x = (event.clientX - before.left) / before.width, y = (event.clientY - before.top) / before.height;
+      view.classList.toggle("is-zoomed");
+      const after = page.getBoundingClientRect(), box = view.getBoundingClientRect();
+      view.scrollLeft += after.left + after.width * x - box.left - box.width / 2; view.scrollTop += after.top + after.height * y - box.top - box.height / 2;
+    } else if (next) { tab = next; q("[data-cv-pages]").classList.remove("is-zoomed"); q("[data-cv-pages]").scrollTo?.(0, 0); render(); renderGrains(); }
     else if (event.target === dialog || event.target.closest("[data-cv-close]")) close();
   });
   dialog.addEventListener("change", event => {
@@ -77,11 +91,8 @@ export function openCoverSheet({ documentRef = document, group, project, setting
       for (const key of ["length_mm", "width_mm"]) q(`[data-cv-size="${key}"]`).value = draft[key];
     } else if (cvFlag) draft[cvFlag] = el.checked;
     else if (cvSize) { if (validCoverSize(cvSize, el.valueAsNumber)) draft[cvSize] = el.valueAsNumber; else el.value = draft[cvSize]; }
-    else if (cvGrain !== undefined) {
-      const item = shown()[cvGrain], long = item.w >= item.h ? "x" : "y", axis = el.value === "long" ? long : long === "x" ? "y" : "x";
-      // На чертеже планка лежит, поэтому ось рисунка переводится обратно в ширину или высоту детали.
-      for (const id of item.ids) draft.grain[id] = el.value === "any" ? "any" : (axis === "x") === item.lying ? "h" : "w";
-    } else return;
+    else if (cvGrain !== undefined) setGrain(shown()[cvGrain], el.value);
+    else return;
     render();
     if (cvFlag === "fronts" || cvGrain !== undefined) { renderGrains(); if (cvGrain !== undefined) q(`[data-cv-grain="${cvGrain}"]`)?.focus({ preventScroll: true }); }
   });
