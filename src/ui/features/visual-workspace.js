@@ -23,7 +23,7 @@ export function standaloneVisualGroup(module) {
 }
 export function visualWorkspaceDrawing(group,module,project,ui,geometry,settings) {
   if(!group)return "";
-  if(ui.view==="3d")return renderCombinaIsometric(group,{project,settings,selectedId:module?.id,interactive:true});
+  if(ui.view==="3d")return renderCombinaIsometric(group,{project,settings,selectedId:module?.id,interactive:true,fronts:ui.fronts3d===true});
   if(ui.view==="fronts"&&group.fronts)return renderCombinaFrontsSvg(group,{project,thickness:project.materialThickness_mm,geometry,interactive:true,selectedId:module?.id});
   return renderCombinaSvg(group,{thickness:project.materialThickness_mm,selectedId:module?.id,interactive:true,geometry,visualEditor:ui});
 }
@@ -70,6 +70,7 @@ export function renderVisualWorkspace({host,project,groups,module,group,ui,histo
  <div class="visual-workspace-grid">
  <aside class="visual-sidebar"><div class="visual-sidebar-head"><h2>Изделия</h2>${button("+",'data-visual-action="create" aria-label="Создать изделие"',false,true)}</div><label class="field visual-mobile-select"><span>Выбранный корпус</span><select data-visual-module-list ${module?"":"disabled"}>${choose||'<option>Нет корпусов</option>'}</select></label><div class="visual-tree"><label class="field"><span>Поиск корпуса</span><input data-visual-search placeholder="Номер или название"></label>${tree(groups,standalone,module)}</div>${button("+ Добавить изделие",'data-visual-action="create"',false,true)}</aside>
  <section class="visual-canvas-card"><div class="visual-canvas-head"><div><h2>${esc(groupName)}</h2><small>${group?`${group.width} × ${group.height} × ${combinaDepth(group)} мм · от пола`:"Добавьте изделие"}</small></div><div class="visual-view-tabs">${button("Спереди",'data-visual-view="front"',ui.view!=="3d"&&!(ui.view==="fronts"&&group?.fronts))}${group?.fronts?button("Фасады",'data-visual-view="fronts"',ui.view==="fronts"):""}${button("3D",'data-visual-view="3d"',ui.view==="3d")}</div><div class="visual-mobile-history">${button("↶",`data-visual-action="undo" aria-label="Отменить последнее действие" ${history.canUndo()?"":"disabled"}`)}${button("↷",`data-visual-action="redo" aria-label="Повторить действие" ${history.canRedo()?"":"disabled"}`)}${button("⋯",'data-visual-action="history" aria-label="История проекта"')}</div></div>
+ ${ui.view==="3d"&&group?.fronts?`<label class="vc-check fronts-3d-toggle"><input type="checkbox" data-visual-fronts3d ${ui.fronts3d?"checked":""}> Показать фасады</label>`:""}
  <div class="visual-drawing" data-visual-drawing>${group?visualWorkspaceDrawing(group,module,project,ui,geometry,settings):'<div class="empty">Начните с выбора размеров и разбивки изделия.</div>'}</div>
  ${group?`<div class="visual-dim-chips">${button(`Ш ${group.width}`,'data-visual-dim="width"')}${button(`В ${group.height}`,'data-visual-dim="height"')}${(group.baseline||group.columns).length>1?(group.baseline||group.columns).map((c,i)=>button(`${group.free?"Низ ":"К"}${i+1} · ${c.width}`,`data-visual-dim="column" data-visual-column="${i}"`)).join(""):""}</div><p class="visual-drawing-note">Нажмите на корпус, полку, проём или размер. Точные размеры показаны в мм.</p><div class="visual-delete-actions"><button type="button" class="button button-light button-delete" data-visual-action="delete-picker">Удалить модули…</button>${module?.combina?'<button type="button" class="button button-light button-delete" data-visual-action="delete-group">Удалить комбину</button>':""}</div>`:""}</section>
  <section class="visual-inspector">${module?`<div class="visual-inspector-head"><h2>${module.combina&&!group.free?`Колонка ${module.combina.column+1} · `:""}${esc(module.id)}</h2><p>${esc(dims(module))}</p></div><nav class="visual-inspector-tabs" aria-label="Настройки корпуса">${VISUAL_TABS.map(([v,l])=>button(l,`data-visual-tab="${v}" aria-pressed="${ui.tab===v}"`,ui.tab===v)).join("")}</nav><div class="visual-settings" data-visual-settings>${panel}</div>`:'<div class="empty">Создайте изделие или откройте существующий корпус.</div>'}</section></div><div data-visual-history-host hidden></div>`;
@@ -79,6 +80,7 @@ export function renderVisualWorkspace({host,project,groups,module,group,ui,histo
  listen("[data-visual-module-list]","change",e=>callbacks.select(e.currentTarget.value));
  listen("[data-visual-tab]","click",e=>callbacks.tab(e.currentTarget.dataset.visualTab));
  listen("[data-visual-view]","click",e=>callbacks.view(e.currentTarget.dataset.visualView));
+ listen("[data-visual-fronts3d]","change",e=>callbacks.fronts3d(e.currentTarget.checked));
  listen("[data-visual-field]","change",e=>callbacks.field(e.currentTarget.dataset.visualField,e.currentTarget.value));
  listen("[data-visual-construction]","change",e=>callbacks.construction(e.currentTarget.dataset.visualConstruction,e.currentTarget.value));
  listen("[data-visual-shelf-list]","click",e=>callbacks.shelf(module.id,Number(e.currentTarget.dataset.visualShelfList)));

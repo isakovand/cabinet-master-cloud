@@ -11,6 +11,7 @@ import { buildFrontsSheet } from "../src/exports/fronts-sheet.js";
 import { renderCombinaFrontsSvg } from "../src/renderers/combina-fronts-svg.js";
 import { renderCombinaIsometric } from "../src/renderers/combina-isometric.js";
 import { renderCombinaSvg } from "../src/renderers/combina-svg.js";
+import { renderCombinaSideSvg } from "../src/renderers/combina-side-svg.js";
 import { renderFrontsPage } from "../src/ui/features/fronts-page.js";
 
 const T = 17, trim = { enabled: true, left: { type: "panel", thickness_mm: 18, over_mm: 0 }, right: { type: "panel", thickness_mm: 18, over_mm: 0 }, top: false };
@@ -95,4 +96,27 @@ test("два выступа над одним проёмом не могут п�
   assert.match(validateBlocks(model(150),T).join(),/Выступ щита упирается в другой щит/);
   assert.deepEqual(validateBlocks(model(50),T),[],"выступы соприкасаются, но не пересекаются");
   assert.deepEqual(validateBlocks(model(40),T),[],"между выступами есть зазор");
+});
+
+test("3D показывает фасады только по просьбе и ставит их у своих корпусов", () => {
+  const { group, project } = product(), draw = fronts => renderCombinaIsometric(group, { project, settings: {}, fronts });
+  assert.doesNotMatch(draw(false), /data-front-3d/);
+  assert.equal(draw(true).match(/data-front-3d="door"/g).length, renderCombinaFrontsSvg(group).match(/data-front="door"/g).length);
+  assert.doesNotMatch(renderCombinaIsometric({ ...group, fronts: undefined }, { project, settings: {}, fronts: true }), /data-front-3d/);
+});
+
+test("вид сбоку: утопленный верх, щит, двери и общая глубина, слева зеркально", () => {
+  const { group } = product(), plain = { ...group, trim: null }, view = from => renderCombinaSideSvg(plain, { geometry, from });
+  const scale = Number(view("right").match(/data-mm-scale="([^"]+)"/)[1]);
+  assert.equal(scale, Number(renderCombinaSvg(plain).match(/data-mm-scale="([^"]+)"/)[1]));
+  const rects = from => [...view(from).matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="[\d.]+" data-side="(\w+)"/g)].map(m => ({ kind: m[4], x: +m[1], y: +m[2], w: +m[3] }));
+  const top = list => list.filter(r => r.kind === "cabinet" && r.y === 0).at(-1), low = list => list.filter(r => r.kind === "cabinet").sort((a, b) => b.y - a.y)[0];
+  const right = rects("right"), left = rects("left"), close = (a, b) => assert.ok(Math.abs(a - b) < .3, `${a} ${b}`);
+  close(top(right).x - low(right).x, 170 * scale); close(top(right).w, 400 * scale);
+  close(top(left).x, low(left).x);
+  assert.ok(right.some(r => r.kind === "board") && right.some(r => r.kind === "front"));
+  assert.match(view("right"), />570</); assert.match(view("right"), /400 × 500/);
+  // Боковая стенка ближе корпуса и рисуется последней.
+  const covered = [...renderCombinaSideSvg(group).matchAll(/data-side="(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual([covered[0], covered.at(-1)], ["left", "right"]);
 });

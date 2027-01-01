@@ -327,7 +327,7 @@ function outerLabel(group) {
   const outer=combinaOuterDimensions(group);
   return group.trim?.enabled||outer.width!==group.width?` · ${group.trim?.enabled?"с планками":"со щитом"} ${outer.width} × ${outer.height}`:"";
 }
-export function renderCombinaOverviews({ host, groups, thickness, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
+export function renderCombinaOverviews({ host, groups, thickness, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, fronts3d = false, onFronts3d, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
   if(!host)return;
   host.innerHTML=groups.map(group=>`<article class="combina-overview">
     <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} × ${group.height} × ${combinaDepth(group)} мм${outerLabel(group)} · ${group.modules.length} корпусов${group.voids?.length? ` · проёмов: ${group.voids.length}`:""}</small></div>
@@ -337,6 +337,7 @@ export function renderCombinaOverviews({ host, groups, thickness, geometry, view
       <div class="combina-actions"><button type="submit" class="button button-primary">Сохранить название</button><button type="button" class="button button-light" data-combo-rename-cancel>Отмена</button></div>
     </form>
     <div class="combina-view-switch" aria-label="Вид составного изделия"><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="front" aria-pressed="${!["3d","fronts"].includes(viewMode?.(group))}">Спереди</button><button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="3d" aria-pressed="${viewMode?.(group)==="3d"}">3D</button>${group.fronts&&renderFronts?`<button type="button" class="button button-light" data-combo-view="${escapeHtml(group.id)}" data-mode="fronts" aria-pressed="${viewMode?.(group)==="fronts"}">С фасадами</button>`:""}</div>
+    ${viewMode?.(group)==="3d"&&group.fronts?`<label class="vc-check fronts-3d-toggle"><input type="checkbox" data-combo-fronts3d ${fronts3d?"checked":""}> Показать фасады</label>`:""}
     <div class="combina-overview-drawing">${viewMode?.(group)==="3d" && renderIsometric ? renderIsometric(group) : viewMode?.(group)==="fronts" && group.fronts && renderFronts ? renderFronts(group) : renderCombinaSvg(group,{thickness,geometry,interactive:true})}</div>
     ${renderFrontTable?.(group)||""}
     <div class="combina-quick-panel" hidden><strong data-combo-quick-label></strong><div class="combina-quick-actions"><button type="button" class="button button-light" data-combo-quick="main">Корпус</button><button type="button" class="button button-light" data-combo-quick="shelves">Присадка</button><button type="button" class="button button-light" data-combo-quick="drawers">Ящики</button></div><button type="button" class="button button-primary combina-quick-blocks" data-combo-quick-blocks="${escapeHtml(group.id)}">Разбить или объединить</button></div>
@@ -367,6 +368,7 @@ export function renderCombinaOverviews({ host, groups, thickness, geometry, view
   host.querySelectorAll("[data-combo-picture]").forEach(b=>b.addEventListener("click",()=>onPicture?.(b.dataset.comboPicture)));
   host.querySelectorAll("[data-combo-quick-blocks]").forEach(b=>b.addEventListener("click",()=>onBlocks?.(b.dataset.comboQuickBlocks,b.closest(".combina-quick-panel").dataset.moduleId)));
   host.querySelectorAll("[data-combo-fronts-sheet]").forEach(b=>b.addEventListener("click",()=>onFrontsSheet?.(b.dataset.comboFrontsSheet)));
+  host.querySelectorAll("[data-combo-fronts3d]").forEach(b=>b.addEventListener("change",()=>onFronts3d?.(b.checked)));
   host.querySelectorAll("[data-combo-view]").forEach(b=>b.addEventListener("click",()=>onViewChange?.(b.dataset.comboView,b.dataset.mode)));
   host.querySelectorAll("[data-combo-rename-form]").forEach(form=>{
     const toggle=form.closest(".combina-overview").querySelector("[data-combo-rename]");

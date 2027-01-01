@@ -7443,6 +7443,29 @@ body:has(#batch-dialog[open]) {
     display: none !important;
   }
 }
+.fronts-3d-toggle {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+}
+.fronts-3d-toggle input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+.visual-page .fronts-3d-toggle input {
+  width: 22px;
+  min-width: 22px;
+}
+.combina-picture-body [data-cp-set] {
+  min-height: 48px;
+}
+.combina-picture-body [data-cp-sides][hidden] {
+  display: none;
+}
 
 /* assets/css/mobile-input.css */
 @media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {
