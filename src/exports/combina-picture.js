@@ -8,6 +8,8 @@ const NAMES = { "3d": "3D", "3d-fronts": "3D-фасады", front: "2D", fronts:
 export const needsFronts = kind => kind === "fronts" || kind === "3d-fronts";
 /** Обычный набор: два вида спереди, сбоку и 3D. Без настроенных фасадов остаётся три вида. */
 export const pictureSet = group => group.fronts ? ["front", "fronts", "side", "3d-fronts"] : ["front", "side", "3d"];
+/** Как встать видам: сами, в ряд, по два или друг под другом. */
+export const PICTURE_LAYOUTS = Object.freeze([["auto", "Авто"], ["row", "В ряд"], ["grid", "2 × 2"], ["column", "Столбиком"]]);
 const VIEW_HEIGHT = 1000, VIEW_MAX_WIDTH = 1500, PAD = 40, GAP = 50, CAPTION = 40, SHEET = 1.414;
 // Долгая сторона PNG: читается при увеличении и помещается в память телефона.
 const PNG_SIDE = 2600, SET_SIDE = 3600;
@@ -39,13 +41,14 @@ function arrange(views, cols, scale) {
 }
 
 /** Самостоятельный SVG на белом фоне: название, размеры и один или несколько видов. */
-export function buildCombinaPicture({ title, subtitle, views }) {
+export function buildCombinaPicture({ title, subtitle, views, layout = "auto" }) {
   const many = views.length > 1, top = PAD + 92 + (many ? CAPTION : 0), drawn = views.map(readView).filter(Boolean);
   if (!drawn.length) return null;
   // Поля у видов разные, а изделие одно: миллиметр на всех видах одинаковый.
   const scale = Math.min(...drawn.map(({ w, h }) => Math.min(VIEW_HEIGHT / h, VIEW_MAX_WIDTH / w)));
   // Один или два вида стоят в ряд, набор занимает столько рядов, чтобы картинка была ближе к альбомному листу.
-  const options = drawn.length < 3 ? [drawn.length] : drawn.map((_, i) => i + 1);
+  const fixed = { row: drawn.length, grid: 2, column: 1 }[layout];
+  const options = fixed ? [fixed] : drawn.length < 3 ? [drawn.length] : drawn.map((_, i) => i + 1);
   const off = plan => Math.abs(Math.log(plan.width / (plan.height + top) / SHEET));
   const plan = options.map(cols => arrange(drawn, cols, scale)).reduce((best, next) => off(next) < off(best) ? next : best), placed = [];
   let y = top;

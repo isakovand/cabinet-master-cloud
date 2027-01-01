@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "17c3fe104d23f0a150d0f9795068504bc07946680da40dbf66d8c527eac7f548",
-  "outputHash": "bda65acecda26c5d4cd8352f49a31811979edc3af076c491eab1bf2db7d5de16",
+  "sourceHash": "0bf936dde868df1e6834c390bb3811a0caa18f20d1667c454753937c6432be11",
+  "outputHash": "d9a5553b2aea4f2c43f5adb8ecfb451b03076f187c08eb0d297c78cd1c8b3c71",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -22,6 +22,7 @@
     "src/domain/combina-fronts.js",
     "src/domain/combina-trim.js",
     "src/domain/combina.js",
+    "src/domain/cover-cut.js",
     "src/domain/details.js",
     "src/domain/drawer-guides.js",
     "src/domain/drawer-sets.js",
@@ -44,6 +45,7 @@
     "src/domain/visual-shelves.js",
     "src/domain/workspace-selection.js",
     "src/exports/combina-picture.js",
+    "src/exports/cover-sheet.js",
     "src/exports/cut-notes.js",
     "src/exports/fronts-sheet.js",
     "src/exports/nesting-dxf.js",
@@ -81,6 +83,7 @@
     "src/ui/features/combina-fronts-wizard.js",
     "src/ui/features/combina-picture-dialog.js",
     "src/ui/features/combina-trim-dialog.js",
+    "src/ui/features/cover-sheet-dialog.js",
     "src/ui/features/details-table.js",
     "src/ui/features/drawer-set-wizard.js",
     "src/ui/features/drawer-workspace.js",

@@ -15,7 +15,7 @@
   function bindMobileInputVisibility({ windowRef = window, documentRef = document } = {}) {
     const root = documentRef.documentElement, media = windowRef.matchMedia("(max-width: 760px), (max-width: 1024px) and (pointer: coarse)");
     const visual = windowRef.visualViewport;
-    let active = null, frame2 = 0, settle = 0, blurTimer = 0, lastHeight = 0, lastTop = 0, baselineHeight = 0, keyboardOpened = false;
+    let active = null, frame3 = 0, settle = 0, blurTimer = 0, lastHeight = 0, lastTop = 0, baselineHeight = 0, keyboardOpened = false;
     const isEditable = (node) => node?.matches?.(editableSelector) && !node.disabled && !node.readOnly && node.isConnected;
     const viewport = () => mobileInputViewport(root.clientHeight, visual?.height || windowRef.innerHeight, visual?.offsetTop || 0);
     function updateViewport(v) {
@@ -33,13 +33,13 @@
       keyboardOpened = false;
       root.classList.remove("is-mobile-input-active");
       for (const key of ["--mobile-input-height", "--mobile-input-top", "--mobile-input-inset"]) root.style.removeProperty(key);
-      if (frame2) windowRef.cancelAnimationFrame(frame2);
-      frame2 = 0;
+      if (frame3) windowRef.cancelAnimationFrame(frame3);
+      frame3 = 0;
       windowRef.clearTimeout(settle);
       windowRef.clearTimeout(blurTimer);
     }
     function keepVisible() {
-      frame2 = 0;
+      frame3 = 0;
       if (!media.matches || !isEditable(active) || documentRef.activeElement !== active) {
         clear();
         return;
@@ -57,8 +57,8 @@
       }
     }
     function schedule() {
-      if (frame2) windowRef.cancelAnimationFrame(frame2);
-      frame2 = windowRef.requestAnimationFrame(keepVisible);
+      if (frame3) windowRef.cancelAnimationFrame(frame3);
+      frame3 = windowRef.requestAnimationFrame(keepVisible);
     }
     function activate(node) {
       if (!media.matches || !isEditable(node)) return;
@@ -901,7 +901,7 @@
     if (plan.error) return plan;
     const origin = opening.start - (scheme2.inset === true ? t : 0);
     const toAbsoluteAxis = (axis) => axis == null ? null : round1(m.height_mm - (origin + frameHeight - axis));
-    const fronts = plan.fronts.map((f2) => ({ ...f2, top: round1(origin + f2.top), axis: toAbsoluteAxis(f2.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
+    const fronts = plan.fronts.map((f3) => ({ ...f3, top: round1(origin + f3.top), axis: toAbsoluteAxis(f3.axis), left: plan.left, width: plan.width, openingIndex: opening.index }));
     const guides = plan.guides.map((g, i) => ({ ...g, id: `facade-opening-${opening.index}-${i + 1}`, axisOffset_mm: toAbsoluteAxis(g.axisOffset_mm) }));
     return { ...plan, top: round1(origin + plan.top), fronts, guides };
   }
@@ -1589,6 +1589,163 @@
     });
   }
 
+  // src/domain/back-cut.js
+  var BACK_KERF = 3;
+  var BACK_TRIM = 10;
+  function backSheet(raw) {
+    const side = (n, fallback) => Number.isFinite(n) && round1(n) > 2 * BACK_TRIM ? round1(n) : fallback;
+    return { length: side(raw?.length, 2440), width: side(raw?.width, 1220) };
+  }
+  function split(blank, axis, size, sheet, kerf) {
+    if (blank[axis] === size) return blank;
+    const offset = axis === "w" ? "x" : "y";
+    const rest = round1(blank[axis] - size - kerf);
+    const kept = { ...blank, [axis]: size };
+    const offcut = rest > 0 ? {
+      ...blank,
+      [axis]: rest,
+      [offset]: round1(blank[offset] + size + kerf)
+    } : null;
+    sheet.steps.push({ blank, axis, size, kept, offcut });
+    if (offcut) sheet.free.push(offcut);
+    return kept;
+  }
+  var area = (r) => r.w * r.h;
+  var fits = (r, w, h) => w <= r.w && h <= r.h;
+  var better = (a, b) => {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+    return false;
+  };
+  function pack(parts, stock, mode, direction, kerf) {
+    const sheets = [];
+    for (const part of parts) {
+      let choice2;
+      const consider = (sheet2, blank2, index2, w2, h2) => {
+        if (!fits(blank2, w2, h2)) return;
+        const dx = round1(blank2.w - w2), dy = round1(blank2.h - h2);
+        const waste = area(blank2) - w2 * h2;
+        const count2 = Math.floor((blank2.w + kerf) / (w2 + kerf)) * Math.floor((blank2.h + kerf) / (h2 + kerf));
+        const score2 = [
+          Number(dx > 0) + Number(dy > 0),
+          mode === 0 ? Math.min(dx, dy) : mode === 1 ? waste : -Math.min(count2, part.frequency),
+          waste,
+          direction === 0 ? dx : dy
+        ];
+        if (!choice2 || better(score2, choice2.score)) choice2 = { sheet: sheet2, blank: blank2, index: index2, w: w2, h: h2, score: score2 };
+      };
+      const visit = (sheet2) => sheet2.free.forEach((blank2, index2) => {
+        consider(sheet2, blank2, index2, part.w, part.h);
+        if (part.w !== part.h && !part.keep) consider(sheet2, blank2, index2, part.h, part.w);
+      });
+      for (const sheet2 of sheets) visit(sheet2);
+      if (!choice2) {
+        const sheet2 = { free: [stock], steps: [], pieces: [] };
+        sheets.push(sheet2);
+        visit(sheet2);
+      }
+      const { sheet, index, blank, w, h } = choice2;
+      sheet.free.splice(index, 1);
+      const vertical = direction === 0 || direction === 2 && (blank.w - w - kerf) * blank.h >= (blank.h - h - kerf) * blank.w;
+      const first = vertical ? split(blank, "w", w, sheet, kerf) : split(blank, "h", h, sheet, kerf);
+      const piece = vertical ? split(first, "h", h, sheet, kerf) : split(first, "w", w, sheet, kerf);
+      sheet.pieces.push({ ...piece, id: part.id, group: part.group, moduleId: part.moduleId });
+    }
+    const score = [
+      sheets.length,
+      sheets.reduce((n, sheet) => n + sheet.steps.length, 0),
+      -sheets.reduce((total, sheet) => total + sheet.free.reduce((a, r) => a + area(r) ** 2, 0), 0)
+    ];
+    return { sheets, score };
+  }
+  function planGuillotine(parts, stock, kerf = BACK_KERF) {
+    let best;
+    const orders = [
+      area,
+      (r) => Math.max(r.w, r.h),
+      (r) => r.frequency,
+      (r) => Math.min(r.w, r.h),
+      (r) => r.w,
+      (r) => r.h
+    ];
+    const seen = /* @__PURE__ */ new Set();
+    for (const rank of orders) {
+      const ordered = [...parts].sort((a, b) => rank(b) - rank(a) || area(b) - area(a) || a.group - b.group);
+      const key = ordered.map((p) => p.id).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const mode of [0, 1, 2]) for (const direction of [0, 1, 2]) {
+        const result = pack(ordered, stock, mode, direction, kerf);
+        if (!best || better(result.score, best.score)) best = result;
+      }
+    }
+    return best.sheets;
+  }
+  function planBackCut(rows, settings) {
+    const sheet = backSheet(settings);
+    const stock = { x: 0, y: 0, w: round1(sheet.length - 2 * BACK_TRIM), h: round1(sheet.width - 2 * BACK_TRIM) };
+    const groups2 = /* @__PURE__ */ new Map(), rejected = [], parts = [];
+    for (const row of rows) {
+      const w = round1(row.width_mm), h = round1(row.height_mm);
+      if (!(w > 0 && h > 0) || !(fits(stock, w, h) || fits(stock, h, w))) {
+        rejected.push(row);
+        continue;
+      }
+      const key = Math.min(w, h) + "x" + Math.max(w, h);
+      if (!groups2.has(key)) groups2.set(key, { number: groups2.size + 1, w, h, qty: 0, modules: [] });
+      const group = groups2.get(key);
+      group.qty += row.qty;
+      group.modules.push({ id: row.moduleId, qty: row.qty });
+      for (let i = 0; i < row.qty; i++) {
+        parts.push({ w, h, moduleId: row.moduleId, id: parts.length + 1, group: group.number });
+      }
+    }
+    const sizes = [...groups2.values()];
+    for (const part of parts) part.frequency = sizes[part.group - 1].qty;
+    const sheets = planGuillotine(parts, stock);
+    const utilization = parts.length ? round1(100 * parts.reduce((a, p) => a + area(p), 0) / (sheets.length * sheet.length * sheet.width)) : 0;
+    return { sheet, stock, sizes, rejected, sheets, count: parts.length, utilization };
+  }
+
+  // src/domain/cover-cut.js
+  var COVER_SHEETS = Object.freeze([[2800, 2070], [2750, 1830], [2440, 1220], [3050, 1220]]);
+  var COVER_DEFAULTS = Object.freeze({ length_mm: 2800, width_mm: 2070, kerf_mm: 4, edge_mm: 10, rotate: false, fronts: false });
+  var LIMITS = { length_mm: [100, 1e4], width_mm: [100, 1e4], kerf_mm: [0, 20], edge_mm: [0, 100] };
+  var validCoverSize = (key, value) => typeof value === "number" && value >= LIMITS[key][0] && value <= LIMITS[key][1];
+  function sanitizeCover(value) {
+    if (!value || typeof value !== "object") return null;
+    const clean = {};
+    for (const key of Object.keys(LIMITS)) if (validCoverSize(key, value[key]) && round1(value[key]) !== COVER_DEFAULTS[key]) clean[key] = round1(value[key]);
+    for (const key of ["rotate", "fronts"]) if (value[key] === true) clean[key] = true;
+    const grain = Object.entries(value.grain && typeof value.grain === "object" ? value.grain : {}).filter(([id, way]) => id.startsWith("auto:") && id.length <= 160 && ["w", "h", "any"].includes(way)).slice(0, 1e3);
+    if (grain.length) clean.grain = Object.fromEntries(grain);
+    return Object.keys(clean).length ? clean : null;
+  }
+  var coverSettings = (value) => ({ ...COVER_DEFAULTS, grain: {}, ...sanitizeCover(value) });
+  var partGrain = (part, grains = {}) => (Object.hasOwn(grains, part.id) ? grains[part.id] : null) ?? (["trim", "board"].includes(part.scope) && part.width_mm > part.height_mm ? "w" : "h");
+  function planCoverCut(items, value) {
+    const { length_mm: length, width_mm: width, kerf_mm: kerf, edge_mm: edge, rotate } = coverSettings(value);
+    const stock = { x: 0, y: 0, w: round1(length - 2 * edge), h: round1(width - 2 * edge) };
+    return [...new Set(items.map((item2) => item2.material))].map((material) => {
+      const parts = [], rejected = [];
+      items.filter((item2) => item2.material === material).forEach((item2, group) => {
+        const keep = !rotate && item2.grain !== null, along = item2.grain === "y" ? { w: item2.h, h: item2.w } : { w: item2.w, h: item2.h };
+        const fits2 = (w, h) => w <= stock.w && h <= stock.h;
+        if (!fits2(along.w, along.h) && (keep || !fits2(along.h, along.w))) {
+          rejected.push({ item: item2, turn: fits2(along.h, along.w) });
+          return;
+        }
+        for (let i = 0; i < item2.qty; i += 1) parts.push({ ...along, id: `${group}:${i}`, group, frequency: item2.qty, keep, item: item2 });
+      });
+      const byId = new Map(parts.map((part) => [part.id, part]));
+      const sheets = parts.length ? planGuillotine(parts, stock, kerf).map((sheet) => sheet.pieces.map((piece) => {
+        const { item: item2, w } = byId.get(piece.id), turned = piece.w !== w;
+        return { item: item2, x: round1(piece.x + edge), y: round1(piece.y + edge), w: piece.w, h: piece.h, grain: item2.grain === null ? null : turned ? "y" : "x" };
+      })) : [];
+      const used = parts.reduce((sum, part) => sum + part.w * part.h, 0);
+      return { material, sheets, rejected, count: parts.length, utilization: sheets.length ? round1(100 * used / (sheets.length * length * width)) : 0 };
+    });
+  }
+
   // src/domain/combina-front-settings.js
   var FRONT_GAP_MM = 3;
   var FRONT_THICKNESSES_MM = Object.freeze([16, 17, 18, 19, 22]);
@@ -2045,7 +2202,8 @@
       ...value.differentHeights === true ? { differentHeights: true } : {},
       ...Number.isFinite(value.defaultDepth_mm) && value.defaultDepth_mm > 0 && value.defaultDepth_mm <= 1e5 ? { defaultDepth_mm: round1(value.defaultDepth_mm) } : {},
       ...sanitizeCombinaTrim(value.trim) ? { trim: sanitizeCombinaTrim(value.trim) } : {},
-      ...sanitizeFrontSettings(value.fronts) ? { fronts: sanitizeFrontSettings(value.fronts) } : {}
+      ...sanitizeFrontSettings(value.fronts) ? { fronts: sanitizeFrontSettings(value.fronts) } : {},
+      ...sanitizeCover(value.cover) ? { cover: sanitizeCover(value.cover) } : {}
     };
   }
   function renameCombina(project, id, value) {
@@ -2084,8 +2242,8 @@
   function sanitizeCombinaBoard(value) {
     if (!value || !["h", "v"].includes(value.dir) || typeof value.id !== "string" || !/^[a-z0-9-]{1,20}$/i.test(value.id)) return null;
     const over = (key) => {
-      const mm7 = round1(Number(value[key]));
-      return value.dir === "h" && mm7 > 0 && mm7 <= BOARD_OVER_MAX_MM ? { [key]: mm7 } : {};
+      const mm9 = round1(Number(value[key]));
+      return value.dir === "h" && mm9 > 0 && mm9 <= BOARD_OVER_MAX_MM ? { [key]: mm9 } : {};
     };
     return {
       id: value.id,
@@ -2240,7 +2398,8 @@
         ...meta.dimensionMode ? { dimensionMode: meta.dimensionMode } : {},
         differentHeights: meta.differentHeights === true || (free?.skyline ?? columns).some((c) => c.height !== height),
         ...sanitizeCombinaTrim(meta.trim) ? { trim: sanitizeCombinaTrim(meta.trim) } : {},
-        ...sanitizeFrontSettings(meta.fronts) ? { fronts: sanitizeFrontSettings(meta.fronts) } : {}
+        ...sanitizeFrontSettings(meta.fronts) ? { fronts: sanitizeFrontSettings(meta.fronts) } : {},
+        ...sanitizeCover(meta.cover) ? { cover: sanitizeCover(meta.cover) } : {}
       };
     });
   }
@@ -2301,6 +2460,7 @@
       if (group.trim) draft.trim = structuredClone(group.trim);
     }
     if (group.fronts) draft.fronts = structuredClone(group.fronts);
+    if (group.cover) draft.cover = structuredClone(group.cover);
     return draft;
   }
   function combinaFromModule(module, id) {
@@ -2349,7 +2509,8 @@
           ...extension_mm ? { extension_mm } : {},
           ...draft.differentHeights ? { differentHeights: true } : {},
           ...sanitizeCombinaTrim(draft.trim) ? { trim: sanitizeCombinaTrim(draft.trim) } : {},
-          ...sanitizeFrontSettings(draft.fronts) ? { fronts: sanitizeFrontSettings(draft.fronts) } : {}
+          ...sanitizeFrontSettings(draft.fronts) ? { fronts: sanitizeFrontSettings(draft.fronts) } : {},
+          ...sanitizeCover(draft.cover) ? { cover: sanitizeCover(draft.cover) } : {}
         };
         if (col.emptyRows?.[row]) {
           voids.push({ id: `void:${id}:${column}:${storedRow}`, empty: true, width_mm: width, height_mm: h, depth_mm: depth, combina: meta });
@@ -2742,21 +2903,21 @@
       const labels = items.map((mark) => left ? `${mark.hanger ? "\u0428 " : ""}\u2193 ${mark.size}` : `\u041D ${mark.size} \u2191`);
       const longest = Math.max(...labels.map((label) => label.length));
       const laneW = box2.width * (opposingRows ? 0.48 : 0.86);
-      const f2 = Math.min(14, laneW / (longest * 0.54 + 1.5), box2.height / (items.length * 1.24 + 1));
-      const step = f2 * 1.24, margin = f2 * 0.64;
-      if (!(f2 > 0)) return;
+      const f3 = Math.min(14, laneW / (longest * 0.54 + 1.5), box2.height / (items.length * 1.24 + 1));
+      const step = f3 * 1.24, margin = f3 * 0.64;
+      if (!(f3 > 0)) return;
       const start = box2.y + margin, end = box2.y + box2.height - margin;
       const sorted = items.map((mark, i) => ({ ...mark, label: labels[i], target: box2.y + mark.y * scale })).sort((a, b) => a.y - b.y);
       const positions = [];
-      for (const [i, mark] of sorted.entries()) positions.push(Math.max(start, Math.min(end, mark.target + (left ? f2 * 0.55 : 0)), i ? positions[i - 1] + step : start));
+      for (const [i, mark] of sorted.entries()) positions.push(Math.max(start, Math.min(end, mark.target + (left ? f3 * 0.55 : 0)), i ? positions[i - 1] + step : start));
       for (let i = positions.length - 1; i >= 0; i--) positions[i] = Math.min(positions[i], i === positions.length - 1 ? end : positions[i + 1] - step);
       const edge = left ? box2.x : box2.x + box2.width;
       const dir = left ? 1 : -1;
-      const x1 = edge + dir * f2 * 0.3, x2 = edge + dir * f2 * 0.9, tx = edge + dir * f2 * 1.05;
+      const x1 = edge + dir * f3 * 0.3, x2 = edge + dir * f3 * 0.9, tx = edge + dir * f3 * 1.05;
       sorted.forEach((mark, i) => {
         const color2 = mark.invalid ? "#a41e20" : "#182326";
         const y = round1(mark.target), ty = round1(positions[i]);
-        result.push(`<g data-drill-kind="${mark.hanger ? "hanger" : kind}" data-drill-from="${left ? "top" : "bottom"}" data-drill-mm="${mark.size}" data-drill-axis-top="${mark.y}"><path d="M${round1(edge)} ${y}H${round1(x1)}L${round1(x2)} ${ty}" fill="none" stroke="${color2}" stroke-width=".8"/><circle cx="${round1(x1)}" cy="${y}" r="1.15" fill="${color2}"/><text x="${round1(tx)}" y="${ty}" text-anchor="${left ? "start" : "end"}" dominant-baseline="middle" font-size="${round1(f2)}" font-weight="700" fill="${color2}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke fill">${mark.label}</text></g>`);
+        result.push(`<g data-drill-kind="${mark.hanger ? "hanger" : kind}" data-drill-from="${left ? "top" : "bottom"}" data-drill-mm="${mark.size}" data-drill-axis-top="${mark.y}"><path d="M${round1(edge)} ${y}H${round1(x1)}L${round1(x2)} ${ty}" fill="none" stroke="${color2}" stroke-width=".8"/><circle cx="${round1(x1)}" cy="${y}" r="1.15" fill="${color2}"/><text x="${round1(tx)}" y="${ty}" text-anchor="${left ? "start" : "end"}" dominant-baseline="middle" font-size="${round1(f3)}" font-weight="700" fill="${color2}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke fill">${mark.label}</text></g>`);
       });
     };
     lane(upper, "shelf");
@@ -2772,10 +2933,10 @@
     const line2 = (x, y) => point(x, y).join(" ");
     const lines = [];
     if (facadePlan && !facadePlan.error) {
-      for (const [i, f2] of facadePlan.fronts.entries()) {
-        const a = f2.left ?? facadePlan.left, width = f2.width ?? facadePlan.width, b = a + width;
-        const end = f2.top + f2.height;
-        lines.push(`<polygon data-facade-outline="${i + 1}" points="${[[a, f2.top], [b, f2.top], [b, end], [a, end]].map((p) => point(...p).join(",")).join(" ")}" fill="none" stroke="${muted ? "#c4c7c8" : "#436f68"}" stroke-width="1.25" stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none"><title>\u0424\u0430\u0441\u0430\u0434 ${i + 1}: ${width} \xD7 ${f2.height} \u043C\u043C</title></polygon>`);
+      for (const [i, f3] of facadePlan.fronts.entries()) {
+        const a = f3.left ?? facadePlan.left, width = f3.width ?? facadePlan.width, b = a + width;
+        const end = f3.top + f3.height;
+        lines.push(`<polygon data-facade-outline="${i + 1}" points="${[[a, f3.top], [b, f3.top], [b, end], [a, end]].map((p) => point(...p).join(",")).join(" ")}" fill="none" stroke="${muted ? "#c4c7c8" : "#436f68"}" stroke-width="1.25" stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none"><title>\u0424\u0430\u0441\u0430\u0434 ${i + 1}: ${width} \xD7 ${f3.height} \u043C\u043C</title></polygon>`);
       }
     }
     if (shelves2?.length && shelfOpenings?.length) {
@@ -2786,9 +2947,9 @@
       for (const [i, [a, b]] of shelfOpenings.entries()) {
         const gap2 = round1(b - a);
         if (!(gap2 >= 0)) continue;
-        const f2 = Math.max(F * 0.44, Math.min(F, gap2 * scale * 0.63 || F * 0.44));
+        const f3 = Math.max(F * 0.44, Math.min(F, gap2 * scale * 0.63 || F * 0.44));
         const [tx, ty] = point(x + (muted ? 0 : tick2 * 2), (a + b) / 2);
-        lines.push(`<g data-shelf-gap="${gap2}" pointer-events="none"><title>\u041F\u0440\u043E\u0441\u0432\u0435\u0442 ${i + 1}: ${gap2} \u043C\u043C</title>${muted ? "" : `<path d="M${line2(x, a)}L${line2(x, b)} M${line2(x - tick2, a)}L${line2(x + tick2, a)} M${line2(x - tick2, b)}L${line2(x + tick2, b)}" stroke="${overview ? "#9a9da0" : "#526c68"}" stroke-width="${overview ? ".55" : ".8"}" vector-effect="non-scaling-stroke" fill="none"/>`}<text x="${tx}" y="${ty}" dominant-baseline="middle" text-anchor="${muted ? "middle" : "start"}" font-size="${round1(f2)}" font-weight="${overview ? 400 : 600}" fill="${muted ? "#a3a7aa" : overview ? "#777c80" : "#253b39"}" stroke="#fff" stroke-width="${round1(f2 * (overview ? 0.09 : 0.17))}" stroke-linejoin="round" paint-order="stroke fill">${gap2}</text></g>`);
+        lines.push(`<g data-shelf-gap="${gap2}" pointer-events="none"><title>\u041F\u0440\u043E\u0441\u0432\u0435\u0442 ${i + 1}: ${gap2} \u043C\u043C</title>${muted ? "" : `<path d="M${line2(x, a)}L${line2(x, b)} M${line2(x - tick2, a)}L${line2(x + tick2, a)} M${line2(x - tick2, b)}L${line2(x + tick2, b)}" stroke="${overview ? "#9a9da0" : "#526c68"}" stroke-width="${overview ? ".55" : ".8"}" vector-effect="non-scaling-stroke" fill="none"/>`}<text x="${tx}" y="${ty}" dominant-baseline="middle" text-anchor="${muted ? "middle" : "start"}" font-size="${round1(f3)}" font-weight="${overview ? 400 : 600}" fill="${muted ? "#a3a7aa" : overview ? "#777c80" : "#253b39"}" stroke="#fff" stroke-width="${round1(f3 * (overview ? 0.09 : 0.17))}" stroke-linejoin="round" paint-order="stroke fill">${gap2}</text></g>`);
       }
     }
     return lines.join("");
@@ -2935,14 +3096,14 @@
     return `M${x + tl} ${y}H${X - tr}Q${X} ${y} ${X} ${y + tr}V${Y - br}Q${X} ${Y} ${X - br} ${Y}H${x + bl}Q${x} ${Y} ${x} ${Y - bl}V${y + tl}Q${x} ${y} ${x + tl} ${y}Z`;
   }
   function renderCombinaSvg(group, { thickness: thickness2 = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
-    const W2 = Number(group.width), H2 = Number(group.height);
-    if (!(W2 > 0 && H2 > 0)) return "";
+    const W3 = Number(group.width), H3 = Number(group.height);
+    if (!(W3 > 0 && H3 > 0)) return "";
     const trim = compact ? null : combinaTrimGeometry(group);
-    const extent = compact ? { left: 0, right: 0, top: 0, width: W2, height: H2 } : combinaExtent(group), wider = extent.left || extent.right || extent.top;
-    const scale = Math.min(700 / extent.width, 670 / extent.height), width = round1(W2 * scale), height = round1(H2 * scale);
+    const extent = compact ? { left: 0, right: 0, top: 0, width: W3, height: H3 } : combinaExtent(group), wider = extent.left || extent.right || extent.top;
+    const scale = Math.min(700 / extent.width, 670 / extent.height), width = round1(W3 * scale), height = round1(H3 * scale);
     const pad = compact ? 4 : 26, bottom = compact ? 4 : wider ? 57 : 43;
     const sidePad = extent.left * scale, rightPad = extent.right * scale, topPad = extent.top * scale;
-    const tops = group.skyline || group.columns, varied = tops.some((col) => Number.isFinite(col.height) && Math.abs(col.height - H2) > 0.05);
+    const tops = group.skyline || group.columns, varied = tops.some((col) => Number.isFinite(col.height) && Math.abs(col.height - H3) > 0.05);
     const rect = (x, y, w, h, extra = "") => `<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0, w))}" height="${round1(Math.max(0, h))}" ${extra}/>`;
     const lines = [], drillLabels = [];
     const dimInk = drillingSheet ? "#a3a7aa" : "#263435", sizeInk = drillingSheet ? "#a3a7aa" : "#253236", dimLine = drillingSheet ? "#b8bbbd" : "#4a5050";
@@ -3052,7 +3213,7 @@
       for (const col of tops) {
         const x = col.x * scale, w = col.width * scale;
         if (varied && Number.isFinite(col.height)) {
-          const top2 = (H2 - col.height) * scale;
+          const top2 = (H3 - col.height) * scale;
           lines.push(`<text x="${round1(x + w / 2)}" y="${round1(top2 - 6 - topPad)}" data-column-height="${col.height}" text-anchor="middle" font-size="11" font-weight="700" fill="${dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.height} \u043C\u043C</text>`);
         }
       }
@@ -3061,7 +3222,7 @@
         lines.push(`<path d="M${x} ${height + 3}v17 M${x + w} ${height + 3}v17 M${x} ${height + 12}H${x + w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
         lines.push(`<text x="${x + w / 2}" y="${height + 10}" text-anchor="middle" font-size="${visualEditor ? 18 : 11}"${visualEditor ? ` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0448\u0438\u0440\u0438\u043D\u0443 ${group.free ? "\u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0431\u043B\u043E\u043A\u0430" : "\u043A\u043E\u043B\u043E\u043D\u043A\u0438"} ${ci + 1}"` : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
       }
-      lines.push(`<path d="M0 ${height + 25}v12 M${width} ${height + 25}v12 M0 ${height + 31}H${width} M${-20 - sidePad} 0h16 M${-20 - sidePad} ${height}h16 M${-14 - sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width / 2}" y="${height + 28}" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="width" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0448\u0438\u0440\u0438\u043D\u0443"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W2} \u043C\u043C</text><text transform="translate(${-17 - sidePad} ${height / 2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="height" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u044B\u0441\u043E\u0442\u0443 \u043E\u0442 \u043F\u043E\u043B\u0430"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H2} \u043C\u043C</text>`);
+      lines.push(`<path d="M0 ${height + 25}v12 M${width} ${height + 25}v12 M0 ${height + 31}H${width} M${-20 - sidePad} 0h16 M${-20 - sidePad} ${height}h16 M${-14 - sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width / 2}" y="${height + 28}" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="width" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0448\u0438\u0440\u0438\u043D\u0443"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W3} \u043C\u043C</text><text transform="translate(${-17 - sidePad} ${height / 2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor ? 20 : 12}"${visualEditor ? ' data-visual-dim="height" tabindex="0" role="button" aria-label="\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u044B\u0441\u043E\u0442\u0443 \u043E\u0442 \u043F\u043E\u043B\u0430"' : ""} font-weight="700" fill="${visualEditor ? "#38694e" : dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H3} \u043C\u043C</text>`);
     }
     if (wider) lines.push(`<text x="${width / 2}" y="${height + 46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim ? "\u0421 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0421\u043E \u0449\u0438\u0442\u043E\u043C"}: ${extent.width} \xD7 ${extent.height} \u043C\u043C</text>`);
     lines.push(...drillLabels);
@@ -3075,7 +3236,7 @@
       const x = cell.x * scale, y = cell.y * scale, w = cell.width * scale, h = cell.height * scale, r = Math.min(13, w / 4, h / 4);
       lines.push(`<g data-block="${escapeHtml(cell.module.id)}" tabindex="0" role="button" aria-pressed="${on}" aria-label="${cell.module.empty ? "\u041F\u0440\u043E\u0451\u043C" : escapeHtml(cell.module.id)}, ${cell.width} \xD7 ${cell.height} \u043C\u043C">` + rect(x + 1.5, y + 1.5, w - 3, h - 3, `fill="${on ? "#16806f" : "transparent"}" fill-opacity="${on ? 0.14 : 0}" stroke="${on ? "#16806f" : "none"}" stroke-width="4" pointer-events="all"`) + (on ? `<circle cx="${round1(x + w - r - 7)}" cy="${round1(y + h - r - 7)}" r="${round1(r)}" fill="#16806f"/><path d="M${round1(x + w - r * 1.5 - 7)} ${round1(y + h - r - 7)}l${round1(r * 0.38)} ${round1(r * 0.38)}l${round1(r * 0.65)} ${round1(-r * 0.75)}" fill="none" stroke="#fff" stroke-width="2.5"/>` : "") + "</g>");
     }
-    return `<svg class="${compact ? "combina-mini" : "combina-elevation"}" data-mm-scale="${scale}" viewBox="${-pad - sidePad} ${-pad - topPad} ${width + 2 * pad + sidePad + rightPad} ${height + pad + bottom + topPad}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 ${W2} \xD7 ${H2} \u043C\u043C${wider ? ` \xB7 ${trim ? "\u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0441\u043E \u0449\u0438\u0442\u043E\u043C"} ${extent.width} \xD7 ${extent.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
+    return `<svg class="${compact ? "combina-mini" : "combina-elevation"}" data-mm-scale="${scale}" viewBox="${-pad - sidePad} ${-pad - topPad} ${width + 2 * pad + sidePad + rightPad} ${height + pad + bottom + topPad}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 ${W3} \xD7 ${H3} \u043C\u043C${wider ? ` \xB7 ${trim ? "\u0441 \u043F\u043B\u0430\u043D\u043A\u0430\u043C\u0438" : "\u0441\u043E \u0449\u0438\u0442\u043E\u043C"} ${extent.width} \xD7 ${extent.height} \u043C\u043C` : ""}">${lines.join("")}</svg>`;
   }
 
   // src/domain/details.js
@@ -3907,7 +4068,7 @@
     const across = frontAxis(0, group.width, gaps.left, gaps.right, g);
     const fronts = [], problems = [], notes = [], schemes = /* @__PURE__ */ new Map();
     group.columns.forEach((column, columnIndex) => {
-      const frame2 = columnFrame(group, column, settings, edges);
+      const frame3 = columnFrame(group, column, settings, edges);
       const joinedCell = (cell) => !!cell && !cell.module.empty && moduleFront(cell.module)?.kind === "joined";
       column.cells.forEach((cell) => {
         const module = cell.module, front = module.empty ? null : moduleFront(module);
@@ -3927,7 +4088,7 @@
           if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435 ${FRONT_LEAF_MAX_MM} \u043C\u043C, \u043F\u0435\u0442\u043B\u044F\u043C \u0431\u0443\u0434\u0435\u0442 \u0442\u044F\u0436\u0435\u043B\u043E. \u041B\u0443\u0447\u0448\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u0441\u0442\u0432\u043E\u0440\u043E\u043A.` });
           if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "\u0441\u0440\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0435\u0440\u044F\u043C \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F, \u043D\u0443\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430." });
         };
-        const top2 = round1(frame2.start(cell) - cell.y);
+        const top2 = round1(frame3.start(cell) - cell.y);
         if (front.kind === "joined") {
           let above = alignedCell(column.cells, cell, -1);
           while (joinedCell(above)) above = alignedCell(column.cells, above, -1);
@@ -3941,11 +4102,11 @@
           if (covered.some((item2) => !near(combinaSetback(group, item2.module), combinaSetback(group, module))))
             problems.push({ moduleId: module.id, text: "\u0434\u0432\u0435\u0440\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043B\u0438\u0446\u0430 \u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0441\u0442\u043E\u044F\u0442 \u043D\u0430 \u0440\u0430\u0437\u043D\u043E\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u0435. \u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0439\u0442\u0435 \u0438\u0445 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E \u0438\u043B\u0438 \u0437\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u043F\u043E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u0438." });
           const y2 = cell.y + top2;
-          addDoors(y2, floor01(frame2.end(covered.at(-1)) - y2), covered.map((item2) => item2.module.id));
+          addDoors(y2, floor01(frame3.end(covered.at(-1)) - y2), covered.map((item2) => item2.module.id));
           return;
         }
         const height = module.height_mm, scheme2 = copyFacades(module.facadeScheme);
-        const under = Math.max(0, round1(cell.y + height - frame2.end(cell)));
+        const under = Math.max(0, round1(cell.y + height - frame3.end(cell)));
         const left = Math.max(0, round1(x1 - cell.x)), width = floor01(x2 - x1);
         const rows = fitRows(scheme2.rows, round1(height - under - top2), g);
         const next = { top: top2, bottom: under, left, right: Math.max(0, round1(cell.width - left - width)), rows };
@@ -4271,8 +4432,8 @@
     return { shelves: shelves2, partitions, panels, drawers, rods };
   }
   function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = /* @__PURE__ */ new Set() } = {}) {
-    const plan = planCombinaFronts(group), W2 = Number(group.width), H2 = Number(group.height);
-    if (!(W2 > 0 && H2 > 0)) return "";
+    const plan = planCombinaFronts(group), W3 = Number(group.width), H3 = Number(group.height);
+    if (!(W3 > 0 && H3 > 0)) return "";
     const trim = combinaTrimGeometry(group), extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height);
     const s = (value) => px(value * scale), out = [];
     const box2 = (x, y, w, h, attrs) => `<rect x="${s(x)}" y="${s(y)}" width="${s(Math.max(0, w))}" height="${s(Math.max(0, h))}" ${attrs}/>`;
@@ -4337,7 +4498,7 @@
     }
     for (const part of combinaPlateParts(group, { materialThickness_mm: thickness2 })) out.push(plateLabel(part, scale));
     const pad = 8, room = (side) => pad + (trim?.[side] ? PLATE_PAD - pad : 0), left = s(extent.left), right2 = s(extent.right), top2 = s(extent.top);
-    return `<svg class="combina-elevation combina-fronts-svg" data-mm-scale="${scale}" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W2) + left + right2 + room("left") + room("right"))} ${px(s(H2) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
+    return `<svg class="combina-elevation combina-fronts-svg" data-mm-scale="${scale}" viewBox="${px(-room("left") - left)} ${px(-room("top") - top2)} ${px(s(W3) + left + right2 + room("left") + room("right"))} ${px(s(H3) + top2 + room("top") + pad)}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438">${out.join("")}</svg>`;
   }
 
   // src/renderers/module-isometric.js
@@ -4972,6 +5133,7 @@
       defaultDepth_mm: group.defaultDepth,
       trim: source.trim,
       fronts: source.fronts,
+      cover: source.cover,
       dimensionMode: columns ? source.dimensionMode : source.dimensionMode && "cabinet",
       differentHeights: source.differentHeights === true || heights.some((h) => Math.abs(h - heights[0]) > 0.05)
     };
@@ -5026,6 +5188,7 @@
   var NAMES = { "3d": "3D", "3d-fronts": "3D-\u0444\u0430\u0441\u0430\u0434\u044B", front: "2D", fronts: "2D-\u0444\u0430\u0441\u0430\u0434\u044B", side: "\u0441\u0431\u043E\u043A\u0443" };
   var needsFronts = (kind) => kind === "fronts" || kind === "3d-fronts";
   var pictureSet = (group) => group.fronts ? ["front", "fronts", "side", "3d-fronts"] : ["front", "side", "3d"];
+  var PICTURE_LAYOUTS = Object.freeze([["auto", "\u0410\u0432\u0442\u043E"], ["row", "\u0412 \u0440\u044F\u0434"], ["grid", "2 \xD7 2"], ["column", "\u0421\u0442\u043E\u043B\u0431\u0438\u043A\u043E\u043C"]]);
   var VIEW_HEIGHT = 1e3;
   var VIEW_MAX_WIDTH = 1500;
   var PAD = 40;
@@ -5041,8 +5204,8 @@
     const own = Number(head.match(/\bdata-mm-scale="([^"]+)"/)?.[1]), unit = own || 1;
     return { ...view, box: box2, w: box2[2] / unit, h: box2[3] / unit, above: own ? -box2[1] / unit : null };
   }
-  function placeView({ svg, box: box2, w, h }, scale, x, y) {
-    return `<svg x="${round1(x)}" y="${round1(y)}" width="${round1(w * scale)}" height="${round1(h * scale)}" viewBox="${box2.join(" ")}">${svg.slice(svg.indexOf(">") + 1)}`;
+  function placeView({ svg: svg2, box: box2, w, h }, scale, x, y) {
+    return `<svg x="${round1(x)}" y="${round1(y)}" width="${round1(w * scale)}" height="${round1(h * scale)}" viewBox="${box2.join(" ")}">${svg2.slice(svg2.indexOf(">") + 1)}`;
   }
   function arrange(views, cols, scale) {
     const rows = [];
@@ -5053,11 +5216,12 @@
     const widths = Array.from({ length: Math.min(cols, views.length) }, (_, c) => Math.max(...rows.map((row) => (row.items[c]?.w ?? 0) * scale)));
     return { rows, widths, width: widths.reduce((sum, v) => sum + v, 0) + GAP * (widths.length - 1), height: rows.reduce((sum, row) => sum + row.height, 0) + (CAPTION + GAP) * (rows.length - 1) };
   }
-  function buildCombinaPicture({ title, subtitle, views }) {
+  function buildCombinaPicture({ title, subtitle, views, layout = "auto" }) {
     const many = views.length > 1, top2 = PAD + 92 + (many ? CAPTION : 0), drawn = views.map(readView).filter(Boolean);
     if (!drawn.length) return null;
     const scale = Math.min(...drawn.map(({ w, h }) => Math.min(VIEW_HEIGHT / h, VIEW_MAX_WIDTH / w)));
-    const options = drawn.length < 3 ? [drawn.length] : drawn.map((_, i) => i + 1);
+    const fixed = { row: drawn.length, grid: 2, column: 1 }[layout];
+    const options = fixed ? [fixed] : drawn.length < 3 ? [drawn.length] : drawn.map((_, i) => i + 1);
     const off = (plan2) => Math.abs(Math.log(plan2.width / (plan2.height + top2) / SHEET));
     const plan = options.map((cols) => arrange(drawn, cols, scale)).reduce((best, next) => off(next) < off(best) ? next : best), placed = [];
     let y = top2;
@@ -5073,18 +5237,18 @@
     const size = Math.max(16, Math.min(36, (Math.max(700, plan.width + 2 * PAD) - 2 * PAD) / (String(title).length * 0.62)));
     const width = Math.ceil(Math.max(700, plan.width + 2 * PAD)), height = Math.ceil(top2 + plan.height + PAD);
     const shift = round1((width - plan.width) / 2 - PAD);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif"><rect width="${width}" height="${height}" fill="#fff"/><text x="${PAD}" y="${PAD + 32}" font-size="${round1(size)}" font-weight="700" fill="#242a27">${escapeHtml(title)}</text><text x="${PAD}" y="${PAD + 68}" font-size="24" fill="#5b625d">${escapeHtml(subtitle)}</text>` + placed.map((v) => (many ? `<text x="${round1(v.center + shift)}" y="${round1(v.y - 14)}" text-anchor="middle" font-size="26" font-weight="700" fill="#242a27">${escapeHtml(v.caption)}</text>` : "") + `<g transform="translate(${shift} 0)">${v.markup}</g>`).join("") + "</svg>";
+    const svg2 = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif"><rect width="${width}" height="${height}" fill="#fff"/><text x="${PAD}" y="${PAD + 32}" font-size="${round1(size)}" font-weight="700" fill="#242a27">${escapeHtml(title)}</text><text x="${PAD}" y="${PAD + 68}" font-size="24" fill="#5b625d">${escapeHtml(subtitle)}</text>` + placed.map((v) => (many ? `<text x="${round1(v.center + shift)}" y="${round1(v.y - 14)}" text-anchor="middle" font-size="26" font-weight="700" fill="#242a27">${escapeHtml(v.caption)}</text>` : "") + `<g transform="translate(${shift} 0)">${v.markup}</g>`).join("") + "</svg>";
     const pixels = (drawn.length > 2 ? SET_SIDE : PNG_SIDE) / Math.max(width, height);
-    return { svg, width, height, pngWidth: Math.round(width * pixels), pngHeight: Math.round(height * pixels) };
+    return { svg: svg2, width, height, pngWidth: Math.round(width * pixels), pngHeight: Math.round(height * pixels) };
   }
 
   // src/ui/features/combina-picture-dialog.js
-  var svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  var svgUrl = (svg2) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg2)}`;
   function openCombinaPicture({ documentRef = document, group, initial = "front", draw, toPng, save, share = null, onError }) {
     documentRef.querySelector(".combina-picture-dialog")?.remove();
     const ready = (kind) => !!group.fronts || !needsFronts(kind), set = pictureSet(group);
     const sorted = (list) => COMBINA_PICTURES.map(([value]) => value).filter((value) => list.includes(value));
-    let kinds = [ready(initial) ? initial : initial === "3d-fronts" ? "3d" : "front"], side = "right", busy = false;
+    let kinds = [ready(initial) ? initial : initial === "3d-fronts" ? "3d" : "front"], side = "right", layout = "auto", busy = false;
     const previousFocus = documentRef.activeElement, dialog = documentRef.createElement("dialog");
     dialog.className = "visual-create-dialog combina-picture-dialog";
     dialog.setAttribute("aria-labelledby", "combina-picture-title");
@@ -5094,6 +5258,7 @@
       <div class="combina-picture-kinds" role="group" aria-label="\u0412\u0438\u0434\u044B \u043D\u0430 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0435">${COMBINA_PICTURES.map(([value, label]) => `<button type="button" class="button button-light" data-cp-kind="${value}"${ready(value) ? "" : " disabled"}>${label}</button>`).join("")}</div>
       ${group.fronts ? "" : '<p class="vc-hint">\u0412\u0438\u0434\u044B \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F, \u043A\u043E\u0433\u0434\u0430 \u0432\u044B \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \xAB\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B\xBB.</p>'}
       <div class="vc-toggle" role="group" aria-label="\u0421 \u043A\u0430\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B" data-cp-sides><button type="button" data-cp-side="right">\u0421\u0431\u043E\u043A\u0443: \u0441\u043F\u0440\u0430\u0432\u0430</button><button type="button" data-cp-side="left">\u0421\u0431\u043E\u043A\u0443: \u0441\u043B\u0435\u0432\u0430</button></div>
+      <div class="vc-field" data-cp-layouts><span id="cp-layout">\u041A\u0430\u043A \u0440\u0430\u0441\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u044C \u0432\u0438\u0434\u044B</span><div class="ds-counts cf-four" role="group" aria-labelledby="cp-layout">${PICTURE_LAYOUTS.map(([value, label]) => `<button type="button" data-cp-layout="${value}">${label}</button>`).join("")}</div></div>
       <img data-cp-image alt=""></div>
     <footer class="visual-create-footer">${share ? '<button type="button" class="button button-light" data-cp="share">\u041F\u043E\u0434\u0435\u043B\u0438\u0442\u044C\u0441\u044F</button>' : ""}<button type="button" class="button button-primary" data-cp="save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C PNG</button></footer></div>`;
     const image = dialog.querySelector("[data-cp-image]");
@@ -5105,7 +5270,9 @@
       });
       dialog.querySelector("[data-cp-sides]").hidden = !kinds.includes("side");
       dialog.querySelectorAll("[data-cp-side]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cpSide === side)));
-      image.src = svgUrl(draw(kinds, side).svg);
+      dialog.querySelector("[data-cp-layouts]").hidden = kinds.length < 2;
+      dialog.querySelectorAll("[data-cp-layout]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cpLayout === layout)));
+      image.src = svgUrl(draw(kinds, side, layout).svg);
       image.alt = COMBINA_PICTURES.filter(([value]) => kinds.includes(value)).map(([, label]) => label).join(", ");
     };
     dialog.addEventListener("click", async (event) => {
@@ -5118,6 +5285,11 @@
       }
       if (button2.dataset.cpSide) {
         side = button2.dataset.cpSide;
+        render();
+        return;
+      }
+      if (button2.dataset.cpLayout) {
+        layout = button2.dataset.cpLayout;
         render();
         return;
       }
@@ -5135,7 +5307,7 @@
       busy = true;
       button2.disabled = true;
       try {
-        const blob = await toPng(draw(kinds, side)), name2 = combinaPictureName(group, kinds);
+        const blob = await toPng(draw(kinds, side, layout)), name2 = combinaPictureName(group, kinds);
         await (button2.dataset.cp === "share" ? share : save)(blob, name2);
       } catch (error) {
         if (error?.name !== "AbortError") onError?.("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0443. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.");
@@ -5949,7 +6121,7 @@
       <div class="fronts-card-drawing">${renderDrawing(group)}</div>
       <div class="fronts-card-actions">${action("fronts", group, "\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B", group.fronts ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C. \u041C\u043E\u0436\u043D\u043E \u043D\u0430\u0436\u0430\u0442\u044C \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435" : "\u041F\u043E\u043A\u0430 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u044B", true)}
         ${action("trim", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438", describeTrim(group))}${action("boards", group, "\u0429\u0438\u0442\u044B", describeBoards(group))}
-        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
+        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${group.fronts || group.boards || group.trim?.enabled ? action("cover", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 \u0438 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430", "\u0427\u0435\u0440\u0442\u0435\u0436\u0438 \u043D\u0430 \u04104, \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043B\u0438\u0441\u0442\u0430, \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
       ${renderTable(group)}</article>`;
     }).join("") + (standalone.length ? `<article class="fronts-card"><header><h2>\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u0448\u043A\u0430\u0444\u044B</h2><small>\u041F\u043E\u0441\u043B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0434\u0432\u0435\u0440\u0435\u0439 \u0448\u043A\u0430\u0444 \u0441\u0442\u0430\u043D\u0435\u0442 \u0438\u0437\u0434\u0435\u043B\u0438\u0435\u043C, \u0438 \u0443 \u043D\u0435\u0433\u043E \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043B\u0430\u043D\u043A\u0438.</small></header>
       <div style="grid-column:1/-1">${standalone.map((m) => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> \xB7 ${mm4(m.width_mm)} \xD7 ${mm4(m.height_mm)} \xD7 ${mm4(m.depth_mm)} \u043C\u043C</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">\u0414\u0432\u0435\u0440\u0438</button></div>`).join("")}</div></article>` : "") + (groups2.length || standalone.length ? "" : '<article class="fronts-card"><header><h2>\u041F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C</h2><small>\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435, \u0438 \u0437\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0435\u0433\u043E \u0434\u0432\u0435\u0440\u0438, \u043F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B.</small></header><div class="fronts-card-actions"><button type="button" class="button button-primary" data-fronts-create>\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435</button></div></article>');
@@ -6045,12 +6217,13 @@
   var f = (value) => Math.round(value * 100) / 100;
   var sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
   var LETTERS = { trim: "\u041F", board: "\u0429" };
-  function frontSheetItems(parts, skip = []) {
+  function frontSheetItems(parts, skip = [], grains = {}) {
     const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0 }, off = new Set(skip);
     for (const part of parts) {
       const marks = part.hinge?.marks ?? [], issues2 = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
       const name2 = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
-      const key = [part.material, name2, part.width_mm, part.height_mm, part.hinge?.side, ...marks, ...issues2].join("|");
+      const grain = partGrain(part, grains), lying = plank && part.height_mm > part.width_mm;
+      const key = [part.material, name2, part.width_mm, part.height_mm, grain, part.hinge?.side, ...marks, ...issues2].join("|");
       let item2 = items.get(key);
       if (!item2) {
         const letter = LETTERS[part.scope] ?? "\u0424";
@@ -6058,7 +6231,11 @@
           code: `${letter}${counts[letter] += 1}`,
           name: name2,
           plank,
+          scope: part.scope,
           material: part.material,
+          // Направление текстуры на чертеже: x вдоль ширины рисунка, y вдоль высоты, null без направления.
+          lying,
+          grain: grain === "any" ? null : grain === "h" === lying ? "x" : "y",
           // Планки на листе лежат: так они не занимают целую страницу.
           w: plank ? Math.max(part.width_mm, part.height_mm) : part.width_mm,
           h: plank ? Math.min(part.width_mm, part.height_mm) : part.height_mm,
@@ -6101,7 +6278,7 @@
     const { from, offset } = hingeMeasure(mark, item2.h);
     return `\u041F\u0435\u0442\u043B\u044F ${sheetNumber(offset, unit)} \u043E\u0442 ${from === "top" ? "\u0432\u0435\u0440\u0445\u0430" : "\u043D\u0438\u0437\u0430"} ${item2.issues[index]}`;
   });
-  var captionLines = (item2) => [`${item2.code} \xB7 ${item2.qty} \u0448\u0442.`, item2.name, item2.modules.length > 4 ? `${item2.modules.slice(0, 4).join(", ")}\u2026` : item2.modules.join(", ")];
+  var captionLines = (item2) => [...item2.texture ? [`${item2.code} \xB7 ${item2.qty} \u0448\u0442.`, item2.name, item2.texture] : [`${item2.code} \xB7 ${item2.qty} \u0448\u0442.`, item2.name, item2.modules.length > 4 ? `${item2.modules.slice(0, 4).join(", ")}\u2026` : item2.modules.join(", ")]];
   function box(item2, scale, unit) {
     const w = item2.w / scale, h = item2.h / scale, left = item2.side === "left" ? hingeLevels(item2).depth : 0, right2 = item2.side === "right" ? hingeLevels(item2).depth : 0;
     const before = item2.side === "right" ? DIM + 2 : left + 2, after = item2.side === "right" ? right2 + 2 : DIM + 2;
@@ -6109,22 +6286,22 @@
     const issues2 = hingeIssues(item2, unit), inner = before + w + after, width = Math.max(inner, caption + 2, ...issues2.map((line2) => textWidth(line2, 2.6) + 2));
     return { item: item2, w, h, x0: before + (width - inner) / 2, width, height: h + 22 + issues2.length * 3.6 };
   }
-  function pack(items, scale, unit) {
+  function pack2(items, scale, unit, area2) {
     const boxes = items.map((item2) => box(item2, scale, unit)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
-    if (boxes.some((b) => b.width > AREA.w || b.height > AREA.h)) return null;
+    if (boxes.some((b) => b.width > area2.w || b.height > area2.h)) return null;
     const pages = [];
     let page = null, shelf = null, column = null;
     for (const b of boxes) {
-      if (column && b.width <= column.width + 4 && column.used + GAP2 / 2 + b.height <= shelf.height && column.x + b.width <= AREA.w) {
+      if (column && b.width <= column.width + 4 && column.used + GAP2 / 2 + b.height <= shelf.height && column.x + b.width <= area2.w) {
         page.push({ ...b, x: column.x, y: shelf.y + column.used + GAP2 / 2 });
         column.used += GAP2 / 2 + b.height;
         column.width = Math.max(column.width, b.width);
         continue;
       }
       let x = column ? column.x + column.width + GAP2 : 0;
-      if (!shelf || x + b.width > AREA.w || b.height > shelf.height) {
+      if (!shelf || x + b.width > area2.w || b.height > shelf.height) {
         const y = shelf ? shelf.y + shelf.height + GAP2 : 0;
-        if (!page || y + b.height > AREA.h) {
+        if (!page || y + b.height > area2.h) {
           pages.push(page = []);
           shelf = { y: 0, height: b.height };
         } else shelf = { y, height: b.height };
@@ -6135,10 +6312,10 @@
     }
     return pages;
   }
-  function layout(items, unit) {
+  function layoutItems(items, unit, area2 = AREA) {
     let best = null;
     for (const scale of SCALES) {
-      const pages = pack(items, scale, unit);
+      const pages = pack2(items, scale, unit, area2);
       if (!pages) continue;
       if (pages.length === 1) return best && scale > 25 ? best : { scale, pages };
       if (scale <= 20 && (!best || pages.length < best.pages.length)) best = { scale, pages };
@@ -6153,7 +6330,7 @@
     return line(fromX, y1, x - Math.sign(fromX - x) * 1.2, y1) + line(fromX, y2, x - Math.sign(fromX - x) * 1.2, y2) + line(x, y1, x, y2) + tick(x, y1) + tick(x, y2) + (textWidth(value, TEXT) + 0.6 > y2 - y1 ? text(x + Math.sign(x - fromX) * 1.2, (y1 + y2) / 2 + 1.2, value, { anchor: x > fromX ? "start" : "end" }) : text(x - 1, (y1 + y2) / 2, value, { turn: true }));
   }
   function drawItem({ item: item2, w, h, x0, x, y }, scale, options) {
-    const left = AREA.x + x + x0, top2 = AREA.y + y + 1, right2 = left + w, bottom = top2 + h, out = [];
+    const area2 = options.area ?? AREA, left = area2.x + x + x0, top2 = area2.y + y + 1, right2 = left + w, bottom = top2 + h, out = [];
     const n = (value) => sheetNumber(value, options.unit), toRight = item2.side === "right";
     out.push(`<rect data-sheet-front="${item2.code}" x="${f(left)}" y="${f(top2)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="#111" stroke-width=".35"/>`);
     const edge = toRight ? right2 : left, cup = Math.min(options.cup / scale, w / 2), cx = toRight ? right2 - cup : left + cup;
@@ -6169,10 +6346,10 @@
     out.push(fits2 ? text((left + right2) / 2, dimY - 1, label) : text(right2 + 1.8, dimY + 1.2, label, { anchor: "start" }));
     captionLines(item2).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + index * 3.6 + (index ? 0.4 : 0), value, index ? { size: 2.6, fill: "#555" } : { weight: 700, size: TEXT })));
     hingeIssues(item2, options.unit).forEach((value, index) => out.push(text((left + right2) / 2, dimY + 5 + (captionLines(item2).length + index) * 3.6 + 0.4, value, { size: 2.6, weight: 700, fill: RED })));
-    if (options.grain && !item2.plank && w > 8 && h > 10) {
-      const mx = (left + right2) / 2, my = top2 + h / 2;
-      for (let i = -1.5; i <= 1.5; i += 1) out.push(line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: 0.3, color: BLUE }));
-      if (w > 21 && h > 16) out.push(text(mx, my + 5.4, "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", { size: 2, fill: BLUE }));
+    if (options.grain && item2.grain && (!item2.plank || options.plankGrain) && w > 8 && h > 10) {
+      const mx = (left + right2) / 2, my = top2 + h / 2, along = item2.grain === "x";
+      for (let i = -1.5; i <= 1.5; i += 1) out.push(along ? line(mx - 2.4, my + i * 1.3, mx + 2.4, my + i * 1.3, { width: 0.3, color: BLUE }) : line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: 0.3, color: BLUE }));
+      if (w > 21 && h > 16) out.push(text(mx, my + 5.4, item2.plank ? "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430" : along ? "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435" : "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435", { size: 2, fill: BLUE }));
     }
     return out.join("");
   }
@@ -6200,10 +6377,10 @@
     const plan = planCombinaFronts(group);
     if (!plan) return { pages: [], items: [] };
     const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
-    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
+    const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip, group.cover?.grain), off = new Set(sheet.skip);
     const hingeRows = summarizeHinges(new Map(parts.filter((part) => part.hinge && !off.has(part.id)).map((part) => [part.id, part.hinge])));
     const sheets = [...new Set(items.filter((item2) => item2.qty).map((item2) => item2.material))].flatMap((material) => {
-      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layout(own, unit);
+      const own = items.filter((item2) => item2.qty && item2.material === material), { scale, pages: pages2 } = layoutItems(own, unit);
       return pages2.map((placed) => ({ material, scale, placed, own }));
     });
     const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();
@@ -6233,6 +6410,198 @@
     return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>@page{size:A3 landscape;margin:0}*{box-sizing:border-box}html,body{margin:0}section{width:420mm;height:296.5mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg{display:block;width:100%;height:100%}</style></head><body>${pages.map((page) => `<section>${page}</section>`).join("")}</body></html>`;
   }
 
+  // src/exports/cover-sheet.js
+  var W2 = 210;
+  var H2 = 297;
+  var M2 = 8;
+  var HEAD2 = 56;
+  var BLUE2 = "#1583b8";
+  var AREA2 = { x: M2 + 4, y: M2 + HEAD2 + 4, w: W2 - 2 * M2 - 8, h: H2 - 2 * M2 - HEAD2 - 12 };
+  var f2 = (value) => Math.round(value * 100) / 100;
+  var mm6 = (value) => sheetNumber(value, "mm");
+  var svg = (w, h, label, body) => `<svg class="fronts-sheet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(label)}" font-family="Arial, sans-serif" stroke-linecap="round"><rect width="${w}" height="${h}" fill="#fff"/><g stroke="none" fill="none">${body.join("")}</g></svg>`;
+  var frame2 = (w, h) => `<rect x="${M2}" y="${M2}" width="${w - 2 * M2}" height="${h - 2 * M2}" fill="none" stroke="#111" stroke-width=".5"/>`;
+  function coverItems(group, project, slideSettings, value = group.cover) {
+    const { grain, fronts } = coverSettings(value), innerInBody = (group.fronts?.inner.mode ?? "body") === "body";
+    const all = frontSheetItems(combinaFrontParts(group, project, slideSettings), [], grain), cover = all.filter((item2) => item2.plank);
+    const doors = all.filter((item2) => !item2.plank && !(innerInBody && item2.scope === "inner"));
+    return { cover, cut: fronts ? [...doors, ...cover] : cover, hasDoors: doors.length > 0 };
+  }
+  var textureText = (item2) => item2.grain === null ? "\u0431\u0435\u0437 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B" : item2.grain === "x" === item2.w >= item2.h ? "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u0432\u0434\u043E\u043B\u044C" : "\u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E\u043F\u0435\u0440\u0451\u043A";
+  function partPages(group, project, items) {
+    const sheets = [...new Set(items.map((item2) => item2.material))].flatMap((material) => {
+      const own = items.filter((item2) => item2.material === material).map((item2) => ({ ...item2, texture: textureText(item2) })), { scale, pages } = layoutItems(own, "mm", AREA2);
+      return pages.map((placed) => ({ material, scale, placed }));
+    });
+    const projectName = String(project.projectName || "").trim();
+    return sheets.map(({ material, scale, placed }, index) => svg(W2, H2, `\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 ${index + 1}`, [
+      frame2(W2, H2),
+      line(M2, M2 + HEAD2, W2 - M2, M2 + HEAD2),
+      scheme(group, items, W2 - M2 - 70, M2 + 3, 66, HEAD2 - 6),
+      text(M2 + 4, M2 + 10, cutText(group.name, 30), { anchor: "start", size: 6.5, weight: 700 }),
+      ...projectName ? [text(M2 + 4, M2 + 17, cutText(projectName, 48), { anchor: "start", size: 4 })] : [],
+      text(M2 + 4, M2 + 27, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438", { anchor: "start", size: 4.6, weight: 700 }),
+      text(M2 + 4, M2 + 34, cutText(material, 46), { anchor: "start", size: 4.4 }),
+      text(M2 + 4, M2 + 43, `\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0432 \u043C\u0438\u043B\u043B\u0438\u043C\u0435\u0442\u0440\u0430\u0445 \xB7 \u043C\u0430\u0441\u0448\u0442\u0430\u0431 1:${scale}`, { anchor: "start", size: 3.4 }),
+      text(M2 + 4, M2 + 49, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`, { anchor: "start", size: 3.4 }),
+      ...placed.map((entry) => drawItem(entry, scale, { unit: "mm", grain: true, plankGrain: true, cup: 0, area: AREA2 })),
+      text(M2 + 4, H2 - M2 - 2.5, "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.", { anchor: "start", size: 2.8, fill: "#555" })
+    ]));
+  }
+  function cutPages(group, project, plans, settings) {
+    const w = H2, h = W2, top2 = 33, k = Math.min((w - 2 * M2 - 16) / settings.length_mm, (h - top2 - M2 - 19) / settings.width_mm);
+    const sw = settings.length_mm * k, sh = settings.width_mm * k, ox = (w - sw) / 2, oy = top2;
+    return plans.flatMap(({ material, sheets, utilization }) => sheets.map((pieces, index) => {
+      const edge = settings.edge_mm * k, out = [
+        frame2(w, h),
+        text(M2 + 4, M2 + 9, cutText([project.projectName, group.name].filter(Boolean).join(" \xB7 "), 62), { anchor: "start", size: 5.5, weight: 700 }),
+        text(M2 + 4, M2 + 17, cutText(material, 70), { anchor: "start", size: 4.4 }),
+        text(w - M2 - 4, M2 + 9, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`, { anchor: "end", size: 5, weight: 700 }),
+        text(w - M2 - 4, M2 + 17, `${mm6(settings.length_mm)} \xD7 ${mm6(settings.width_mm)} \u043C\u043C \xB7 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 ${mm6(utilization)}%`, { anchor: "end", size: 4 }),
+        `<rect data-cut-sheet="true" x="${f2(ox)}" y="${f2(oy)}" width="${f2(sw)}" height="${f2(sh)}" fill="#eceae4" stroke="#111" stroke-width=".4"/>`,
+        ...edge ? [`<rect x="${f2(ox + edge)}" y="${f2(oy + edge)}" width="${f2(sw - 2 * edge)}" height="${f2(sh - 2 * edge)}" fill="none" stroke="#999" stroke-width=".15" stroke-dasharray="1.5 1"/>`] : []
+      ];
+      for (const { item: item2, x, y, w: a, h: b, grain } of pieces) {
+        const px2 = ox + x * k, py = oy + y * k, pw = a * k, ph = b * k, cx = px2 + pw / 2, cy = py + ph / 2;
+        out.push(`<rect data-cut-piece="${item2.code}" x="${f2(px2)}" y="${f2(py)}" width="${f2(pw)}" height="${f2(ph)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
+        const value = `${item2.code} \xB7 ${mm6(a)} \xD7 ${mm6(b)}`, turn = ph > pw, length = turn ? ph : pw, across = turn ? pw : ph;
+        const size = Math.min(3.6, across * 0.7, length * 0.94 / textWidth(value, 1));
+        if (size >= 1.1) out.push(text(turn ? cx + size * 0.35 : cx, turn ? cy : cy + size * 0.35, value, { size: f2(size), weight: 700, turn }));
+        if (grain && Math.min(pw, ph) > 12) for (const i of [0, 1, 2]) out.push(grain === "x" ? line(px2 + 2, py + 2 + i * 1.1, px2 + 8, py + 2 + i * 1.1, { color: BLUE2, width: 0.25 }) : line(px2 + 2 + i * 1.1, py + 2, px2 + 2 + i * 1.1, py + 8, { color: BLUE2, width: 0.25 }));
+      }
+      const below = oy + sh + 6;
+      out.push(
+        line(ox, below, ox + 16, below, { color: BLUE2, width: 0.4 }),
+        line(ox + 13.5, below - 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
+        line(ox + 13.5, below + 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
+        text(ox + 19, below + 1.2, `\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043B\u0438\u0441\u0442\u0430. ${settings.rotate ? "\u041F\u043E\u0432\u043E\u0440\u043E\u0442 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D." : "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u0435\u0436\u0430\u0442 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u043E\u0439 \u0432\u0434\u043E\u043B\u044C \u043B\u0438\u0441\u0442\u0430."}`, { anchor: "start", size: 3.2, fill: BLUE2 }),
+        text(M2 + 4, h - M2 - 2.5, `\u041F\u0440\u043E\u043F\u0438\u043B ${mm6(settings.kerf_mm)} \u043C\u043C, \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043A\u0440\u0430\u044F ${mm6(settings.edge_mm)} \u043C\u043C. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.`, { anchor: "start", size: 2.8, fill: "#555" })
+      );
+      return svg(w, h, `\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 ${material}, \u043B\u0438\u0441\u0442 ${index + 1}`, out);
+    }));
+  }
+  function buildCoverSheets(group, project, slideSettings, value = group.cover) {
+    const settings = coverSettings(value), items = coverItems(group, project, slideSettings, value), plans = planCoverCut(items.cut, settings);
+    return { ...items, settings, plans, parts: partPages(group, project, items.cover), layout: cutPages(group, project, plans, settings) };
+  }
+  function renderCoverHtml(pages, { title, landscape = false }) {
+    const [w, h] = landscape ? [297, 209.5] : [210, 296.5];
+    return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}*{box-sizing:border-box}html,body{margin:0}section{width:${w}mm;height:${h}mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg{display:block;width:100%;height:100%}</style></head><body>${pages.map((page) => `<section>${page}</section>`).join("")}</body></html>`;
+  }
+
+  // src/ui/features/cover-sheet-dialog.js
+  var mm7 = (value) => sheetNumber(value, "mm");
+  var TABS = [["parts", "\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u04104"], ["layout", "\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435"]];
+  function openCoverSheet({ documentRef = document, group, project, settings, onPrint, onSave } = {}) {
+    documentRef.querySelector(".cover-sheet-dialog")?.remove();
+    const draft = coverSettings(group.cover), before = JSON.stringify(sanitizeCover(group.cover)), previousFocus = documentRef.activeElement;
+    draft.grain = { ...draft.grain };
+    let tab = "parts", built = null, own = !COVER_SHEETS.some(([l, w]) => l === draft.length_mm && w === draft.width_mm);
+    let onlyDoors = false;
+    const build = () => {
+      built = buildCoverSheets(group, project, settings, onlyDoors ? { ...draft, fronts: true } : draft);
+    };
+    build();
+    if (!built.cover.length) {
+      onlyDoors = true;
+      tab = "layout";
+      build();
+    }
+    const number3 = (key, label) => `<label class="vc-field"><span>${label}</span><input type="number" inputmode="decimal" min="0" step="0.1" value="${draft[key]}" data-cv-size="${key}"></label>`;
+    const dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog drawer-set-dialog fronts-sheet-dialog cover-sheet-dialog";
+    dialog.setAttribute("aria-labelledby", "cover-sheet-title");
+    dialog.innerHTML = `<form class="visual-create-form" novalidate>
+    <header class="visual-create-head"><div><h2 id="cover-sheet-title">\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</h2><p data-cv-info></p></div><button class="vc-close" type="button" data-cv-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="vc-toggle" role="group" aria-label="\u0427\u0442\u043E \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u044C" data-cv-tabs>${TABS.map(([key, label]) => `<button type="button" data-cv-tab="${key}"${key === "parts" && onlyDoors ? " disabled" : ""}>${label}</button>`).join("")}</div>
+    <p class="vc-errors fronts-sheet-warning" data-cv-warning role="status" hidden></p>
+    <div class="fronts-sheet-body">
+      <div class="fronts-sheet-pages" data-cv-pages tabindex="0" aria-label="\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0441\u0442\u0440\u0430\u043D\u0438\u0446"></div>
+      <div class="fronts-sheet-fields">
+        <div data-cv-layout-fields class="fronts-sheet-fields">
+          <label class="vc-field"><span>\u0424\u043E\u0440\u043C\u0430\u0442 \u043B\u0438\u0441\u0442\u0430, \u043C\u043C</span><select data-cv-format>${COVER_SHEETS.map(([l, w]) => `<option value="${l}x${w}"${!own && l === draft.length_mm && w === draft.width_mm ? " selected" : ""}>${l} \xD7 ${w}</option>`).join("")}<option value="own"${own ? " selected" : ""}>\u0421\u0432\u043E\u0439 \u0440\u0430\u0437\u043C\u0435\u0440</option></select></label>
+          <div class="vc-dimensions cb-pair" data-cv-own>${number3("length_mm", "\u0414\u043B\u0438\u043D\u0430, \u0432\u0434\u043E\u043B\u044C \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B")}${number3("width_mm", "\u0428\u0438\u0440\u0438\u043D\u0430")}</div>
+          <div class="vc-dimensions cb-pair">${number3("kerf_mm", "\u041F\u0440\u043E\u043F\u0438\u043B, \u043C\u043C")}${number3("edge_mm", "\u041E\u0442\u0441\u0442\u0443\u043F, \u043C\u043C")}</div>
+          <label class="vc-check"><input type="checkbox" data-cv-flag="rotate"${draft.rotate ? " checked" : ""}> \u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043F\u043E\u0432\u043E\u0440\u043E\u0442 \u0434\u0435\u0442\u0430\u043B\u0435\u0439</label>
+          <p class="vc-hint" data-cv-rotate-hint></p>
+          ${built.hasDoors && !onlyDoors ? `<label class="vc-check"><input type="checkbox" data-cv-flag="fronts"${draft.fronts ? " checked" : ""}> \u0412\u043C\u0435\u0441\u0442\u0435 \u0441 \u0434\u0432\u0435\u0440\u044F\u043C\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438</label>` : ""}
+        </div>
+        <fieldset class="fronts-sheet-pick"><legend>\u041D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B</legend><div data-cv-grains></div></fieldset>
+      </div>
+    </div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-cv-close>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button><button type="submit" class="button button-primary">\u041F\u0435\u0447\u0430\u0442\u044C \u0438\u043B\u0438 PDF</button></footer></form>`;
+    const q = (selector) => dialog.querySelector(selector), close = () => {
+      if (dialog.open) dialog.close();
+      else dialog.remove();
+    };
+    const shown = () => tab === "parts" ? built.cover : built.cut;
+    function renderGrains() {
+      q("[data-cv-grains]").innerHTML = shown().map((item2, index) => {
+        const long = item2.w >= item2.h ? "x" : "y", now = item2.grain === null ? "any" : item2.grain === long ? "long" : "short";
+        return `<label class="cover-grain"><span><b>${item2.code} \xB7 ${mm7(item2.w)} \xD7 ${mm7(item2.h)}</b> \xB7 ${item2.qty} \u0448\u0442.<br><small>${escapeHtml(item2.name)}</small></span><select data-cv-grain="${index}">${[["long", "\u0412\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["short", "\u0412\u0434\u043E\u043B\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["any", "\u0411\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+      }).join("");
+    }
+    function render() {
+      build();
+      const pages = built[tab], sheets = built.plans.reduce((sum, plan) => sum + plan.sheets.length, 0), rejected = built.plans.flatMap((plan) => plan.rejected);
+      dialog.querySelectorAll("[data-cv-tab]").forEach((button2) => button2.setAttribute("aria-pressed", String(button2.dataset.cvTab === tab)));
+      q("[data-cv-layout-fields]").hidden = tab !== "layout";
+      q("[data-cv-own]").hidden = !own;
+      q("[data-cv-rotate-hint]").textContent = draft.rotate ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u043E\u0436\u0430\u0442\u0441\u044F \u043A\u0430\u043A \u043F\u043B\u043E\u0442\u043D\u0435\u0435, \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B \u043D\u0435 \u0443\u0447\u0438\u0442\u044B\u0432\u0430\u0435\u0442\u0441\u044F." : "\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0438\u0434\u0451\u0442 \u0432\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u044B \u043B\u0438\u0441\u0442\u0430. \u0414\u0435\u0442\u0430\u043B\u0438 \u0431\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u044C.";
+      q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm7(draft.length_mm)} \xD7 ${mm7(draft.width_mm)}: ${sheets}`;
+      const warning = q("[data-cv-warning]");
+      warning.hidden = tab !== "layout" || !rejected.length;
+      warning.textContent = rejected.length ? `\u041D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043D\u0430 \u043B\u0438\u0441\u0442: ${rejected.map(({ item: item2, turn }) => `${item2.code}${turn ? " (\u043F\u043E\u043C\u0435\u0441\u0442\u0438\u0442\u0441\u044F \u0441 \u043F\u043E\u0432\u043E\u0440\u043E\u0442\u043E\u043C)" : ""}`).join(", ")}.` : "";
+      q("[data-cv-pages]").dataset.cvPages = tab;
+      q("[data-cv-pages]").innerHTML = pages.join("") || "<p>\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0442\u044C \u043D\u0435\u0447\u0435\u0433\u043E.</p>";
+      q('[type="submit"]').disabled = !pages.length;
+    }
+    dialog.addEventListener("click", (event) => {
+      const next = event.target.closest("[data-cv-tab]")?.dataset.cvTab;
+      if (next) {
+        tab = next;
+        render();
+        renderGrains();
+      } else if (event.target === dialog || event.target.closest("[data-cv-close]")) close();
+    });
+    dialog.addEventListener("change", (event) => {
+      const el = event.target, { cvFlag, cvSize, cvGrain } = el.dataset;
+      if (el.hasAttribute("data-cv-format")) {
+        own = el.value === "own";
+        if (!own) [draft.length_mm, draft.width_mm] = el.value.split("x").map(Number);
+        for (const key of ["length_mm", "width_mm"]) q(`[data-cv-size="${key}"]`).value = draft[key];
+      } else if (cvFlag) draft[cvFlag] = el.checked;
+      else if (cvSize) {
+        if (validCoverSize(cvSize, el.valueAsNumber)) draft[cvSize] = el.valueAsNumber;
+        else el.value = draft[cvSize];
+      } else if (cvGrain !== void 0) {
+        const item2 = shown()[cvGrain], long = item2.w >= item2.h ? "x" : "y", axis = el.value === "long" ? long : long === "x" ? "y" : "x";
+        for (const id of item2.ids) draft.grain[id] = el.value === "any" ? "any" : axis === "x" === item2.lying ? "h" : "w";
+      } else return;
+      render();
+      if (cvFlag === "fronts" || cvGrain !== void 0) {
+        renderGrains();
+        if (cvGrain !== void 0) q(`[data-cv-grain="${cvGrain}"]`)?.focus({ preventScroll: true });
+      }
+    });
+    dialog.addEventListener("close", () => {
+      const next = sanitizeCover(draft);
+      if (JSON.stringify(next) !== before) onSave?.(next);
+      dialog.remove();
+      previousFocus?.focus?.();
+    });
+    q("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      render();
+      if (built[tab].length) onPrint?.(renderCoverHtml(built[tab], { title: `${TABS.find(([key]) => key === tab)[1]} \u2014 ${group.name}`, landscape: tab === "layout" }));
+    });
+    documentRef.body.append(dialog);
+    render();
+    renderGrains();
+    dialog.showModal();
+    return dialog;
+  }
+
   // src/ui/features/fronts-sheet-dialog.js
   function openFrontsSheet({ documentRef = document, group, project, settings, onPrint, onSave } = {}) {
     documentRef.querySelector(".fronts-sheet-dialog")?.remove();
@@ -6254,7 +6623,7 @@
         <label class="vc-field"><span>\u041E\u0442\u0434\u0435\u043B\u043A\u0430</span><input type="text" maxlength="160" data-fs="note" placeholder="\u041D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: \u0448\u043F\u043E\u043D \u0434\u0443\u0431\u0430, \u043B\u0430\u043A 35%" value="${escapeHtml(draft.note ?? "")}"></label>
         <label class="vc-field"><span>\u041C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u0430\u044F \u0438 \u043A\u043E\u043D\u0442\u0430\u043A\u0442\u044B</span><textarea rows="2" maxlength="200" data-fs="contact">${escapeHtml(draft.contact ?? "")}</textarea></label>
         <label class="vc-field"><span>\u0420\u0430\u0437\u043C\u0435\u0440\u044B</span><select data-fs="unit"><option value="cm">\u0421\u0430\u043D\u0442\u0438\u043C\u0435\u0442\u0440\u044B</option><option value="mm"${draft.unit === "mm" ? " selected" : ""}>\u041C\u0438\u043B\u043B\u0438\u043C\u0435\u0442\u0440\u044B</option></select></label>
-        <label class="vc-check"><input type="checkbox" data-fs="grain"${draft.grain === false ? "" : " checked"}> \u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043F\u043E \u0432\u044B\u0441\u043E\u0442\u0435</label>
+        <label class="vc-check"><input type="checkbox" data-fs="grain"${draft.grain === false ? "" : " checked"}> \u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B</label>
       </div>
     </div>
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-fs-close>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button><button type="submit" class="button button-primary">\u041F\u0435\u0447\u0430\u0442\u044C \u0438\u043B\u0438 PDF</button></footer>
@@ -6336,14 +6705,14 @@
   }
 
   // src/renderers/combina-side-svg.js
-  var mm6 = (value) => String(round1(value)).replace(".", ",");
+  var mm8 = (value) => String(round1(value)).replace(".", ",");
   function renderCombinaSideSvg(group, { thickness: thickness2 = 17, geometry = null, from = "right" } = {}) {
-    const W2 = Number(group?.width), H2 = Number(group?.height), depth = Number(group?.depth);
-    if (!(W2 > 0 && H2 > 0 && depth > 0)) return "";
+    const W3 = Number(group?.width), H3 = Number(group?.height), depth = Number(group?.depth);
+    if (!(W3 > 0 && H3 > 0 && depth > 0)) return "";
     const extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height), right2 = from !== "left";
     const face = boardFrontThickness(group), trim = combinaTrimGeometry(group), cells = group.columns.flatMap((column) => column.cells).map(boardCell);
     const solids = [], order = (x, w) => right2 ? x + w : -x;
-    const near2 = (cell) => right2 ? cell.x + cell.width > W2 - 0.05 : cell.x < 0.05;
+    const near2 = (cell) => right2 ? cell.x + cell.width > W3 - 0.05 : cell.x < 0.05;
     const add = (x, w, z1, z2, y, h, attrs, inside = null) => {
       if (z2 > z1 && h > 0) solids.push({ at: order(x, w), z1, z2, y, h, attrs, inside });
     };
@@ -6396,28 +6765,32 @@
       }
       const closer = blockers(solid), bands = visibleBands(solid, closer);
       if (!bands.length) continue;
-      let shelves2 = [];
+      let shape = null;
       try {
-        shelves2 = geometry?.(module)?.shelves || [];
+        shape = geometry?.(module) ?? null;
       } catch {
       }
+      let shelves2 = shape?.shelves || [];
+      const panels = [...shape && "roof" in shape && !shape.roof ? [] : [["roof", cell.y]], ...hasBottomPanel(module) ? [["bottom", cell.y + body - thickness2]] : []];
+      for (const [part, top3] of panels) for (const [y, inside] of [[top3, top3 + 0.1], [top3 + thickness2, top3 + thickness2 - 0.1]])
+        for (const [a2, b2] of visibleAt(solid, inside, closer)) hidden.push(`<path data-part="hidden-${part}" d="M${px2(a2)} ${py(y)}H${px2(b2)}" fill="none" stroke="#8cc4e6" stroke-width="1.1" stroke-dasharray="5 4"/>`);
       const sections = sectionLayout(module, thickness2), section = right2 ? sections.at(-1) : sections[0];
       if (section && !section.error) shelves2 = [...shelves2, ...section.marks.map((mark) => mark - 5)];
       for (const at of shelves2) {
         const y = cell.y + at - thickness2 / 2;
         for (const [a2, b2] of visibleAt(solid, y, closer)) hidden.push(`<path data-part="hidden-shelf" d="M${px2(a2)} ${py(y)}H${px2(b2)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
       }
-      const text3 = `${mm6(deep)} \xD7 ${mm6(body)}`;
+      const text3 = `${mm8(deep)} \xD7 ${mm8(body)}`;
       const best = bands.map((b2) => ({ ...b2, font: Math.min(14, (b2.b - b2.a) * scale * 0.9 / (text3.length * 0.6), b2.h * scale * 0.3) })).reduce((a2, b2) => b2.font > a2.font ? b2 : a2);
       if (best.font > 5) texts.push(label((px2(best.a) + px2(best.b)) / 2, py(best.y) + best.font + 7, text3, best.font));
     }
     out.push(...hidden, ...texts);
-    const width = round1((zMax - zMin) * scale), floor = py(H2), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));
+    const width = round1((zMax - zMin) * scale), floor = py(H3), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));
     const across = (x1, x2, y, value) => `<path d="M${x1} ${y - 6}v12 M${x2} ${y - 6}v12 M${x1} ${y}H${x2}" fill="none" stroke="${line2}" stroke-width=".7"/>${label((x1 + x2) / 2, y - 3, value, 12)}`;
-    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm6(H2 + extent.top)} \u043C\u043C`, 12, true));
+    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm8(H3 + extent.top)} \u043C\u043C`, 12, true));
     const full = round1(zMax - zMin), wider = Math.abs(full - depth) > 0.05;
-    out.push(across(a, b, floor + 16, mm6(depth)));
-    if (wider) out.push(across(0, width, floor + 36, `${mm6(full)} \u043C\u043C`));
+    out.push(across(a, b, floor + 16, mm8(depth)));
+    if (wider) out.push(across(0, width, floor + 36, `${mm8(full)} \u043C\u043C`));
     return `<svg class="combina-elevation combina-side" data-mm-scale="${scale}" viewBox="-30 ${round1(top2 - 26)} ${round1(Math.max(width, 60) + 44)} ${round1(floor - top2 + 26 + (wider ? 46 : 28))}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 \u0432\u0438\u0434 ${right2 ? "\u0441\u043F\u0440\u0430\u0432\u0430" : "\u0441\u043B\u0435\u0432\u0430"}">${out.join("")}</svg>`;
   }
 
@@ -7498,12 +7871,12 @@
         const y = (mark - 5 - thickness2) * scale;
         return `<rect data-facade-shelf="${i + 1}" x="${thickness2 * scale}" y="${y}" width="${Math.max(0, width - 2 * thickness2 * scale)}" height="${thickness2 * scale}" fill="#737b80" fill-opacity=".15" stroke="#616b72" stroke-width=".8" stroke-dasharray="3 2"/>`;
       }).join("") : "";
-      const shapes = plan.fronts.map((f2, i) => {
-        const y = f2.top * scale, h = f2.height * scale;
-        const axis = (m.height_mm - f2.axis) * scale;
+      const shapes = plan.fronts.map((f3, i) => {
+        const y = f3.top * scale, h = f3.height * scale;
+        const axis = (m.height_mm - f3.axis) * scale;
         return `<rect x="${plan.left * scale}" y="${y}" width="${plan.width * scale}" height="${h}" fill="#e5f4ed" stroke="#3b847e" stroke-width="1"/>
-        ${f2.axis !== null ? `<path d="M0 ${axis}H${width}" stroke="#b25023" stroke-dasharray="4 3"/>` : ""}
-        ${h > 20 && plan.width * scale > 65 ? `<text x="${(plan.left + plan.width / 2) * scale}" y="${y + h / 2}" fill="#163d34" font-size="12" text-anchor="middle" dominant-baseline="middle">${i + 1} \xB7 ${f2.height}</text>` : ""}`;
+        ${f3.axis !== null ? `<path d="M0 ${axis}H${width}" stroke="#b25023" stroke-dasharray="4 3"/>` : ""}
+        ${h > 20 && plan.width * scale > 65 ? `<text x="${(plan.left + plan.width / 2) * scale}" y="${y + h / 2}" fill="#163d34" font-size="12" text-anchor="middle" dominant-baseline="middle">${i + 1} \xB7 ${f3.height}</text>` : ""}`;
       }).join("");
       el("diagram").innerHTML = `<svg role="img" aria-label="\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043E\u0441\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445" viewBox="-2 -2 ${width + 4} ${height + 4}">${draft.inset ? `<rect width="${width}" height="${height}" fill="#e4e4e4" stroke="#6c7476"/><rect x="${thickness2 * scale}" y="${thickness2 * scale}" width="${Math.max(0, width - 2 * thickness2 * scale)}" height="${Math.max(0, height - (thickness2 + bottomThickness) * scale)}" fill="#fff"/>` : ""}${selected ? `<rect x="0" y="${selected.start * scale}" width="${width}" height="${selected.clearance * scale}" fill="none" stroke="#8aac91" stroke-dasharray="3 2"/>` : ""}${shapes}${shelves2}</svg>${shelves2 ? '<div class="facade-note">\u041F\u0443\u043D\u043A\u0442\u0438\u0440 \u2014 \u043F\u043E\u043B\u043A\u0438 \u0432\u043D\u0443\u0442\u0440\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430</div>' : ""}`;
       const notes = [`\u0428\u0438\u0440\u0438\u043D\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 ${plan.width} \u043C\u043C`];
@@ -7716,119 +8089,6 @@
     summary();
     sources();
     render();
-  }
-
-  // src/domain/back-cut.js
-  var BACK_KERF = 3;
-  var BACK_TRIM = 10;
-  function backSheet(raw) {
-    const side = (n, fallback) => Number.isFinite(n) && round1(n) > 2 * BACK_TRIM ? round1(n) : fallback;
-    return { length: side(raw?.length, 2440), width: side(raw?.width, 1220) };
-  }
-  function split(blank, axis, size, sheet) {
-    if (blank[axis] === size) return blank;
-    const offset = axis === "w" ? "x" : "y";
-    const rest = round1(blank[axis] - size - BACK_KERF);
-    const kept = { ...blank, [axis]: size };
-    const offcut = rest > 0 ? {
-      ...blank,
-      [axis]: rest,
-      [offset]: round1(blank[offset] + size + BACK_KERF)
-    } : null;
-    sheet.steps.push({ blank, axis, size, kept, offcut });
-    if (offcut) sheet.free.push(offcut);
-    return kept;
-  }
-  var area = (r) => r.w * r.h;
-  var fits = (r, w, h) => w <= r.w && h <= r.h;
-  var better = (a, b) => {
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
-    return false;
-  };
-  function pack2(parts, stock, mode, direction) {
-    const sheets = [];
-    for (const part of parts) {
-      let choice2;
-      const consider = (sheet2, blank2, index2, w2, h2) => {
-        if (!fits(blank2, w2, h2)) return;
-        const dx = round1(blank2.w - w2), dy = round1(blank2.h - h2);
-        const waste = area(blank2) - w2 * h2;
-        const count2 = Math.floor((blank2.w + BACK_KERF) / (w2 + BACK_KERF)) * Math.floor((blank2.h + BACK_KERF) / (h2 + BACK_KERF));
-        const score2 = [
-          Number(dx > 0) + Number(dy > 0),
-          mode === 0 ? Math.min(dx, dy) : mode === 1 ? waste : -Math.min(count2, part.frequency),
-          waste,
-          direction === 0 ? dx : dy
-        ];
-        if (!choice2 || better(score2, choice2.score)) choice2 = { sheet: sheet2, blank: blank2, index: index2, w: w2, h: h2, score: score2 };
-      };
-      const visit = (sheet2) => sheet2.free.forEach((blank2, index2) => {
-        consider(sheet2, blank2, index2, part.w, part.h);
-        if (part.w !== part.h) consider(sheet2, blank2, index2, part.h, part.w);
-      });
-      for (const sheet2 of sheets) visit(sheet2);
-      if (!choice2) {
-        const sheet2 = { free: [stock], steps: [], pieces: [] };
-        sheets.push(sheet2);
-        visit(sheet2);
-      }
-      const { sheet, index, blank, w, h } = choice2;
-      sheet.free.splice(index, 1);
-      const vertical = direction === 0 || direction === 2 && (blank.w - w - BACK_KERF) * blank.h >= (blank.h - h - BACK_KERF) * blank.w;
-      const first = vertical ? split(blank, "w", w, sheet) : split(blank, "h", h, sheet);
-      const piece = vertical ? split(first, "h", h, sheet) : split(first, "w", w, sheet);
-      sheet.pieces.push({ ...piece, id: part.id, group: part.group, moduleId: part.moduleId });
-    }
-    const score = [
-      sheets.length,
-      sheets.reduce((n, sheet) => n + sheet.steps.length, 0),
-      -sheets.reduce((total, sheet) => total + sheet.free.reduce((a, r) => a + area(r) ** 2, 0), 0)
-    ];
-    return { sheets, score };
-  }
-  function planBackCut(rows, settings) {
-    const sheet = backSheet(settings);
-    const stock = { x: 0, y: 0, w: round1(sheet.length - 2 * BACK_TRIM), h: round1(sheet.width - 2 * BACK_TRIM) };
-    const groups2 = /* @__PURE__ */ new Map(), rejected = [], parts = [];
-    for (const row of rows) {
-      const w = round1(row.width_mm), h = round1(row.height_mm);
-      if (!(w > 0 && h > 0) || !(fits(stock, w, h) || fits(stock, h, w))) {
-        rejected.push(row);
-        continue;
-      }
-      const key = Math.min(w, h) + "x" + Math.max(w, h);
-      if (!groups2.has(key)) groups2.set(key, { number: groups2.size + 1, w, h, qty: 0, modules: [] });
-      const group = groups2.get(key);
-      group.qty += row.qty;
-      group.modules.push({ id: row.moduleId, qty: row.qty });
-      for (let i = 0; i < row.qty; i++) {
-        parts.push({ w, h, moduleId: row.moduleId, id: parts.length + 1, group: group.number });
-      }
-    }
-    const sizes = [...groups2.values()];
-    for (const part of parts) part.frequency = sizes[part.group - 1].qty;
-    let best;
-    const orders = [
-      area,
-      (r) => Math.max(r.w, r.h),
-      (r) => r.frequency,
-      (r) => Math.min(r.w, r.h),
-      (r) => r.w,
-      (r) => r.h
-    ];
-    const seen = /* @__PURE__ */ new Set();
-    for (const rank of orders) {
-      const ordered = [...parts].sort((a, b) => rank(b) - rank(a) || area(b) - area(a) || a.group - b.group);
-      const key = ordered.map((p) => p.id).join(",");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      for (const mode of [0, 1, 2]) for (const direction of [0, 1, 2]) {
-        const result = pack2(ordered, stock, mode, direction);
-        if (!best || better(result.score, best.score)) best = result;
-      }
-    }
-    const utilization = parts.length ? round1(100 * parts.reduce((a, p) => a + area(p), 0) / (best.sheets.length * sheet.length * sheet.width)) : 0;
-    return { sheet, stock, sizes, rejected, sheets: best.sheets, count: parts.length, utilization };
   }
 
   // src/ui/features/back-cut.js
@@ -8072,10 +8332,10 @@
     const pieceCatalog = stripPieces.map((piece, index) => ({ ...piece, pieceInstanceId: pieceId(piece, index) }));
     const catalogById = new Map(pieceCatalog.map((piece) => [piece.pieceInstanceId, piece]));
     const sections = /* @__PURE__ */ new Map();
-    layouts.forEach((layout2, layoutIndex) => {
-      const material = String(layout2.material || "");
-      const stripWidth_mm = round1(layout2.stripWidth_mm);
-      const usableLength_mm = round1(layout2.usableLength_mm ?? normalizedSettings.usableLength_mm);
+    layouts.forEach((layout, layoutIndex) => {
+      const material = String(layout.material || "");
+      const stripWidth_mm = round1(layout.stripWidth_mm);
+      const usableLength_mm = round1(layout.usableLength_mm ?? normalizedSettings.usableLength_mm);
       const key = stripSectionKey(material, stripWidth_mm, usableLength_mm);
       if (!sections.has(key)) sections.set(key, {
         key,
@@ -8085,13 +8345,13 @@
         strips: []
       });
       const section = sections.get(key);
-      const cuts = (layout2.cuts || []).map((cut, cutIndex) => {
+      const cuts = (layout.cuts || []).map((cut, cutIndex) => {
         const id = pieceId(cut, cutIndex);
         const catalogPiece = catalogById.get(id);
         return { ...catalogPiece || cut, ...cut, pieceInstanceId: id };
       });
       const strip = recalculateStrip({
-        id: String(layout2.id || `mixer:${key}:${layoutIndex + 1}`),
+        id: String(layout.id || `mixer:${key}:${layoutIndex + 1}`),
         material,
         stripWidth_mm,
         usableLength_mm,
@@ -8332,19 +8592,19 @@
     if (bufferedCount) errors.push(`\u0412 \u0431\u0443\u0444\u0435\u0440\u0435 \u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${bufferedCount}.`);
     const requirements = [];
     const grouped = /* @__PURE__ */ new Map();
-    layouts.forEach((layout2) => {
-      const key = `${layout2.material}|${layout2.stripWidth_mm}`;
+    layouts.forEach((layout) => {
+      const key = `${layout.material}|${layout.stripWidth_mm}`;
       if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(layout2);
+      grouped.get(key).push(layout);
     });
     grouped.forEach((group, key) => {
       const [material, widthRaw] = key.split("|");
-      const used = group.reduce((sum, layout2) => sum + layout2.usedLength_mm, 0);
+      const used = group.reduce((sum, layout) => sum + layout.usedLength_mm, 0);
       requirements.push({
         material,
         stripWidth_mm: clampNumber(widthRaw),
         stripsCount: group.length,
-        piecesCount: group.reduce((sum, layout2) => sum + layout2.cuts.length, 0),
+        piecesCount: group.reduce((sum, layout) => sum + layout.cuts.length, 0),
         usableLength_mm: normalizedSettings.usableLength_mm,
         totalWaste_mm: round1(Math.max(0, group.length * normalizedSettings.usableLength_mm - used))
       });
@@ -9611,7 +9871,7 @@
           active: stripSettings.layoutMode === mode,
           stripsCount: planning.layouts.length,
           waste_mm: round1(planning.requirements.reduce((sum, item2) => sum + item2.totalWaste_mm, 0)),
-          cutsCount: planning.layouts.reduce((sum, layout2) => sum + layout2.cuts.length, 0)
+          cutsCount: planning.layouts.reduce((sum, layout) => sum + layout.cuts.length, 0)
         };
       }) : []
     };
@@ -9964,29 +10224,29 @@
   var cloneChecklist = (value = {}) => ({ strips: { ...value.strips || {} }, cuts: { ...value.cuts || {} } });
   function groupStripLayouts(layouts = []) {
     const groups2 = [];
-    layouts.forEach((layout2) => {
-      const canonicalCuts = layout2.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, group: cutChipGroup(cut) })).sort((left, right2) => left.cutLength_mm - right2.cutLength_mm || left.group.localeCompare(right2.group));
+    layouts.forEach((layout) => {
+      const canonicalCuts = layout.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, group: cutChipGroup(cut) })).sort((left, right2) => left.cutLength_mm - right2.cutLength_mm || left.group.localeCompare(right2.group));
       const signature2 = JSON.stringify({
-        material: layout2.material,
-        stripWidth_mm: layout2.stripWidth_mm,
-        usableLength_mm: layout2.usableLength_mm,
+        material: layout.material,
+        stripWidth_mm: layout.stripWidth_mm,
+        usableLength_mm: layout.usableLength_mm,
         cuts: canonicalCuts,
-        leftover_mm: layout2.leftover_mm
+        leftover_mm: layout.leftover_mm
       });
       const existing = groups2.find((group) => group.signature === signature2);
       if (existing) {
         existing.count += 1;
-        existing.endStripNo = layout2.stripNo;
-      } else groups2.push({ signature: signature2, count: 1, startStripNo: layout2.stripNo, endStripNo: layout2.stripNo, layout: layout2 });
+        existing.endStripNo = layout.stripNo;
+      } else groups2.push({ signature: signature2, count: 1, startStripNo: layout.stripNo, endStripNo: layout.stripNo, layout });
     });
     return groups2;
   }
   function groupLayoutsByStripWidth(layouts = []) {
     const map = /* @__PURE__ */ new Map();
-    layouts.forEach((layout2) => {
-      const key = `${layout2.material}|${layout2.stripWidth_mm}|${layout2.usableLength_mm}`;
-      if (!map.has(key)) map.set(key, { key, material: layout2.material, stripWidth_mm: layout2.stripWidth_mm, usableLength_mm: layout2.usableLength_mm, layouts: [] });
-      map.get(key).layouts.push(layout2);
+    layouts.forEach((layout) => {
+      const key = `${layout.material}|${layout.stripWidth_mm}|${layout.usableLength_mm}`;
+      if (!map.has(key)) map.set(key, { key, material: layout.material, stripWidth_mm: layout.stripWidth_mm, usableLength_mm: layout.usableLength_mm, layouts: [] });
+      map.get(key).layouts.push(layout);
     });
     return Array.from(map.values()).sort((left, right2) => left.material === right2.material ? right2.stripWidth_mm - left.stripWidth_mm : left.material.localeCompare(right2.material, "ru"));
   }
@@ -10052,7 +10312,7 @@
   function buildCutPageViewModel(layouts = [], checklist = {}, activeKey = "", rawFilters = null) {
     const filters = rawFilters ? normalizeStripFilters(rawFilters) : null;
     const sections = groupLayoutsByStripWidth(layouts);
-    const hasVisibleCuts = (section) => section.layouts.some((layout2) => !filters || layout2.cuts.some((cut) => filters[stripFilterKey(cut)] !== false));
+    const hasVisibleCuts = (section) => section.layouts.some((layout) => !filters || layout.cuts.some((cut) => filters[stripFilterKey(cut)] !== false));
     const resolvedKey = sections.some((section) => section.key === activeKey && hasVisibleCuts(section)) ? activeKey : (sections.find((section) => hasVisibleCuts(section) && groupStripLayouts(section.layouts).some((group) => !isStripInactive(checklist, group))) || sections.find(hasVisibleCuts) || sections[0])?.key || "";
     const tabs = sections.map((section) => {
       const groups2 = groupStripLayouts(section.layouts);
@@ -11343,7 +11603,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
         later(() => windowRef.URL.revokeObjectURL(url), 1e3);
       },
       /** SVG → PNG в размере width × height точек. */
-      svgToPng(svg, width, height) {
+      svgToPng(svg2, width, height) {
         return new Promise((resolve, reject) => {
           const image = new windowRef.Image();
           image.onerror = () => reject(new Error("SVG image failed to load."));
@@ -11356,7 +11616,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
               reject(error);
             }
           };
-          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg2)}`;
         });
       },
       /** Отправка файла через системное окно; null, если браузер так не умеет. */
@@ -11665,8 +11925,8 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       );
       return { ...config, commands };
     }
-    const layout2 = getLabelLayoutClass(settings.module);
-    if (layout2 === "label-tall") {
+    const layout = getLabelLayoutClass(settings.module);
+    if (layout === "label-tall") {
       commands.push(
         ...buildModuleShapeCommands(settings.module, { x: 7.5, y: 7.5, width: 22, height: 84 }, shapeOptions),
         text2(settings.companyName, 62, 8, 58, 7.2, 3.8, { align: "center", weight: 500 }),
@@ -11675,7 +11935,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
         text2(settings.moduleName, 62, 51, 58, 10, 5.2, { align: "center", weight: 900 }),
         text2(settings.dimensions, 62, 64, 58, 4.7, 3, { align: "center", weight: 900 })
       );
-    } else if (layout2 === "label-wide") {
+    } else if (layout === "label-wide") {
       commands.push(
         text2(settings.companyName, 50, 6.5, 82, 7.2, 3.8, { align: "center", weight: 500 }),
         text2(settings.companyDescription, 50, 14, 82, 4.6, 2.6, { align: "center", weight: 500 }),
@@ -12224,9 +12484,9 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     const height = plan.sheets.reduce((sum, sheet) => sum + sheet.length_mm, 0) + Math.max(0, plan.sheets.length - 1) * gap2;
     let offsetY = 0;
     const sheets = plan.sheets.map((sheet) => {
-      const svg = renderNestingSvg(sheet, { showLabels: false, xmlDeclaration: false, nested: true, x: 0, y: offsetY, modules: options.modules, layers: options.layers });
+      const svg2 = renderNestingSvg(sheet, { showLabels: false, xmlDeclaration: false, nested: true, x: 0, y: offsetY, modules: options.modules, layers: options.layers });
       offsetY += sheet.length_mm + gap2;
-      return svg;
+      return svg2;
     }).join("\n");
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}">
@@ -12396,20 +12656,20 @@ ${xrefOffset}
   var normalizeGroup4 = (value) => groups.has(value) ? value : DETAIL_GROUP_OTHER;
   function groupLayouts(layouts) {
     const result = [];
-    layouts.forEach((layout2) => {
+    layouts.forEach((layout) => {
       const signature2 = JSON.stringify({
-        material: layout2.material,
-        stripWidth_mm: layout2.stripWidth_mm,
-        usableLength_mm: layout2.usableLength_mm,
-        cuts: layout2.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, partGroup: cut.partGroup })),
-        leftover_mm: layout2.leftover_mm
+        material: layout.material,
+        stripWidth_mm: layout.stripWidth_mm,
+        usableLength_mm: layout.usableLength_mm,
+        cuts: layout.cuts.map((cut) => ({ cutLength_mm: cut.cutLength_mm, partGroup: cut.partGroup })),
+        leftover_mm: layout.leftover_mm
       });
       const existing = result.find((group) => group.signature === signature2);
       if (existing) {
         existing.count += 1;
-        existing.endStripNo = layout2.stripNo;
+        existing.endStripNo = layout.stripNo;
       } else {
-        result.push({ signature: signature2, count: 1, startStripNo: layout2.stripNo, endStripNo: layout2.stripNo, layout: layout2 });
+        result.push({ signature: signature2, count: 1, startStripNo: layout.stripNo, endStripNo: layout.stripNo, layout });
       }
     });
     return result;
@@ -13449,7 +13709,7 @@ ${problems.join("\n")}
   function downloadShelfSideSvg(module) {
     if (blockInvalidDrillingExport([module])) return;
     const project = String(state.projectName || "project").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_");
-    const save = (svg, name2) => browserIo.downloadBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${project}_${module.id}_${name2}.svg`);
+    const save = (svg2, name2) => browserIo.downloadBlob(new Blob([svg2], { type: "image/svg+xml;charset=utf-8" }), `${project}_${module.id}_${name2}.svg`);
     if (!hasSectionDrilling(module)) return save(buildShelfSideSvg(module, state), "side");
     drillingFaces(module, state).filter((face) => face.points.length).forEach((face) => save(buildDrillingFaceSvg(module, face), face.key));
   }
@@ -13606,7 +13866,7 @@ ${problems.join("\n")}
       documentRef: document,
       group,
       initial: view,
-      draw: (kinds, side) => buildCombinaPicture({ title: [state.projectName, group.name].filter(Boolean).join(" \xB7 "), subtitle, views: kinds.map((key) => views[key](side)) }),
+      draw: (kinds, side, layout) => buildCombinaPicture({ title: [state.projectName, group.name].filter(Boolean).join(" \xB7 "), subtitle, layout, views: kinds.map((key) => views[key](side)) }),
       toPng: (picture) => browserIo.svgToPng(picture.svg, picture.pngWidth, picture.pngHeight),
       save: (blob, name2) => browserIo.downloadBlob(blob, name2),
       share: browserIo.fileSharer("image/png"),
@@ -13821,6 +14081,25 @@ ${broken.join("\n")}`);
         state.cutChecklist = { strips: {}, cuts: {} };
         pendingHistoryLabel = `\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438: ${group.name}`;
         rerender();
+      }
+    });
+  }
+  function openCombinaCover(groupId) {
+    const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
+    if (!group) return;
+    openCoverSheet({
+      documentRef: document,
+      group,
+      project: state,
+      settings: drawerSlideCalculationSettings(state.drawerSlideSystem),
+      onPrint: (html) => browserIo.printHtmlDocument(html, "cover-sheet-frame"),
+      onSave(cover) {
+        for (const item2 of [...state.modules, ...state.combinaVoids || []]) if (item2.combina?.id === groupId) {
+          item2.combina = { ...item2.combina };
+          if (cover) item2.combina.cover = cover;
+          else delete item2.combina.cover;
+        }
+        saveState(`\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${group.name}`);
       }
     });
   }
@@ -14593,6 +14872,7 @@ ${broken.join("\n")}`);
         trim: openCombinaTrimDialog,
         boards: openBlocks,
         sheet: openCombinaFrontsSheet,
+        cover: openCombinaCover,
         picture: (groupId) => openPicture(groupId, "fronts"),
         doors: (id) => {
           const module = state.modules.find((m) => m.id === id);
@@ -15706,13 +15986,13 @@ ${broken.join("\n")}`);
     return {
       version: 1,
       projectName: String(state.projectName || "\u0420\u0430\u0441\u043F\u0438\u043B"),
-      layouts: details.stripPlanning.layouts.map((layout2) => ({
-        stripNo: layout2.stripNo,
-        material: displayMaterial(layout2.material),
-        stripWidth_mm: layout2.stripWidth_mm,
-        usableLength_mm: layout2.usableLength_mm,
-        leftover_mm: layout2.leftover_mm,
-        cuts: layout2.cuts.map((cut) => ({
+      layouts: details.stripPlanning.layouts.map((layout) => ({
+        stripNo: layout.stripNo,
+        material: displayMaterial(layout.material),
+        stripWidth_mm: layout.stripWidth_mm,
+        usableLength_mm: layout.usableLength_mm,
+        leftover_mm: layout.leftover_mm,
+        cuts: layout.cuts.map((cut) => ({
           cutLength_mm: cut.cutLength_mm,
           partName: cut.partName,
           partGroup: cut.partGroup,

@@ -1,3 +1,4 @@
+import { sanitizeCover } from "./cover-cut.js";
 import { BASE_SIDE_EXTENSION_MM, PAD_HEIGHT_MM, correctPadModule, moduleInteriorHeight, standaloneBaseMode } from "./cabinet-base.js";
 import { round1 } from "../utils.js";
 import { sanitizeFrontSettings } from "./combina-front-settings.js";
@@ -227,7 +228,8 @@ export function sanitizeCombinaMeta(value) {
     ...(value.differentHeights===true?{differentHeights:true}:{}),
     ...(Number.isFinite(value.defaultDepth_mm)&&value.defaultDepth_mm>0&&value.defaultDepth_mm<=100000?{defaultDepth_mm:round1(value.defaultDepth_mm)}:{}),
     ...(sanitizeCombinaTrim(value.trim)?{trim:sanitizeCombinaTrim(value.trim)}:{}),
-    ...(sanitizeFrontSettings(value.fronts)?{fronts:sanitizeFrontSettings(value.fronts)}:{}) };
+    ...(sanitizeFrontSettings(value.fronts)?{fronts:sanitizeFrontSettings(value.fronts)}:{}),
+    ...(sanitizeCover(value.cover)?{cover:sanitizeCover(value.cover)}:{}) };
 }
 
 // A rename is deliberately independent from the dimensional editor. Keep
@@ -417,7 +419,7 @@ export function collectCombinas(modules, voids=[]) {
     return { ...group, ...free, ...(boards.length?{boards,voids:group.voids.filter(v=>!v.board)}:{}), columns, width:x, height, depth, defaultDepth:meta.defaultDepth_mm??depth,
       baseMode:columns[0].baseMode, ...(meta.dimensionMode?{dimensionMode:meta.dimensionMode}:{}), differentHeights:meta.differentHeights===true||(free?.skyline??columns).some(c=>c.height!==height),
       ...(sanitizeCombinaTrim(meta.trim)?{trim:sanitizeCombinaTrim(meta.trim)}:{}),
-      ...(sanitizeFrontSettings(meta.fronts)?{fronts:sanitizeFrontSettings(meta.fronts)}:{}) };
+      ...(sanitizeFrontSettings(meta.fronts)?{fronts:sanitizeFrontSettings(meta.fronts)}:{}), ...(sanitizeCover(meta.cover)?{cover:sanitizeCover(meta.cover)}:{}) };
   });
 }
 
@@ -453,6 +455,7 @@ export function draftFromCombina(group,{bottomUp=false}={}) {
     draft.bottomUp=true;draft.heightModel="body";draft.baseMode=group.baseMode||"legacy";draft.height=Math.max(...draft.columns.map(combinaColumnHeight));draft.differentHeights=group.modules[0]?.combina?.differentHeights===true||draft.columns.some(c=>combinaColumnHeight(c)!==draft.height); if(group.trim) draft.trim=structuredClone(group.trim);}
   // Facade rules belong to the product and survive every change of its layout.
   if(group.fronts) draft.fronts=structuredClone(group.fronts);
+  if(group.cover) draft.cover=structuredClone(group.cover);
   return draft;
 }
 
@@ -488,7 +491,8 @@ export function modulesFromCombina(draft, { id, previous = [], makeModule, thick
         ...(former&&!col.emptyRows?.[row]&&combinaDepthAlign(former)==="back"?{depthAlign:"back"}:{}),
         ...(baseMode!=="legacy"?{baseMode,base_mm}:{}),...(extension_mm?{extension_mm}:{}),...(draft.differentHeights?{differentHeights:true}:{}),
         ...(sanitizeCombinaTrim(draft.trim)?{trim:sanitizeCombinaTrim(draft.trim)}:{}),
-        ...(sanitizeFrontSettings(draft.fronts)?{fronts:sanitizeFrontSettings(draft.fronts)}:{})};
+        ...(sanitizeFrontSettings(draft.fronts)?{fronts:sanitizeFrontSettings(draft.fronts)}:{}),
+        ...(sanitizeCover(draft.cover)?{cover:sanitizeCover(draft.cover)}:{})};
       if(col.emptyRows?.[row]){
         voids.push({id:`void:${id}:${column}:${storedRow}`,empty:true,width_mm:width,height_mm:h,depth_mm:depth,combina:meta});
         // If the former cabinet was converted to a space, retain it in
