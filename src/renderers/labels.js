@@ -1,6 +1,6 @@
 import { calculateShelfDrilling, hangerOpeningIndices } from "../domain/drilling.js";
 import { partitionLayout, sectionLayout } from "../domain/section-shelves.js";
-import { modulePadHeight, hasOpenBottom, hasBottomPanel, rearRailCount, REAR_BASE_RAIL_MM, BASE_SIDE_EXTENSION_MM } from "../domain/cabinet-base.js";
+import { modulePadHeight, hasOpenBottom, hasBottomPanel, rearRailCount, REAR_BASE_RAIL_MM, BASE_SIDE_EXTENSION_MM, moduleThickness } from "../domain/cabinet-base.js";
 import {
   CHEBURASHKA_DIRECTION_LEFT,
   CHEBURASHKA_DIRECTION_RIGHT,
@@ -80,7 +80,7 @@ export function buildModuleShapeCommands(module, box, options = {}) {
   const x = box.x + (box.width - shapeWidth) / 2;
   const y = box.y + (box.height - blockHeight) / 2;
   const thickness = Math.min(
-    Math.max(0.55, Number(options.materialThicknessMm || 0) * scale),
+    Math.max(0.55, Number(moduleThickness(module, options.materialThicknessMm) || 0) * scale),
     Math.max(0.55, shapeWidth / 3), Math.max(0.55, shapeHeight / 3)
   );
   const rawEarWidth = moduleType === MODULE_TYPE_CHEBURASHKA ? Math.max(0, module.cheburashkaEar_mm) * scale : 0;

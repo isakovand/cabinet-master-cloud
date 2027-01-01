@@ -1,4 +1,4 @@
-import { moduleInteriorHeight, moduleLowerClearance } from "./cabinet-base.js";
+import { moduleInteriorHeight, moduleLowerClearance, moduleThickness } from "./cabinet-base.js";
 import { calculateShelfDrilling, hangerOpeningIndices } from "./drilling.js";
 import { clearWidths, copySectionWidths, drawerSectionIndex, hasSectionGuides, partitionLayout, sectionCount } from "./sections.js";
 import { DEFAULT_SHELF_HOLE_EDGE_MM, SHELF_HOLE_DIAMETER_MM, SHELF_HOLE_VERTICAL_OFFSET_MM } from "../config.js";
@@ -46,7 +46,7 @@ function equalMarks(module, thickness, count) {
 export function sectionLayout(module, materialThickness_mm) {
   const count = sectionCount(module);
   if (!count) return [];
-  const t = Math.max(0, clampNumber(materialThickness_mm, 0));
+  const t = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
   const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
   const fixed = copySectionWidths(module), badWidths = clearWidths(module, t)?.length === 0;
   const settings = copySectionShelves(module);
@@ -142,7 +142,7 @@ function sectionPoints(section, board, offsetY = 0) {
  */
 export function drillingFaces(module, project) {
   const base = calculateShelfDrilling(module, project);
-  const t = Math.max(0, clampNumber(project?.materialThickness_mm, 0));
+  const t = Math.max(0, clampNumber(moduleThickness(module, project), 0));
   const sections = sectionLayout(module, t);
   const edges = { edgeFront: round1(Math.max(0, clampNumber(module.shelfHoleEdgeFront_mm, DEFAULT_SHELF_HOLE_EDGE_MM))), edgeBack: round1(Math.max(0, clampNumber(module.shelfHoleEdgeBack_mm, DEFAULT_SHELF_HOLE_EDGE_MM))) };
   const side = { ...edges, width: base.width, height: base.height };

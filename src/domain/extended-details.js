@@ -107,7 +107,7 @@ export function calculateExtendedDetails(project, options = {}) {
   }));
   const allItems = [
     ...frontItems.map((item) => applyOverride(item, project.detailOverrides)),
-    ...base.items.map((item) => applyOverride(item, project.detailOverrides)),
+    ...base.items.filter((item) => !item.withFronts).map((item) => applyOverride(item, project.detailOverrides)),
     ...customDetails
   ].sort((a, b) => Number(isBack(a)) - Number(isBack(b)));
   const validIds = new Set(allItems.map((item) => String(item.id)));

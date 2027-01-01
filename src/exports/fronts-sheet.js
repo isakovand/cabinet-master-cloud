@@ -15,13 +15,13 @@ const f = value => Math.round(value * 100) / 100;
 
 export const sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
 
-const LETTERS = { trim: "П", board: "Щ" };
+const LETTERS = { trim: "П", board: "Щ", module: "К" };
 /**
  * Одинаковые детали — один чертёж с количеством. Номера сквозные по изделию и не
  * меняются от отметок: у снятой с листа детали qty 0, а total прежний.
  */
 export function frontSheetItems(parts, skip = [], grains = {}) {
-  const items = new Map(), counts = { Ф: 0, П: 0, Щ: 0 }, off = new Set(skip);
+  const items = new Map(), counts = { Ф: 0, П: 0, Щ: 0, К: 0 }, off = new Set(skip);
   for (const part of parts) {
     // Фасад с ошибкой петли не прячется среди таких же исправных: у него своя строка.
     const marks = part.hinge?.marks ?? [], issues = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
@@ -160,7 +160,7 @@ export function scheme(group, items, x, y0, w, h) {
     out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * .35, item.code, { size: f(size), weight: 700 }));
   }
   for (const item of items) for (const { kind, ...at } of item.places) {
-    const px = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+    const px = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser" || kind === "module";
     out.push(`<rect x="${f(px)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
     const [tx, ty, anchor] = kind === "left" ? [px - 1, py + ph / 2, "end"] : kind === "right" ? [px + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px + pw / 2, py - 1.7, "middle"] : [px + pw / 2, py + ph / 2, "middle"];
     if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);

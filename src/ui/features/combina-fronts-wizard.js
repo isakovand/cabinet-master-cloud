@@ -26,7 +26,7 @@ export function renderFrontPartsTable({ rows, problems = [], notes = [], hinges 
   const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
   if (pdf) return `${table}${list}<p class="pdf-footer-note">Размеры готовых деталей, кромка не вычтена.</p>`;
   const count = rows.reduce((sum, row) => sum + row.qty, 0);
-  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => ["board", "trim"].includes(row.scope)) && !problems.length ? "Планки и щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
+  return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every(row => ["board", "trim", "module"].includes(row.scope)) && !problems.length ? rows.some(row => row.scope === "module") ? "Закрывные детали" : "Планки и щиты" : "Фасады и планки"} · ${count} шт.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">Размеры готовых деталей, кромка не вычтена.</p></details>`;
 }
 
 export function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown, moduleId = "", kind = "", trimByDefault = true } = {}) {

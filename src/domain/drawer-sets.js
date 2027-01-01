@@ -1,5 +1,6 @@
 // «Ящики с фасадами»: facades, guide axes and drawers are built in one step and
 // stay connected through drawer.facadeLink.guide (the id of the guide a facade owns).
+import { moduleThickness } from "./cabinet-base.js";
 import { DRAWER_SLIDE_BLUM_TANDEM, DRAWER_TYPE_BLUM_TANDEM, DRAWER_TYPE_REAR_300 } from "../config.js";
 import { round1 } from "../utils.js";
 import { calculateDrawerParts } from "./details.js";
@@ -34,7 +35,7 @@ export function drawerSetOpenings(module, project) {
 }
 
 function frame(module, project, openingIndex, inset) {
-  const t = project.materialThickness_mm;
+  const t = moduleThickness(module, project);
   const opening = Number.isInteger(openingIndex) ? drawerSetOpenings(module, project)[openingIndex] : null;
   return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
 }
@@ -100,7 +101,7 @@ export function fitDrawerSetScheme(module, project, openingIndex, scheme) {
 }
 
 function planScheme(module, project, settings, openingIndex, scheme) {
-  const system = project.drawerSlideSystem, t = project.materialThickness_mm;
+  const system = project.drawerSlideSystem, t = moduleThickness(module, project);
   if (openingIndex !== null) {
     return planOpeningFacades(module, scheme, drawerSetOpenings(module, project)[openingIndex], system, settings, t);
   }
@@ -153,8 +154,8 @@ const drawerShelves = (module, project) => sectionLayout(module, project.materia
 
 function setKey(module, project) {
   const text = JSON.stringify([
-    module.type, module.height_mm, round1(module.depth_mm - backDepthAllowance(project, module)), project.materialThickness_mm,
-    project.drawerSlideSystem, facadeBottomThickness(module, project.materialThickness_mm),
+    module.type, module.height_mm, round1(module.depth_mm - backDepthAllowance(project, module)), moduleThickness(module, project),
+    project.drawerSlideSystem, facadeBottomThickness(module, moduleThickness(module, project)),
     drawerSetOpenings(module, project).map(opening => [opening.start, opening.end]),
     copyFacades(module.facadeScheme), copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count),
     // Added only when present, so the keys of ordinary cabinets stay valid.

@@ -377,8 +377,175 @@
     };
   }
 
+  // src/utils.js
+  function displayMaterial(value) {
+    return String(value ?? "").replace(/^(?:ЛДСП|ХДФ)(?=\s|$)/iu, "\u0422\u043E\u043B\u0449\u0438\u043D\u0430");
+  }
+  function clampNumber(value, fallback = 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  function round1(value) {
+    return Math.round(value * 10) / 10;
+  }
+  var TAP_MOVE_TOLERANCE_PX = 10;
+  function isTapGesture({ start, end, scrolledDuringTouch }) {
+    if (!start || !end || scrolledDuringTouch) return false;
+    return Math.abs(end.x - start.x) <= TAP_MOVE_TOLERANCE_PX && Math.abs(end.y - start.y) <= TAP_MOVE_TOLERANCE_PX;
+  }
+  var lastScrollAt = 0;
+  var scrollWatchBound = false;
+  function watchScrolling() {
+    if (scrollWatchBound || typeof document === "undefined") return;
+    scrollWatchBound = true;
+    document.addEventListener("scroll", () => {
+      lastScrollAt = Date.now();
+    }, { capture: true, passive: true });
+  }
+  function bindTap(button2, handler) {
+    watchScrolling();
+    let touchHandled = false;
+    let start = null;
+    let startedAt = 0;
+    const point = (event) => {
+      const touch = event.changedTouches?.[0];
+      return touch ? { x: touch.clientX, y: touch.clientY } : null;
+    };
+    button2.addEventListener("touchstart", (event) => {
+      start = point(event);
+      startedAt = Date.now();
+    }, { passive: true });
+    button2.addEventListener("touchcancel", () => {
+      start = null;
+    }, { passive: true });
+    button2.addEventListener(
+      "touchend",
+      (event) => {
+        const from = start;
+        start = null;
+        if (!isTapGesture({ start: from, end: point(event), scrolledDuringTouch: lastScrollAt >= startedAt })) return;
+        event.preventDefault();
+        touchHandled = true;
+        handler();
+        window.setTimeout(() => {
+          touchHandled = false;
+        }, 300);
+      },
+      { passive: false }
+    );
+    button2.addEventListener("click", (event) => {
+      if (touchHandled) {
+        event.preventDefault();
+        return;
+      }
+      handler();
+    });
+  }
+  function bindStandaloneSteppers() {
+    document.querySelectorAll("[data-input-step]").forEach((button2) => {
+      bindTap(button2, () => {
+        const input2 = button2.parentElement?.querySelector("input[type='number']");
+        if (!input2 || input2.disabled) return;
+        const minimum = input2.min === "" ? -Infinity : clampNumber(input2.min, -Infinity);
+        const maximum = input2.max === "" ? Infinity : clampNumber(input2.max, Infinity);
+        const nextValue = Math.min(
+          maximum,
+          Math.max(minimum, Math.round(clampNumber(input2.value, Math.max(0, minimum)) + clampNumber(button2.dataset.inputStep, 0)))
+        );
+        input2.value = String(nextValue);
+        input2.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    });
+  }
+  function positiveOrFallback(value, fallback) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  }
+  function nonNegativeInteger(value, fallback = 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : fallback;
+  }
+  function positiveInteger(value, fallback = 1) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : fallback;
+  }
+
+  // src/domain/combina-front-settings.js
+  var FRONT_GAP_MM = 3;
+  var FRONT_THICKNESSES_MM = Object.freeze([16, 17, 18, 19, 22]);
+  var FRONT_LEAF_MAX_MM = 600;
+  var FRONT_KINDS = Object.freeze(["doors", "drawers", "mixed", "joined"]);
+  var FRONT_LEAVES_MAX = 4;
+  var HINGES_MAX = 6;
+  var HINGE_CUP_MM = 21.5;
+  var gap = (value, fallback = FRONT_GAP_MM) => Number.isFinite(value) && value >= 0 && value <= 50 ? round1(value) : fallback;
+  var thickness = (value, fallback) => Number.isFinite(value) && value > 0 && value <= 60 ? round1(value) : fallback;
+  var name = (value, fallback) => String(value ?? "").trim().slice(0, 60) || fallback;
+  function sanitizeFrontSheet(value) {
+    const text3 = (key, limit) => {
+      const clean = String(value?.[key] ?? "").trim().slice(0, limit);
+      return clean ? { [key]: clean } : {};
+    };
+    const skip = [...new Set(Array.isArray(value?.skip) ? value.skip : [])].filter((id) => typeof id === "string" && id.startsWith("auto:") && id.length <= 160).slice(0, 1e3);
+    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {}, ...skip.length ? { skip } : {} };
+  }
+  function sanitizeFrontSettings(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const { outer, inner } = value;
+    return {
+      gap_mm: gap(value.gap_mm),
+      side_mm: gap(value.side_mm),
+      top_mm: gap(value.top_mm),
+      bottom_mm: gap(value.bottom_mm),
+      // Центр чашки петли от края двери.
+      cup_mm: Number.isFinite(value.cup_mm) && value.cup_mm >= 19 && value.cup_mm <= 30 ? round1(value.cup_mm) : HINGE_CUP_MM,
+      ...Object.keys(sanitizeFrontSheet(value.sheet)).length ? { sheet: sanitizeFrontSheet(value.sheet) } : {},
+      outer: { name: name(outer?.name, "\u0424\u0430\u0441\u0430\u0434"), thickness_mm: thickness(outer?.thickness_mm, 18), cut: outer?.cut === true },
+      // body — тот же лист, что и корпус; outer — как внешние фасады; own — свой материал.
+      inner: {
+        mode: ["outer", "own"].includes(inner?.mode) ? inner.mode : "body",
+        name: name(inner?.name, "\u0424\u0430\u0441\u0430\u0434 \u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439"),
+        thickness_mm: thickness(inner?.thickness_mm, 16),
+        cut: inner?.cut === true
+      }
+    };
+  }
+  function sanitizeHinges(value) {
+    const marks = Array.isArray(value?.marks_mm) ? value.marks_mm.filter((mark) => Number.isFinite(mark) && mark !== 0).slice(0, HINGES_MAX).map(round1) : [];
+    if (marks.length) return { marks_mm: marks };
+    return Number.isInteger(value?.count) && value.count >= 2 && value.count <= HINGES_MAX ? { count: value.count } : null;
+  }
+  function sanitizeModuleFront(value) {
+    if (!FRONT_KINDS.includes(value?.kind)) return null;
+    return {
+      kind: value.kind,
+      // Без doors число створок выбирается по ширине.
+      ...Number.isInteger(value.doors) && value.doors >= 1 && value.doors <= FRONT_LEAVES_MAX ? { doors: value.doors } : {},
+      ...value.hinge === "right" ? { hinge: "right" } : {},
+      ...["doors", "mixed"].includes(value.kind) && sanitizeHinges(value.hinges) ? { hinges: sanitizeHinges(value.hinges) } : {}
+    };
+  }
+
   // src/domain/cabinet-base.js
   var REAR_BASE_RAIL_MM = 100;
+  var MODULE_THICKNESS_LIMITS = Object.freeze([3, 60]);
+  function ownModuleThickness(module) {
+    const own = module?.boardThickness_mm;
+    return Number.isFinite(own) && own >= MODULE_THICKNESS_LIMITS[0] && own <= MODULE_THICKNESS_LIMITS[1] ? Math.round(own * 10) / 10 : null;
+  }
+  var isFrontMaterial = (module) => module?.boardMaterial === "front";
+  var facadeStock = (module) => sanitizeFrontSettings(module?.combina?.fronts ?? {}).outer;
+  function moduleMaterial(module, base) {
+    const front = isFrontMaterial(module) ? facadeStock(module) : null, thickness2 = Number(moduleThickness(module, base));
+    return {
+      name: front?.name ?? "\u041B\u0414\u0421\u041F",
+      thickness_mm: thickness2,
+      label: `${front?.name ?? "\u041B\u0414\u0421\u041F"} ${Math.round(thickness2 * 10) / 10} \u043C\u043C`,
+      withFronts: !!front && !!module.combina && !front.cut
+    };
+  }
+  var copyModuleMaterial = (module) => ({ ...isFrontMaterial(module) ? { boardMaterial: "front" } : {}, ...ownModuleThickness(module) !== null ? { boardThickness_mm: ownModuleThickness(module) } : {} });
+  var moduleThickness = (module, base) => ownModuleThickness(module) ?? (isFrontMaterial(module) ? facadeStock(module).thickness_mm : base && typeof base === "object" ? base.materialThickness_mm : base);
   var BASE_SIDE_EXTENSION_MM = 93;
   var PAD_HEIGHT_MM = 7;
   function correctPadModule(module) {
@@ -401,8 +568,8 @@
     if (hasBottomPanel(module)) return 0;
     return [0, 1, 2].includes(module?.rearRailCount) ? module.rearRailCount : hasOpenBottom(module) ? 1 : 0;
   }
-  var moduleLowerClearance = (module, t) => hasOpenBottom(module) ? BASE_SIDE_EXTENSION_MM + t : hasBottomPanel(module) ? t : 0;
-  var moduleInteriorHeight = (module, t) => Math.max(0, Number(module?.height_mm || 0) - t - moduleLowerClearance(module, t));
+  var moduleLowerClearance = (module, base, t = moduleThickness(module, base)) => hasOpenBottom(module) ? BASE_SIDE_EXTENSION_MM + t : hasBottomPanel(module) ? t : 0;
+  var moduleInteriorHeight = (module, base, t = moduleThickness(module, base)) => Math.max(0, Number(module?.height_mm || 0) - t - moduleLowerClearance(module, t));
   var standaloneBaseMode = (module) => hasOpenBottom(module) ? "pads" : module?.bottomModule ? "legs" : "body";
   function modulePadHeight(module) {
     if (module?.bottomModule) return 0;
@@ -412,6 +579,7 @@
   var moduleSupportHeight = (module) => module?.bottomModule ? 100 : modulePadHeight(module);
   function setStandaloneBase(module, mode, thickness2 = 17) {
     if (!module || module.combina || !["legs", "pads", "body"].includes(mode)) return false;
+    thickness2 = moduleThickness(module, thickness2);
     const previous = standaloneBaseMode(module);
     if (previous === mode) return true;
     const height = Number(module.height_mm);
@@ -546,99 +714,6 @@
   };
   var TRIM_THICKNESSES = Object.freeze([16.5, 17, 18]);
 
-  // src/utils.js
-  function displayMaterial(value) {
-    return String(value ?? "").replace(/^(?:ЛДСП|ХДФ)(?=\s|$)/iu, "\u0422\u043E\u043B\u0449\u0438\u043D\u0430");
-  }
-  function clampNumber(value, fallback = 0) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : fallback;
-  }
-  function round1(value) {
-    return Math.round(value * 10) / 10;
-  }
-  var TAP_MOVE_TOLERANCE_PX = 10;
-  function isTapGesture({ start, end, scrolledDuringTouch }) {
-    if (!start || !end || scrolledDuringTouch) return false;
-    return Math.abs(end.x - start.x) <= TAP_MOVE_TOLERANCE_PX && Math.abs(end.y - start.y) <= TAP_MOVE_TOLERANCE_PX;
-  }
-  var lastScrollAt = 0;
-  var scrollWatchBound = false;
-  function watchScrolling() {
-    if (scrollWatchBound || typeof document === "undefined") return;
-    scrollWatchBound = true;
-    document.addEventListener("scroll", () => {
-      lastScrollAt = Date.now();
-    }, { capture: true, passive: true });
-  }
-  function bindTap(button2, handler) {
-    watchScrolling();
-    let touchHandled = false;
-    let start = null;
-    let startedAt = 0;
-    const point = (event) => {
-      const touch = event.changedTouches?.[0];
-      return touch ? { x: touch.clientX, y: touch.clientY } : null;
-    };
-    button2.addEventListener("touchstart", (event) => {
-      start = point(event);
-      startedAt = Date.now();
-    }, { passive: true });
-    button2.addEventListener("touchcancel", () => {
-      start = null;
-    }, { passive: true });
-    button2.addEventListener(
-      "touchend",
-      (event) => {
-        const from = start;
-        start = null;
-        if (!isTapGesture({ start: from, end: point(event), scrolledDuringTouch: lastScrollAt >= startedAt })) return;
-        event.preventDefault();
-        touchHandled = true;
-        handler();
-        window.setTimeout(() => {
-          touchHandled = false;
-        }, 300);
-      },
-      { passive: false }
-    );
-    button2.addEventListener("click", (event) => {
-      if (touchHandled) {
-        event.preventDefault();
-        return;
-      }
-      handler();
-    });
-  }
-  function bindStandaloneSteppers() {
-    document.querySelectorAll("[data-input-step]").forEach((button2) => {
-      bindTap(button2, () => {
-        const input2 = button2.parentElement?.querySelector("input[type='number']");
-        if (!input2 || input2.disabled) return;
-        const minimum = input2.min === "" ? -Infinity : clampNumber(input2.min, -Infinity);
-        const maximum = input2.max === "" ? Infinity : clampNumber(input2.max, Infinity);
-        const nextValue = Math.min(
-          maximum,
-          Math.max(minimum, Math.round(clampNumber(input2.value, Math.max(0, minimum)) + clampNumber(button2.dataset.inputStep, 0)))
-        );
-        input2.value = String(nextValue);
-        input2.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    });
-  }
-  function positiveOrFallback(value, fallback) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-  }
-  function nonNegativeInteger(value, fallback = 0) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : fallback;
-  }
-  function positiveInteger(value, fallback = 1) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : fallback;
-  }
-
   // src/domain/sections.js
   function sectionCount(module) {
     const partitions = module?.type === MODULE_TYPE_CABINET ? nonNegativeInteger(module.partitions_count, 0) : 0;
@@ -654,7 +729,8 @@
     if (!widths.includes(null)) widths[count2 - 1] = null;
     return widths.some((width) => width !== null) ? widths : [];
   }
-  function clearWidths(module, thickness2) {
+  function clearWidths(module, materialThickness_mm) {
+    const thickness2 = moduleThickness(module, materialThickness_mm);
     const fixed = copySectionWidths(module);
     if (!fixed.length) return null;
     const free = Number(module.width_mm) - (fixed.length + 1) * thickness2 - fixed.reduce((sum, width) => sum + (width ?? 0), 0);
@@ -695,7 +771,7 @@
   function moduleSections(module, materialThickness_mm) {
     const count2 = sectionCount(module);
     if (!count2) return [];
-    const t = Math.max(0, clampNumber(materialThickness_mm, 0));
+    const t = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
     const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
     return sections.map((x, index) => ({ index, x, width: round1(widths[index]) }));
   }
@@ -710,17 +786,21 @@
     const free = sections.filter(({ index }) => !module.sectionShelves?.[index]);
     return (free.length ? free : sections).reduce((best, section) => !best || section.width > best.width ? section : best, null)?.index ?? null;
   }
-  function drawerSpace(module, materialThickness_mm) {
+  function drawerFrame(module, materialThickness_mm) {
     const section = moduleSections(module, materialThickness_mm)[drawerSectionIndex(module)];
     if (!section) return { x: 0, width: Number(module.width_mm) };
-    const t = Number(materialThickness_mm);
+    const t = Number(moduleThickness(module, materialThickness_mm));
     return { x: section.x - t, width: round1(section.width + 2 * t) };
+  }
+  function drawerSpace(module, materialThickness_mm) {
+    const space = drawerFrame(module, materialThickness_mm), extra = round1(moduleThickness(module, materialThickness_mm) - Number(materialThickness_mm));
+    return extra ? { x: round1(space.x + extra), width: round1(space.width - 2 * extra) } : space;
   }
   function facadeSpace(module, scheme2, materialThickness_mm) {
     const index = drawerSectionIndex(module);
     if (index === null || !scheme2.rows.some((row) => row.guide !== false)) return { x: 0, width: Number(module.width_mm) };
-    if (scheme2.inset === true) return drawerSpace(module, materialThickness_mm);
-    const t = Number(materialThickness_mm), { x, width } = moduleSections(module, t)[index];
+    if (scheme2.inset === true) return drawerFrame(module, materialThickness_mm);
+    const t = Number(moduleThickness(module, materialThickness_mm)), { x, width } = moduleSections(module, t)[index];
     const left = index ? x - t / 2 : 0;
     const right2 = index === sectionCount(module) - 1 ? Number(module.width_mm) : x + width + t / 2;
     return { x: round1(left), width: round1(right2 - left) };
@@ -1139,7 +1219,8 @@
       axisOffset_mm: round1(Math.max(0, clampNumber(guide?.axisOffset_mm, 100)))
     })) : [];
   }
-  function calculateShelfGaps(module, materialThickness_mm) {
+  function calculateShelfGaps(module, projectThickness_mm) {
+    const materialThickness_mm = moduleThickness(module, projectThickness_mm);
     const shelfCount = nonNegativeInteger(module?.shelves_count, 0);
     if (!shelfCount) return { gaps: [], locks: [], autoGapMm: 0, remainingMm: 0, workingGaps: [] };
     const totalGapMm = Math.max(0, moduleInteriorHeight(module, materialThickness_mm) - shelfCount * materialThickness_mm);
@@ -1167,7 +1248,8 @@
     if (value.length) module.hangerOpenings = value;
     else delete module.hangerOpenings;
   }
-  function shelfOpeningsFromMarks(module, thickness2, marks) {
+  function shelfOpeningsFromMarks(module, projectThickness, marks) {
+    const thickness2 = moduleThickness(module, projectThickness);
     return Array.from({ length: marks.length + 1 }, (_, i) => {
       const start = i === 0 ? MODULE_TYPE_RAIL_HEIGHTS_MM[module.type] || thickness2 : marks[i - 1] - 5;
       const end = i === marks.length ? module.height_mm - moduleLowerClearance(module, thickness2) : marks[i] - 5 - thickness2;
@@ -1181,7 +1263,7 @@
     const count2 = nonNegativeInteger(module?.shelves_count, 0);
     if (!Number.isInteger(index) || index < 0 || index >= count2) return false;
     if (module.openingFacadeSchemes?.[index] || module.openingFacadeSchemes?.[index + 1]) return false;
-    const thickness2 = Math.max(0, clampNumber(materialThickness_mm, 0));
+    const thickness2 = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
     const { workingGaps } = calculateShelfGaps(module, thickness2);
     const modes = Array.from({ length: count2 }, (_, i) => module.shelfHoleModes?.[i] === 1 ? 1 : 3);
     modes.splice(index, 1);
@@ -1213,7 +1295,7 @@
     return marks;
   }
   function calculateShelfDrilling(module, project) {
-    const materialThickness = Math.max(0, clampNumber(project?.materialThickness_mm, 0));
+    const materialThickness = Math.max(0, clampNumber(moduleThickness(module, project), 0));
     const backThickness = backDepthAllowance(project, module);
     const width = Math.max(0, clampNumber(module?.depth_mm, 0) - backThickness);
     const height = Math.max(0, clampNumber(module?.height_mm, 0));
@@ -1320,7 +1402,7 @@
   function sectionLayout(module, materialThickness_mm) {
     const count2 = sectionCount(module);
     if (!count2) return [];
-    const t = Math.max(0, clampNumber(materialThickness_mm, 0));
+    const t = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
     const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
     const fixed = copySectionWidths(module), badWidths = clearWidths(module, t)?.length === 0;
     const settings = copySectionShelves(module);
@@ -1401,7 +1483,7 @@
   }
   function drillingFaces(module, project) {
     const base = calculateShelfDrilling(module, project);
-    const t = Math.max(0, clampNumber(project?.materialThickness_mm, 0));
+    const t = Math.max(0, clampNumber(moduleThickness(module, project), 0));
     const sections = sectionLayout(module, t);
     const edges = { edgeFront: round1(Math.max(0, clampNumber(module.shelfHoleEdgeFront_mm, DEFAULT_SHELF_HOLE_EDGE_MM))), edgeBack: round1(Math.max(0, clampNumber(module.shelfHoleEdgeBack_mm, DEFAULT_SHELF_HOLE_EDGE_MM))) };
     const side = { ...edges, width: base.width, height: base.height };
@@ -1511,7 +1593,7 @@
 
   // src/domain/visual-shelves.js
   function replaceMarks(module, project, marks, modes) {
-    const t = Number(project.materialThickness_mm);
+    const t = Number(moduleThickness(module, project));
     const h = Number(module.height_mm);
     if (!(t > 0 && h > 0) || marks.some((v) => !Number.isFinite(v))) return false;
     const lower = h - moduleLowerClearance(module, t);
@@ -1532,10 +1614,10 @@
     return replaceMarks(module, project, marksTop, modes);
   }
   function visualShelfOpenings(module, project) {
-    return shelfOpeningsFromMarks(module, Number(project.materialThickness_mm), calculateShelfDrilling(module, project).marksTop);
+    return shelfOpeningsFromMarks(module, Number(moduleThickness(module, project)), calculateShelfDrilling(module, project).marksTop);
   }
   function insertVisualShelf(module, project, openingIndex, mark) {
-    const { marksTop } = calculateShelfDrilling(module, project), t = Number(project.materialThickness_mm);
+    const { marksTop } = calculateShelfDrilling(module, project), t = Number(moduleThickness(module, project));
     const opening = visualShelfOpenings(module, project)[openingIndex];
     if (module.openingFacadeSchemes?.[openingIndex]) return false;
     if (!opening || opening.clearance < t || !Number.isInteger(openingIndex) || marksTop.length >= 100) return false;
@@ -1721,7 +1803,7 @@
     return Object.keys(clean).length ? clean : null;
   }
   var coverSettings = (value) => ({ ...COVER_DEFAULTS, grain: {}, ...sanitizeCover(value) });
-  var partGrain = (part, grains = {}) => (Object.hasOwn(grains, part.id) ? grains[part.id] : null) ?? (["trim", "board"].includes(part.scope) && part.width_mm > part.height_mm ? "w" : "h");
+  var partGrain = (part, grains = {}) => (Object.hasOwn(grains, part.id) ? grains[part.id] : null) ?? (["trim", "board", "module"].includes(part.scope) && part.width_mm > part.height_mm ? "w" : "h");
   function planCoverCut(items, value) {
     const { length_mm: length, width_mm: width, kerf_mm: kerf, edge_mm: edge, rotate } = coverSettings(value);
     const stock = { x: 0, y: 0, w: round1(length - 2 * edge), h: round1(width - 2 * edge) };
@@ -1744,62 +1826,6 @@
       const used = parts.reduce((sum, part) => sum + part.w * part.h, 0);
       return { material, sheets, rejected, count: parts.length, utilization: sheets.length ? round1(100 * used / (sheets.length * length * width)) : 0 };
     });
-  }
-
-  // src/domain/combina-front-settings.js
-  var FRONT_GAP_MM = 3;
-  var FRONT_THICKNESSES_MM = Object.freeze([16, 17, 18, 19, 22]);
-  var FRONT_LEAF_MAX_MM = 600;
-  var FRONT_KINDS = Object.freeze(["doors", "drawers", "mixed", "joined"]);
-  var FRONT_LEAVES_MAX = 4;
-  var HINGES_MAX = 6;
-  var HINGE_CUP_MM = 21.5;
-  var gap = (value, fallback = FRONT_GAP_MM) => Number.isFinite(value) && value >= 0 && value <= 50 ? round1(value) : fallback;
-  var thickness = (value, fallback) => Number.isFinite(value) && value > 0 && value <= 60 ? round1(value) : fallback;
-  var name = (value, fallback) => String(value ?? "").trim().slice(0, 60) || fallback;
-  function sanitizeFrontSheet(value) {
-    const text3 = (key, limit) => {
-      const clean = String(value?.[key] ?? "").trim().slice(0, limit);
-      return clean ? { [key]: clean } : {};
-    };
-    const skip = [...new Set(Array.isArray(value?.skip) ? value.skip : [])].filter((id) => typeof id === "string" && id.startsWith("auto:") && id.length <= 160).slice(0, 1e3);
-    return { ...text3("title", 80), ...text3("note", 160), ...text3("contact", 200), ...value?.unit === "mm" ? { unit: "mm" } : {}, ...value?.grain === false ? { grain: false } : {}, ...skip.length ? { skip } : {} };
-  }
-  function sanitizeFrontSettings(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const { outer, inner } = value;
-    return {
-      gap_mm: gap(value.gap_mm),
-      side_mm: gap(value.side_mm),
-      top_mm: gap(value.top_mm),
-      bottom_mm: gap(value.bottom_mm),
-      // Центр чашки петли от края двери.
-      cup_mm: Number.isFinite(value.cup_mm) && value.cup_mm >= 19 && value.cup_mm <= 30 ? round1(value.cup_mm) : HINGE_CUP_MM,
-      ...Object.keys(sanitizeFrontSheet(value.sheet)).length ? { sheet: sanitizeFrontSheet(value.sheet) } : {},
-      outer: { name: name(outer?.name, "\u0424\u0430\u0441\u0430\u0434"), thickness_mm: thickness(outer?.thickness_mm, 18), cut: outer?.cut === true },
-      // body — тот же лист, что и корпус; outer — как внешние фасады; own — свой материал.
-      inner: {
-        mode: ["outer", "own"].includes(inner?.mode) ? inner.mode : "body",
-        name: name(inner?.name, "\u0424\u0430\u0441\u0430\u0434 \u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439"),
-        thickness_mm: thickness(inner?.thickness_mm, 16),
-        cut: inner?.cut === true
-      }
-    };
-  }
-  function sanitizeHinges(value) {
-    const marks = Array.isArray(value?.marks_mm) ? value.marks_mm.filter((mark) => Number.isFinite(mark) && mark !== 0).slice(0, HINGES_MAX).map(round1) : [];
-    if (marks.length) return { marks_mm: marks };
-    return Number.isInteger(value?.count) && value.count >= 2 && value.count <= HINGES_MAX ? { count: value.count } : null;
-  }
-  function sanitizeModuleFront(value) {
-    if (!FRONT_KINDS.includes(value?.kind)) return null;
-    return {
-      kind: value.kind,
-      // Без doors число створок выбирается по ширине.
-      ...Number.isInteger(value.doors) && value.doors >= 1 && value.doors <= FRONT_LEAVES_MAX ? { doors: value.doors } : {},
-      ...value.hinge === "right" ? { hinge: "right" } : {},
-      ...["doors", "mixed"].includes(value.kind) && sanitizeHinges(value.hinges) ? { hinges: sanitizeHinges(value.hinges) } : {}
-    };
   }
 
   // src/domain/block-layout.js
@@ -2242,8 +2268,8 @@
   function sanitizeCombinaBoard(value) {
     if (!value || !["h", "v"].includes(value.dir) || typeof value.id !== "string" || !/^[a-z0-9-]{1,20}$/i.test(value.id)) return null;
     const over = (key) => {
-      const mm9 = round1(Number(value[key]));
-      return value.dir === "h" && mm9 > 0 && mm9 <= BOARD_OVER_MAX_MM ? { [key]: mm9 } : {};
+      const mm10 = round1(Number(value[key]));
+      return value.dir === "h" && mm10 > 0 && mm10 <= BOARD_OVER_MAX_MM ? { [key]: mm10 } : {};
     };
     return {
       id: value.id,
@@ -2840,6 +2866,65 @@
     return { dialog, close };
   }
 
+  // src/ui/features/module-material.js
+  var mm = (value) => String(round1(value)).replace(".", ",");
+  function openModuleMaterial({ documentRef = document, module, project, onApply } = {}) {
+    documentRef.querySelector(".module-material-dialog")?.remove();
+    let front = isFrontMaterial(module), own = ownModuleThickness(module), typed = own === null ? "" : String(own);
+    const previousFocus = documentRef.activeElement, [min, max] = MODULE_THICKNESS_LIMITS;
+    const usual = (isFront) => moduleMaterial({ combina: module.combina, ...isFront ? { boardMaterial: "front" } : {} }, project);
+    const dialog = documentRef.createElement("dialog");
+    dialog.className = "visual-create-dialog module-material-dialog";
+    dialog.setAttribute("aria-labelledby", "module-material-title");
+    dialog.innerHTML = `<form class="visual-create-form" novalidate>
+    <header class="visual-create-head"><div><h2 id="module-material-title">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 ${escapeHtml(module.id)}</h2><p>\u0414\u043B\u044F \u0432\u0441\u0442\u0430\u0432\u043A\u0438 \u0432 \u043D\u0438\u0448\u0443 \u0438\u043B\u0438 \u0435\u0451 \u043E\u0431\u043B\u0438\u0446\u043E\u0432\u043A\u0438</p></div><button class="vc-close" type="button" data-mm-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
+    <div class="module-material-body">
+      <div class="module-material-choice" role="group" aria-label="\u0418\u0437 \u0447\u0435\u0433\u043E \u0441\u0434\u0435\u043B\u0430\u043D \u043C\u043E\u0434\u0443\u043B\u044C">
+        <button type="button" data-mm-front="false"><span>\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441</span><small>${mm(usual(false).thickness_mm)} \u043C\u043C, \u043F\u043E \u043F\u0440\u043E\u0435\u043A\u0442\u0443</small></button>
+        <button type="button" data-mm-front="true"><span>\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B \u0438 \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438</span><small>${escapeHtml(usual(true).label)}</small></button></div>
+      <label class="vc-field"><span>\u0421\u0432\u043E\u044F \u0442\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C</span><input type="number" inputmode="decimal" min="${min}" max="${max}" step="0.1" data-mm-thickness value="${escapeHtml(typed)}"></label>
+      <p class="vc-hint" data-mm-hint></p>
+      <p class="vc-errors" data-mm-error role="status" hidden></p></div>
+    <footer class="visual-create-footer"><button type="button" class="button button-light" data-mm-close>\u041E\u0442\u043C\u0435\u043D\u0430</button><button type="submit" class="button button-primary">\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C</button></footer></form>`;
+    const q = (selector) => dialog.querySelector(selector), input2 = q("[data-mm-thickness]"), close = () => dialog.close();
+    const fail = (text3) => {
+      q("[data-mm-error]").textContent = text3;
+      q("[data-mm-error]").hidden = !text3;
+    };
+    function refresh() {
+      dialog.querySelectorAll("[data-mm-front]").forEach((button2) => button2.setAttribute("aria-pressed", String(button2.dataset.mmFront === "true" === front)));
+      input2.placeholder = `${mm(usual(front).thickness_mm)}, \u043A\u0430\u043A \u0432\u044B\u0431\u0440\u0430\u043D\u043E \u0432\u044B\u0448\u0435`;
+      const withFronts = usual(true).withFronts;
+      q("[data-mm-hint]").textContent = (!front ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u0438\u0434\u0443\u0442 \u0432 \u043E\u0431\u0449\u0438\u0439 \u0440\u0430\u0441\u043A\u0440\u043E\u0439. \u041F\u0440\u0438 \u0441\u0432\u043E\u0435\u0439 \u0442\u043E\u043B\u0449\u0438\u043D\u0435 \u043E\u043D\u0438 \u043B\u044F\u0433\u0443\u0442 \u043D\u0430 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u043B\u0438\u0441\u0442\u044B." : !module.combina ? "\u0423 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430 \u0434\u0435\u0442\u0430\u043B\u0438 \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u0432 \u043E\u0431\u0449\u0435\u043C \u0440\u0430\u0441\u043A\u0440\u043E\u0435, \u043D\u043E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u043C." : withFronts ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u0443\u0445\u043E\u0434\u044F\u0442 \u0438\u0437 \u043E\u0431\u0449\u0435\u0433\u043E \u0440\u0430\u0441\u043A\u0440\u043E\u044F. \u041E\u043D\u0438 \u0431\u0443\u0434\u0443\u0442 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u0432 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0435 \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439." : "\u0420\u0430\u0441\u043A\u0440\u043E\u0439 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0443 \u044D\u0442\u043E\u0433\u043E \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0432\u043A\u043B\u044E\u0447\u0451\u043D, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0434\u0435\u0442\u0430\u043B\u0438 \u043F\u043E\u043F\u0430\u0434\u0443\u0442 \u0442\u0443\u0434\u0430 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438.") + " \u042F\u0449\u0438\u043A\u0438 \u0438 \u0437\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430 \u043D\u0435 \u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F. \u0414\u043B\u044F \u041F-\u043E\u0431\u0440\u0430\u0437\u043D\u043E\u0439 \u043E\u0431\u043B\u0438\u0446\u043E\u0432\u043A\u0438 \u0443\u0431\u0435\u0440\u0438\u0442\u0435 \u0443 \u043C\u043E\u0434\u0443\u043B\u044F \u0434\u043D\u043E \u0438 \u0437\u0430\u0434\u043D\u044E\u044E \u0441\u0442\u0435\u043D\u043A\u0443.";
+      fail("");
+    }
+    dialog.addEventListener("click", (event) => {
+      const target = event.target.closest("button");
+      if (!target) return;
+      if (target.hasAttribute("data-mm-close")) close();
+      else if (target.dataset.mmFront) {
+        front = target.dataset.mmFront === "true";
+        refresh();
+      }
+    });
+    dialog.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = input2.valueAsNumber;
+      if (input2.validity?.badInput || Number.isFinite(value) && !(value >= min && value <= max)) return fail(`\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u043E\u0442 ${min} \u0434\u043E ${max} \u043C\u043C.`);
+      const result = onApply({ ...front ? { boardMaterial: "front" } : {}, ...Number.isFinite(value) ? { boardThickness_mm: round1(value) } : {} });
+      if (result === true) close();
+      else fail(result || "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0442\u043E\u043B\u0449\u0438\u043D\u0443.");
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    });
+    documentRef.body.append(dialog);
+    refresh();
+    dialog.showModal();
+    return dialog;
+  }
+
   // src/renderers/adjustable-leg.js
   var ADJUSTABLE_LEG_PROFILE = Object.freeze([
     { part: "plate", from: 0.82, to: 1, diameter: 55, fill: "#85898d" },
@@ -3106,7 +3191,7 @@
     const tl = r("tl"), tr = r("tr"), br = r("br"), bl = r("bl");
     return `M${x + tl} ${y}H${X - tr}Q${X} ${y} ${X} ${y + tr}V${Y - br}Q${X} ${Y} ${X - br} ${Y}H${x + bl}Q${x} ${Y} ${x} ${Y - bl}V${y + tl}Q${x} ${y} ${x + tl} ${y}Z`;
   }
-  function renderCombinaSvg(group, { thickness: thickness2 = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
+  function renderCombinaSvg(group, { thickness: projectThickness = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
     const W3 = Number(group.width), H3 = Number(group.height);
     if (!(W3 > 0 && H3 > 0)) return "";
     const trim = compact ? null : combinaTrimGeometry(group);
@@ -3119,7 +3204,7 @@
     const lines = [], drillLabels = [];
     const dimInk = drillingSheet ? "#a3a7aa" : "#263435", sizeInk = drillingSheet ? "#a3a7aa" : "#253236", dimLine = drillingSheet ? "#b8bbbd" : "#4a5050";
     for (const col of group.columns) for (const cell of compact ? col.cells : col.cells.map(boardCell)) {
-      const m = cell.module, x = cell.x * scale, y = cell.y * scale, w = cell.width * scale, slotH = cell.height * scale;
+      const m = cell.module, thickness2 = moduleThickness(m, projectThickness), x = cell.x * scale, y = cell.y * scale, w = cell.width * scale, slotH = cell.height * scale;
       const bodyHeight = cell.bodyHeight ?? m.height_mm ?? cell.height;
       const h = bodyHeight * scale;
       const base = Number(cell.base_mm ?? m.combina?.base_mm ?? 0);
@@ -3311,19 +3396,20 @@
   }
   function calculateBaseDetails(rawProject, options = {}) {
     const project = normalizeProject(rawProject);
-    const material = `\u041B\u0414\u0421\u041F ${round1(project.materialThickness_mm)} \u043C\u043C`;
+    const drawerMaterial = `\u041B\u0414\u0421\u041F ${round1(project.materialThickness_mm)} \u043C\u043C`;
     const backMaterial = `\u0425\u0414\u0424 ${round1(project.backPanelThickness_mm)} \u043C\u043C`;
     const items = [];
     const warnings = [];
     project.modules.forEach((module, moduleIndex) => {
       const qty = positiveInteger(module.qty, 1);
-      const innerWidth = Math.max(0, module.width_mm - project.materialThickness_mm * 2);
-      const innerHeight = moduleInteriorHeight(module, project.materialThickness_mm);
+      const { thickness_mm: thickness2, label: material, withFronts } = moduleMaterial(module, project), first = items.length;
+      const innerWidth = Math.max(0, module.width_mm - thickness2 * 2);
+      const innerHeight = moduleInteriorHeight(module, thickness2);
       const workingDepth2 = Math.max(0, module.depth_mm - backDepthAllowance(project, module));
       const railModule = [MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION].includes(module.type);
       const cabinet = module.type === MODULE_TYPE_CABINET;
       const cheburashka = module.type === MODULE_TYPE_CHEBURASHKA;
-      const horizontalWidth = cheburashka ? Math.max(0, module.width_mm - project.materialThickness_mm + module.cheburashkaEar_mm) : innerWidth;
+      const horizontalWidth = cheburashka ? Math.max(0, module.width_mm - thickness2 + module.cheburashkaEar_mm) : innerWidth;
       const leftHeight = cheburashka && module.cheburashkaDirection === "left" ? innerHeight : module.height_mm;
       const rightHeight = cheburashka && module.cheburashkaDirection !== "left" ? innerHeight : module.height_mm;
       items.push(item(module.id, "\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430", DETAIL_GROUP_VERTICAL, workingDepth2, leftHeight, qty, material));
@@ -3332,7 +3418,7 @@
       const rearRails = rearRailCount(module);
       if (rearRails >= 1) items.push(item(module.id, "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0438\u0436\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F", DETAIL_GROUP_HORIZONTAL, innerWidth, REAR_BASE_RAIL_MM, qty, material));
       if (rearRails === 2) items.push(item(module.id, "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0445\u043D\u044F\u044F \u0437\u0430\u0434\u043D\u044F\u044F", DETAIL_GROUP_HORIZONTAL, innerWidth, REAR_BASE_RAIL_MM, qty, material));
-      if (rearRails && (module.height_mm < rearRails * REAR_BASE_RAIL_MM + project.materialThickness_mm || workingDepth2 < project.materialThickness_mm)) {
+      if (rearRails && (module.height_mm < rearRails * REAR_BASE_RAIL_MM + thickness2 || workingDepth2 < thickness2)) {
         warnings.push(`${module.id}: \u0437\u0430\u0434\u043D\u0438\u0435 \u043F\u043B\u0430\u043D\u043A\u0438 100 \u043C\u043C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u0432 \u043A\u043E\u0440\u043F\u0443\u0441. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0432\u044B\u0441\u043E\u0442\u0443 \u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0443.`);
       }
       if (!railModule) items.push(item(module.id, "\u041A\u0440\u044B\u0448\u0430", DETAIL_GROUP_HORIZONTAL, horizontalWidth, workingDepth2, qty, material));
@@ -3354,7 +3440,7 @@
       const sectionShelves = countSectionShelves(module);
       if (sectionShelves) {
         const byWidth = /* @__PURE__ */ new Map();
-        for (const { width, marks } of sectionLayout(module, project.materialThickness_mm)) {
+        for (const { width, marks } of sectionLayout(module, thickness2)) {
           if (marks.length) byWidth.set(width, (byWidth.get(width) || 0) + marks.length);
         }
         const customWidths = copySectionWidths(module).length > 0;
@@ -3384,16 +3470,19 @@
           const calculated = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
           const drawerQty = drawer.qty * qty;
           if (calculated.isBlumTandem) {
-            items.push(item(module.id, `\u0414\u043D\u043E \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));
-            items.push(item(module.id, `\u041F\u0435\u0440\u0435\u0434 \u0438 \u0437\u0430\u0434\u043D\u0438\u043A \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.frontBackWidth, calculated.frontBackHeight, drawerQty * 2, material, `auto:${module.id}:drawer:${drawer.id}:front-back`));
-            items.push(item(module.id, `\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u0430 \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.sideWidth, calculated.sideHeight, drawerQty * 2, material, `auto:${module.id}:drawer:${drawer.id}:side`, { blumTandemSide: true }));
+            items.push(item(module.id, `\u0414\u043D\u043E \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:bottom`));
+            items.push(item(module.id, `\u041F\u0435\u0440\u0435\u0434 \u0438 \u0437\u0430\u0434\u043D\u0438\u043A \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.frontBackWidth, calculated.frontBackHeight, drawerQty * 2, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:front-back`));
+            items.push(item(module.id, `\u0411\u043E\u043A\u043E\u0432\u0438\u043D\u0430 \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.sideWidth, calculated.sideHeight, drawerQty * 2, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:side`, { blumTandemSide: true }));
             return;
           }
           const rearPartName = drawer.type === DRAWER_TYPE_REAR_300 ? `\u0421\u043F\u0438\u043D\u043A\u0430 \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}` : `\u0417\u0430\u0434\u043D\u044F\u044F \u0434\u0435\u0442\u0430\u043B\u044C \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`;
-          items.push(item(module.id, `\u0414\u043D\u043E \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));
-          items.push(item(module.id, rearPartName, DETAIL_GROUP_DRAWER, calculated.rearWidth, calculated.rearHeight, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:rear`));
+          items.push(item(module.id, `\u0414\u043D\u043E \u044F\u0449\u0438\u043A\u0430 ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:bottom`));
+          items.push(item(module.id, rearPartName, DETAIL_GROUP_DRAWER, calculated.rearWidth, calculated.rearHeight, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:rear`));
         });
       }
+      if (withFronts) items.slice(first).forEach((part) => {
+        if (part.partGroup !== DETAIL_GROUP_DRAWER) part.withFronts = true;
+      });
       if (moduleHasBack(project, module)) {
         items.push(item(module.id, "\u0417\u0430\u0434\u043D\u044F\u044F \u0441\u0442\u0435\u043D\u043A\u0430", DETAIL_GROUP_OTHER, module.width_mm - project.backPanelInset_mm, module.height_mm - project.backPanelInset_mm, qty, backMaterial, null, { moduleIndex }));
         warnings.push(`${module.id}: \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u0443\u043C\u0435\u043D\u044C\u0448\u0435\u043D\u0430 \u043D\u0430 ${backDepthAllowance(project, module)} \u043C\u043C \u0438\u0437-\u0437\u0430 \u0437\u0430\u0434\u043D\u0435\u0439 \u0441\u0442\u0435\u043D\u043A\u0438.`);
@@ -3419,7 +3508,7 @@
     if (!holes.length) return { error: "\u0412 \u0440\u0430\u0437\u0434\u0435\u043B\u0435 \xAB\u041F\u0440\u0438\u0441\u0430\u0434\u043A\u0430\xBB \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0435 \u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0438\u0445 \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u043C\u043E\u0434\u0443\u043B\u044F." };
     if (holes.some((p) => p.invalid)) return { error: "\u041E\u0442\u0432\u0435\u0440\u0441\u0442\u0438\u044F \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0438\u0445 \u0432\u044B\u0445\u043E\u0434\u044F\u0442 \u0437\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0438\u0441\u0430\u0434\u043A\u0443." };
     const axes = guideAxes(holes);
-    const t = project.materialThickness_mm;
+    const t = moduleThickness(module, project);
     const rule = facadeAxisRule(project.drawerSlideSystem, settings);
     const sectionMarks = sectionLayout(module, t)[drawerSectionIndex(module)]?.marks || [];
     const shelves2 = [...marksTop, ...sectionMarks].sort((a, b) => a - b).map((y) => round1(y - 5));
@@ -3450,15 +3539,15 @@
   var clone = (value) => JSON.parse(JSON.stringify(value));
   var guideY = (module, guide) => round1(guide.edge === "bottom" ? module.height_mm - guide.axisOffset_mm : guide.axisOffset_mm);
   var topDown = (module) => [...module.shelfGuides || []].sort((a, b) => guideY(module, a) - guideY(module, b));
-  var mm = (value) => String(round1(value)).replace(".", ",");
+  var mm2 = (value) => String(round1(value)).replace(".", ",");
   function drawerSideLabel(drawer) {
-    return drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `${mm(drawer.height_mm)} \u043C\u043C` : SIDE_LABELS[drawer.type] || String(drawer.type);
+    return drawer.type === DRAWER_TYPE_BLUM_TANDEM ? `${mm2(drawer.height_mm)} \u043C\u043C` : SIDE_LABELS[drawer.type] || String(drawer.type);
   }
   function drawerSetOpenings(module, project) {
     return shelfOpeningsFromMarks(module, project.materialThickness_mm, calculateShelfDrilling(module, project).marksTop);
   }
   function frame(module, project, openingIndex, inset) {
-    const t = project.materialThickness_mm;
+    const t = moduleThickness(module, project);
     const opening = Number.isInteger(openingIndex) ? drawerSetOpenings(module, project)[openingIndex] : null;
     return { t, bottom: opening ? t : facadeBottomThickness(module, t), height: facadeFrameHeight(module, { inset }, t, opening) };
   }
@@ -3516,7 +3605,7 @@
     return distributeFacades(scheme2, height, t, bottom);
   }
   function planScheme(module, project, settings, openingIndex, scheme2) {
-    const system = project.drawerSlideSystem, t = project.materialThickness_mm;
+    const system = project.drawerSlideSystem, t = moduleThickness(module, project);
     if (openingIndex !== null) {
       return planOpeningFacades(module, scheme2, drawerSetOpenings(module, project)[openingIndex], system, settings, t);
     }
@@ -3547,7 +3636,7 @@
   }
   function noSideMessage(module, project, settings, limit, index, tandem) {
     const need = tandem ? TANDEM_MIN_MM : boxHeight(module, project, settings, { type: "low", depth_mm: 500 });
-    return `\u042F\u0449\u0438\u043A ${index + 1}: \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0433\u043E \u043D\u0438\u0437\u043A\u043E\u0433\u043E \u0431\u043E\u0440\u0442\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${mm(need - limit)} \u043C\u043C \u0432\u044B\u0441\u043E\u0442\u044B.`;
+    return `\u042F\u0449\u0438\u043A ${index + 1}: \u0434\u043B\u044F \u0441\u0430\u043C\u043E\u0433\u043E \u043D\u0438\u0437\u043A\u043E\u0433\u043E \u0431\u043E\u0440\u0442\u0430 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${mm2(need - limit)} \u043C\u043C \u0432\u044B\u0441\u043E\u0442\u044B.`;
   }
   function slideDepth(module, project) {
     const depth = module.depth_mm - backDepthAllowance(project, module);
@@ -3563,9 +3652,9 @@
       module.type,
       module.height_mm,
       round1(module.depth_mm - backDepthAllowance(project, module)),
-      project.materialThickness_mm,
+      moduleThickness(module, project),
       project.drawerSlideSystem,
-      facadeBottomThickness(module, project.materialThickness_mm),
+      facadeBottomThickness(module, moduleThickness(module, project)),
       drawerSetOpenings(module, project).map((opening) => [opening.start, opening.end]),
       copyFacades(module.facadeScheme),
       copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count),
@@ -3943,7 +4032,7 @@
     return [...marks, bottom];
   }
   function wallObstacles(module, project, sectionIndex = null) {
-    const t = Number(project.materialThickness_mm), height = Number(module.height_mm);
+    const t = Number(moduleThickness(module, project)), height = Number(module.height_mm);
     const board2 = (mark, kind = "\u043F\u043E\u043B\u043A\u0443") => ({ start: round1(mark - 5 - t), end: round1(mark - 5), kind });
     const drilling = calculateShelfDrilling(module, project);
     const lower = moduleLowerClearance(module, t), low = round1(height - lower);
@@ -3960,7 +4049,8 @@
       }).filter((item2) => Number.isFinite(item2.start))
     ];
   }
-  function hingeWall(front, cell, t) {
+  function hingeWall(front, cell, projectThickness) {
+    const t = Number(moduleThickness(cell.module, projectThickness));
     const right2 = front.hinge === "right", edge = right2 ? front.x + front.w : front.x;
     const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
     if (!right2 && front.leaf === 0) return { section: sections.length ? 0 : null, overlay: cell.x + t - edge };
@@ -4004,7 +4094,7 @@
         issues: problems,
         manual: Boolean(manual),
         autoCount,
-        half: Boolean(wall) && wall.overlay < t * 0.65,
+        half: Boolean(wall) && wall.overlay < moduleThickness(owner.module, t) * 0.65,
         wide: front.modules.some((id) => insets.has(id))
       });
     }
@@ -4299,7 +4389,7 @@
     return { outer, inner };
   }
   function innerFronts(module, project, slideSettings) {
-    const t = project.materialThickness_mm, system = project.drawerSlideSystem;
+    const t = moduleThickness(module, project), system = project.drawerSlideSystem;
     return innerSets(module).flatMap(({ openingIndex, scheme: scheme2 }) => {
       const plan = openingIndex === null ? planFacades(module, distributeFacades(scheme2, module.height_mm, t, facadeBottomThickness(module, t)), system, slideSettings, t) : planOpeningFacades(module, scheme2, drawerSetOpenings(module, project)[openingIndex], system, slideSettings, t);
       return plan.error ? [] : plan.fronts.map((front, index) => ({ width: plan.width, height: front.height, key: `${openingIndex ?? "all"}:${index + 1}` }));
@@ -4309,7 +4399,7 @@
   var PLANK_NAMES = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
   function combinaFrontParts(group, project, slideSettings) {
     const plan = planCombinaFronts(group);
-    if (!plan) return combinaPlateParts(group, project);
+    if (!plan) return [...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
     const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
     const push = (id, moduleId, name2, width_mm, height_mm, material, scope, extra = {}) => parts.push({ id, moduleId, name: name2, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope, ...extra });
     const order = /* @__PURE__ */ new Map();
@@ -4320,7 +4410,28 @@
       push(`auto:${front.moduleId}:front:${number3}`, front.moduleId, name2, front.w, front.h, outer, "outer", { front, ...hinges.has(front) ? { hinge: hinges.get(front) } : {} });
     }
     for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) => push(`auto:${module.id}:front-inner:${front.key}`, module.id, `\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${index + 1}`, front.width, front.height, inner, "inner"));
-    return [...parts, ...combinaPlateParts(group, project)];
+    return [...parts, ...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
+  }
+  function combinaModuleParts(group, project, slideSettings) {
+    return group.columns.flatMap((column) => column.cells).filter((cell) => !cell.module.empty && isFrontMaterial(cell.module)).flatMap((cell) => {
+      const { label, thickness_mm: t } = moduleMaterial(cell.module, project), h = cell.module.height_mm;
+      const places = { "\u041B\u0435\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430": [0, 0, t, h], "\u041F\u0440\u0430\u0432\u0430\u044F \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0430": [cell.width - t, 0, t, h], "\u041A\u0440\u044B\u0448\u0430": [t, 0, cell.width - 2 * t, t], "\u0414\u043D\u043E": [t, h - t, cell.width - 2 * t, t] };
+      return calculateBaseDetails({ ...project, modules: [cell.module], customDetails: [] }, { drawerSlideSettings: slideSettings }).items.filter((part) => part.partGroup !== DETAIL_GROUP_DRAWER && part.material === label).map((part) => {
+        const place = places[part.partName];
+        return {
+          id: part.id,
+          moduleId: cell.module.id,
+          name: part.partName,
+          width_mm: part.width_mm,
+          height_mm: part.height_mm,
+          qty: part.qty,
+          material: label,
+          cut: false,
+          scope: "module",
+          ...place ? { at: { kind: "module", x: cell.x + place[0], y: cell.y + place[1], w: place[2], h: place[3] } } : {}
+        };
+      });
+    });
   }
   var combinaPlateParts = (group, project) => [...combinaTrimParts(group), ...combinaBoardParts(group, project)];
   function combinaTrimParts(group) {
@@ -4467,7 +4578,7 @@
         continue;
       }
       out.push(box2(cell.x, cell.y, cell.width, body, 'fill="#f6f5f0" stroke="#8b918b"'));
-      const inside = cabinetInside(cell.module, cell.width, body, shapeOf(cell.module), thickness2), put = ({ x, y, w, h }, attrs) => box2(cell.x + x, cell.y + y, w, h, attrs);
+      const inside = cabinetInside(cell.module, cell.width, body, shapeOf(cell.module), moduleThickness(cell.module, thickness2)), put = ({ x, y, w, h }, attrs) => box2(cell.x + x, cell.y + y, w, h, attrs);
       for (const panel of [...inside.panels, ...inside.partitions]) out.push(put(panel, 'fill="#d2d2d2" stroke="#3d4547" stroke-width=".6"'));
       for (const shelf of inside.shelves) out.push(put(shelf, 'data-part="shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
       for (const drawer of inside.drawers) out.push(put(drawer, 'data-part="drawer" fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));
@@ -4536,7 +4647,7 @@
   }
   function moduleGeometry(raw, project, drawerSlideSettings) {
     const m = normalizeModule(raw, 0, project.drawerSlideSystem);
-    const t = project.materialThickness_mm;
+    const board2 = Number(project.materialThickness_mm), t = moduleThickness(m, project);
     const { width_mm: w, height_mm: h } = m;
     const { items } = calculateBaseDetails({ ...project, modules: [{ ...m, qty: 1 }], customDetails: [] }, { drawerSlideSettings });
     const part = (name2) => items.find((item2) => item2.partName === name2);
@@ -4556,15 +4667,15 @@
       start = offset2;
     }
     openings.push([start, h - moduleLowerClearance(m, t)]);
-    const space = drawerSpace(m, t), section = sectionLayout(m, t)[drawerSectionIndex(m)];
+    const space = drawerSpace(m, board2), section = sectionLayout(m, t)[drawerSectionIndex(m)];
     const drawerOpenings = section?.marks.length && !section.error && !shelves2.length ? shelfOpeningsFromMarks(m, t, section.marks).map((o) => [o.start, o.end]) : openings;
     const drawers = [];
     let total = 0;
     for (const drawer of m.drawers) {
       const parts = calculateDrawerParts(space.width, drawer, project.drawerSlideSystem, drawerSlideSettings);
       const customSide = drawerSlideSettings?.[drawer.type === "low" ? "lowSideMm" : drawer.type === "medium" ? "mediumSideMm" : "highSideMm"];
-      const sideHeight = !parts.isBlumTandem && Number.isFinite(customSide) ? customSide : !parts.isBlumTandem && (drawer.type === DRAWER_TYPE_REAR_300 || drawer.rearHeight_mm) ? calculateDrawerParts(space.width, { ...drawer, rearHeight_mm: void 0, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + t : parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + t;
-      const height = parts.isBlumTandem ? sideHeight : Math.max(sideHeight, parts.rearHeight + t);
+      const sideHeight = !parts.isBlumTandem && Number.isFinite(customSide) ? customSide : !parts.isBlumTandem && (drawer.type === DRAWER_TYPE_REAR_300 || drawer.rearHeight_mm) ? calculateDrawerParts(space.width, { ...drawer, rearHeight_mm: void 0, type: drawer.type === DRAWER_TYPE_REAR_300 ? "high" : drawer.type }, project.drawerSlideSystem, drawerSlideSettings).rearHeight + board2 : parts.isBlumTandem ? parts.sideHeight : parts.rearHeight + board2;
+      const height = parts.isBlumTandem ? sideHeight : Math.max(sideHeight, parts.rearHeight + board2);
       total += drawer.qty;
       const count2 = Math.min(drawer.qty, Math.floor(h / Math.max(1, height)), 500);
       for (let i = 0; i < count2; i++) drawers.push({ parts, height, sideHeight });
@@ -4614,6 +4725,7 @@
       w,
       h,
       t,
+      board: board2,
       d,
       bottom,
       roof,
@@ -4636,7 +4748,7 @@
   }
   function renderModuleIsometric(raw, project, settings, detailed = false, { overview = false, showDepth = false } = {}) {
     const g = moduleGeometry(raw, project, settings);
-    const { m, w, h, t, d, bottom, rail, shelves: shelves2, drawers, legs } = g;
+    const { m, w, h, t, board: board2, d, bottom, rail, shelves: shelves2, drawers, legs } = g;
     const paint = modulePaint(project.moduleAppearance);
     const { ink, edge, paper, side, top: top2 } = paint;
     const ear = m.type === MODULE_TYPE_CHEBURASHKA ? m.cheburashkaEar_mm : 0;
@@ -4709,12 +4821,12 @@
       drawerLayers.push({ offset, draw: () => {
         const a = p.bottomWidth, b = p.bottomDepth, x = ox + (cw - a) / 2, y = 0, z = h - offset;
         const rear = p.rearWidth ?? p.frontBackWidth;
-        const wall = p.isBlumTandem ? t : Math.max(2, Math.min(14, (cw - 2 * t - a) / 2));
+        const wall = p.isBlumTandem ? board2 : Math.max(2, Math.min(14, (cw - 2 * board2 - a) / 2));
         const sx = p.isBlumTandem ? ox + (cw - rear) / 2 - wall : x - wall;
         const inside = cw - 2 * (sx - ox + wall);
         box2("drawer-side", sx, y, z, wall, b, sideHeight, paper, edge);
-        box2("drawer-bottom", sx + wall, y, z + (p.isBlumTandem ? 12 : 0), inside, b, t, edge);
-        box2("drawer-back", ox + (cw - rear) / 2, y + b - t, z + (p.isBlumTandem ? 29 : t), rear, t, p.rearHeight ?? p.frontBackHeight, paint.rear, edge);
+        box2("drawer-bottom", sx + wall, y, z + (p.isBlumTandem ? 12 : 0), inside, b, board2, edge);
+        box2("drawer-back", ox + (cw - rear) / 2, y + b - board2, z + (p.isBlumTandem ? 29 : board2), rear, board2, p.rearHeight ?? p.frontBackHeight, paint.rear, edge);
         box2("drawer-side", 2 * ox + cw - sx - wall, y, z, wall, b, sideHeight, paper, edge);
       } });
     });
@@ -5350,7 +5462,7 @@
 
   // src/ui/features/combina-blocks-editor.js
   var PARTS_MAX = 6;
-  var mm2 = (value) => String(round1(value)).replace(".", ",");
+  var mm3 = (value) => String(round1(value)).replace(".", ",");
   var blockWord = (n) => n % 10 === 1 && n % 100 !== 11 ? "\u0431\u043B\u043E\u043A" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "\u0431\u043B\u043E\u043A\u0430" : "\u0431\u043B\u043E\u043A\u043E\u0432";
   function splitSizes(total, count2, fixed = []) {
     const typed = Array.from({ length: count2 }, (_, i) => fixed[i] ?? null), free = typed.filter((v) => v === null).length;
@@ -5422,7 +5534,7 @@
       const next = valid ? addBoard(blocks, selected, board2.side, { ...board2, id: `p${n}`, key: `board:p${n}` }) : null;
       return { result: next && { blocks: next, keys: [`board:p${n}`] }, errors: next ? validateBlocks(next, thickness2) : [valid ? "\u0417\u0434\u0435\u0441\u044C \u0449\u0438\u0442 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F." : "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u043E\u043B\u0449\u0438\u043D\u0443 \u0438 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u0449\u0438\u0442\u0430."] };
     }
-    const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C." : `\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u043C: \u041B\u0414\u0421\u041F ${mm2(size)} \u043C\u043C.` : group.fronts?.outer.cut ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438." : "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043F\u043B\u0430\u043D\u043E\u043A. \u0412 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043F\u043E\u0439\u0434\u0451\u0442, \u0435\u0441\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0435\u0433\u043E \u0434\u043B\u044F \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.";
+    const boardHint = (b, size) => b.material === "body" ? Math.abs(size - bodyThickness) < 0.05 ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C." : `\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u043C: \u041B\u0414\u0421\u041F ${mm3(size)} \u043C\u043C.` : group.fronts?.outer.cut ? "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438." : "\u041F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u0438 \u043F\u043B\u0430\u043D\u043E\u043A. \u0412 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043F\u043E\u0439\u0434\u0451\u0442, \u0435\u0441\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0435\u0433\u043E \u0434\u043B\u044F \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u0430 \u0444\u0430\u0441\u0430\u0434\u043E\u0432.";
     const choice2 = (attr, value, label, on, disabled = false) => `<button type="button" ${attr}="${value}" aria-pressed="${on}"${disabled ? " disabled" : ""}>${label}</button>`;
     function splitResult() {
       if (!split2) return null;
@@ -5453,7 +5565,7 @@
       const items = chosen(), rect = selectionRect(blocks, selected);
       if (board2) {
         const flat = board2.side === "top" || board2.side === "bottom";
-        return `<h3>\u0429\u0438\u0442 ${mm2(flat ? rect.w : rect.h)} \u043C\u043C</h3>
+        return `<h3>\u0429\u0438\u0442 ${mm3(flat ? rect.w : rect.h)} \u043C\u043C</h3>
         <div class="vc-field"><span id="cb-side">\u0421 \u043A\u0430\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0431\u043B\u043E\u043A\u043E\u0432</span><div class="ds-counts cf-four" role="group" aria-labelledby="cb-side">${[["top", "\u0421\u0432\u0435\u0440\u0445\u0443"], ["bottom", "\u0421\u043D\u0438\u0437\u0443"], ["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"]].map(([v, l]) => choice2("data-cb-side", v, l, board2.side === v, v === "bottom" && isFloorBlock(rect))).join("")}</div></div>
         <div class="vc-dimensions cb-pair">${field2("board-thickness", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", board2.thickness)}${field2("board-depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", board2.depth)}</div>
         ${flat ? overFields(board2) : ""}
@@ -5463,7 +5575,7 @@
       }
       if (items.length === 1 && items[0].board) {
         const b = items[0], flat = b.board.dir === "h";
-        return `<h3>\u0429\u0438\u0442 ${flat ? "\u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439"} \xB7 ${mm2(flat ? b.w : b.h)} \u043C\u043C</h3>
+        return `<h3>\u0429\u0438\u0442 ${flat ? "\u0433\u043E\u0440\u0438\u0437\u043E\u043D\u0442\u0430\u043B\u044C\u043D\u044B\u0439" : "\u0432\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439"} \xB7 ${mm3(flat ? b.w : b.h)} \u043C\u043C</h3>
         <div class="vc-dimensions cb-pair">${field2(flat ? "slot-height" : "width", "\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C", flat ? b.h : b.w)}${field2("depth", "\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C", b.depth)}</div>
         ${flat ? overFields(b.board) : ""}
         ${boardFields({ ...b.board, align: b.align, depth: b.depth, thickness: flat ? b.h : b.w })}
@@ -5472,7 +5584,7 @@
       }
       if (split2) {
         const { sizes } = splitResult(), wide = split2.axis === "x";
-        return `<h3>\u0420\u0430\u0437\u0431\u0438\u0442\u044C ${mm2(wide ? rect.w : rect.h)} \u043C\u043C</h3>
+        return `<h3>\u0420\u0430\u0437\u0431\u0438\u0442\u044C ${mm3(wide ? rect.w : rect.h)} \u043C\u043C</h3>
         <div class="vc-toggle" role="group" aria-label="\u041A\u0430\u043A \u0440\u0430\u0437\u0431\u0438\u0442\u044C"><button type="button" data-cb-axis="x" aria-pressed="${wide}">\u041F\u043E \u0448\u0438\u0440\u0438\u043D\u0435</button><button type="button" data-cb-axis="y" aria-pressed="${!wide}">\u041F\u043E \u0432\u044B\u0441\u043E\u0442\u0435</button></div>
         <div class="ds-counts cb-counts" role="group" aria-label="\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0447\u0430\u0441\u0442\u0435\u0439">${Array.from({ length: PARTS_MAX - 1 }, (_, i) => `<button type="button" data-cb-count="${i + 2}" aria-pressed="${split2.count === i + 2}">${i + 2}</button>`).join("")}</div>
         <div class="cb-sizes">${sizes.map((_, i) => `<label class="vc-field"><span>${wide ? "\u0421\u043B\u0435\u0432\u0430" : "\u0421\u043D\u0438\u0437\u0443"} ${i + 1}<small data-cb-auto="${i}"></small></span><input type="number" inputmode="decimal" min="0.1" step="0.1" data-cb-part="${i}"></label>`).join("")}</div>
@@ -5482,7 +5594,7 @@
       if (!items.length) return `<h3>\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0431\u043B\u043E\u043A</h3><p class="vc-hint">\u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u043E\u0434\u0438\u043D \u0438\u043B\u0438 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0445 \u0431\u043B\u043E\u043A\u043E\u0432, \u0447\u0442\u043E\u0431\u044B \u043E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C \u0438\u0445 \u0438\u043B\u0438 \u0440\u0430\u0437\u0431\u0438\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E.</p>
       <div class="vc-dimensions cb-pair">${field2("total-width", "\u0428\u0438\u0440\u0438\u043D\u0430 \u0438\u0437\u0434\u0435\u043B\u0438\u044F, \u043C\u043C", layoutWidth(blocks))}${field2("total-height", "\u0412\u044B\u0441\u043E\u0442\u0430 \u043E\u0442 \u043F\u043E\u043B\u0430, \u043C\u043C", layoutHeight(blocks))}</div>`;
       const one = items.length === 1 ? items[0] : null;
-      const title = one ? `${one.empty ? "\u041F\u0440\u043E\u0451\u043C" : escapeHtml(one.id)} \xB7 ${mm2(one.w)} \xD7 ${mm2(blockBodyHeight(one))} \u043C\u043C` : `\u0412\u044B\u0431\u0440\u0430\u043D\u043E ${items.length} ${blockWord(items.length)}${rect ? ` \xB7 ${mm2(rect.w)} \xD7 ${mm2(rect.h)} \u043C\u043C` : ""}`;
+      const title = one ? `${one.empty ? "\u041F\u0440\u043E\u0451\u043C" : escapeHtml(one.id)} \xB7 ${mm3(one.w)} \xD7 ${mm3(blockBodyHeight(one))} \u043C\u043C` : `\u0412\u044B\u0431\u0440\u0430\u043D\u043E ${items.length} ${blockWord(items.length)}${rect ? ` \xB7 ${mm3(rect.w)} \xD7 ${mm3(rect.h)} \u043C\u043C` : ""}`;
       return `<h3>${title}</h3>
       ${rect ? "" : '<p class="vc-hint">\u0412\u043C\u0435\u0441\u0442\u0435 \u044D\u0442\u0438 \u0431\u043B\u043E\u043A\u0438 \u043D\u0435 \u0434\u0430\u044E\u0442 \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439 \u0438\u043B\u0438 \u0441\u043D\u0438\u043C\u0438\u0442\u0435 \u043B\u0438\u0448\u043D\u0438\u0439.</p>'}
       <div class="cb-actions">${button2("merge", "\u041E\u0431\u044A\u0435\u0434\u0438\u043D\u0438\u0442\u044C", { disabled: !rect || !!one })}${button2("split", "\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043D\u0430\u2026", { primary: true, disabled: !rect })}</div>
@@ -5499,12 +5611,12 @@
       return `<div class="vc-field"><span id="cb-color">\u0426\u0432\u0435\u0442</span><div class="cb-colors" role="group" aria-labelledby="cb-color">${BOARD_COLORS.map(([key, name2, paint = key]) => `<button type="button" data-cb-color="${key}" aria-pressed="${key === now}" aria-label="${name2}" title="${name2}" style="--swatch:${paint}"></button>`).join("")}<label class="cb-own-color${own ? " is-on" : ""}"><input type="color" data-cb-own-color value="${escapeHtml(own ? now : BOARD_COLORS[0][2])}"><span>\u0421\u0432\u043E\u0439</span></label></div></div>`;
     }
     function boardFields(b) {
-      return `<div class="ds-counts cf-four" role="group" aria-label="\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0449\u0438\u0442\u0430, \u043C\u043C">${TRIM_THICKNESSES.map((t) => choice2("data-cb-thickness", t, mm2(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice2("data-cb-thickness", "own", "\u0421\u0432\u043E\u044F", !TRIM_THICKNESSES.some((t) => Math.abs(b.thickness - t) < 0.05))}</div>
+      return `<div class="ds-counts cf-four" role="group" aria-label="\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0449\u0438\u0442\u0430, \u043C\u043C">${TRIM_THICKNESSES.map((t) => choice2("data-cb-thickness", t, mm3(t), Math.abs(b.thickness - t) < 0.05)).join("")}${choice2("data-cb-thickness", "own", "\u0421\u0432\u043E\u044F", !TRIM_THICKNESSES.some((t) => Math.abs(b.thickness - t) < 0.05))}</div>
       ${colorField(b)}
       <div class="vc-field"><span id="cb-material">\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><div class="vc-toggle" role="group" aria-labelledby="cb-material">${choice2("data-cb-material", "front", "\u041A\u0430\u043A \u0444\u0430\u0441\u0430\u0434\u044B", b.material !== "body")}${choice2("data-cb-material", "body", "\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441", b.material === "body")}</div></div>
       ${b.depth !== totalDepth() ? `<div class="vc-field"><span id="cb-board-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-board-align">${choice2("data-cb-align", "front", "\u041F\u043E \u043B\u0438\u0446\u0443", b.align !== "back")}${choice2("data-cb-align", "back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439", b.align === "back")}</div></div>` : ""}
-      ${b.depth > totalDepth() ? `<p class="vc-hint">\u0429\u0438\u0442 \u0433\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u043D\u0430 ${mm2(b.depth - totalDepth())} \u043C\u043C \u0438 \u0432\u044B\u0441\u0442\u0443\u043F\u0430\u0435\u0442 ${b.align === "back" ? "\u0432\u043F\u0435\u0440\u0451\u0434" : "\u043D\u0430\u0437\u0430\u0434, \u043A \u0441\u0442\u0435\u043D\u0435"}.</p>` : ""}
-      ${b.align === "back" && b.depth !== totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm2(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
+      ${b.depth > totalDepth() ? `<p class="vc-hint">\u0429\u0438\u0442 \u0433\u043B\u0443\u0431\u0436\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u043D\u0430 ${mm3(b.depth - totalDepth())} \u043C\u043C \u0438 \u0432\u044B\u0441\u0442\u0443\u043F\u0430\u0435\u0442 ${b.align === "back" ? "\u0432\u043F\u0435\u0440\u0451\u0434" : "\u043D\u0430\u0437\u0430\u0434, \u043A \u0441\u0442\u0435\u043D\u0435"}.</p>` : ""}
+      ${b.align === "back" && b.depth !== totalDepth() ? "" : `<label class="vc-check"><input type="checkbox" data-cb-flush${b.flush ? " checked" : ""}> \u0412\u0440\u043E\u0432\u0435\u043D\u044C \u0441 \u0444\u0430\u0441\u0430\u0434\u0430\u043C\u0438, +${mm3(frontThickness)} \u043C\u043C \u043A \u0433\u043B\u0443\u0431\u0438\u043D\u0435</label>`}`;
     }
     const sideTrim = combinaTrimEdges(group.trim);
     function overFields(b) {
@@ -5512,8 +5624,8 @@
       const wanted = sideTrim.left.width || sideTrim.right.width, covers = Math.abs(left - sideTrim.left.width) < 0.05 && Math.abs(right2 - sideTrim.right.width) < 0.05;
       const short = [["\u0441\u043B\u0435\u0432\u0430", left, sideTrim.left.width], ["\u0441\u043F\u0440\u0430\u0432\u0430", right2, sideTrim.right.width]].filter(([, over, need]) => over > 0 && over < need - 0.05);
       return `<div class="vc-dimensions cb-pair">${number3("over_left_mm", "\u0412\u044B\u0441\u0442\u0443\u043F \u0441\u043B\u0435\u0432\u0430, \u043C\u043C", left)}${number3("over_right_mm", "\u0412\u044B\u0441\u0442\u0443\u043F \u0441\u043F\u0440\u0430\u0432\u0430, \u043C\u043C", right2)}</div>
-      ${wanted && !covers ? button2("board-cover", `\u041D\u0430\u043A\u0440\u044B\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438: ${mm2(sideTrim.left.width)} \u0438 ${mm2(sideTrim.right.width)} \u043C\u043C`) : ""}
-      ${short.map(([side, , need]) => `<p class="vc-hint">\u0427\u0442\u043E\u0431\u044B \u043D\u0430\u043A\u0440\u044B\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0443 ${side}, \u043D\u0443\u0436\u043D\u043E ${mm2(need)} \u043C\u043C.</p>`).join("")}
+      ${wanted && !covers ? button2("board-cover", `\u041D\u0430\u043A\u0440\u044B\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438: ${mm3(sideTrim.left.width)} \u0438 ${mm3(sideTrim.right.width)} \u043C\u043C`) : ""}
+      ${short.map(([side, , need]) => `<p class="vc-hint">\u0427\u0442\u043E\u0431\u044B \u043D\u0430\u043A\u0440\u044B\u0442\u044C \u043F\u043B\u0430\u043D\u043A\u0443 ${side}, \u043D\u0443\u0436\u043D\u043E ${mm3(need)} \u043C\u043C.</p>`).join("")}
       ${wanted && (left || right2) ? '<p class="vc-hint">\u0423 \u043A\u0440\u0430\u044F \u0438\u0437\u0434\u0435\u043B\u0438\u044F \u0449\u0438\u0442 \u0434\u0435\u043B\u0438\u0442 \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u043B\u0430\u043D\u043A\u0443 \u043D\u0430 \u0432\u0435\u0440\u0445\u043D\u044E\u044E \u0438 \u043D\u0438\u0436\u043D\u044E\u044E. \u041A\u0430\u0436\u0434\u0430\u044F \u0431\u0435\u0440\u0451\u0442 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 \u0441\u0432\u043E\u0438\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432.</p>' : ""}`;
     }
     function editBoard(patch) {
@@ -5533,7 +5645,7 @@
       const depths = new Set(cabinets.map((b) => b.depth)), aligns = new Set(cabinets.map((b) => b.align)), total = Math.max(...blocks.filter((b) => !b.empty).map((b) => b.depth));
       const align = (value, label) => `<button type="button" data-cb-align="${value}" aria-pressed="${aligns.size === 1 && aligns.has(value)}">${label}</button>`;
       const setback = round1(total - cabinets[0].depth);
-      const hint = cabinets.every((b) => b.depth === total) ? `\u042D\u0442\u043E \u0441\u0430\u043C\u0430\u044F \u0431\u043E\u043B\u044C\u0448\u0430\u044F \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u0438, ${mm2(total)} \u043C\u043C. \u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u0432\u0438\u0434\u043D\u043E \u0443 \u0431\u043E\u043B\u0435\u0435 \u043C\u0435\u043B\u043A\u0438\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432.` : depths.size === 1 && aligns.size === 1 ? aligns.has("back") ? `\u0417\u0430\u0434\u043D\u0438\u0435 \u0441\u0442\u0435\u043D\u043A\u0438 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u043B\u0438\u0446\u043E \u0443\u0442\u043E\u043F\u043B\u0435\u043D\u043E \u043D\u0430 ${mm2(setback)} \u043C\u043C.` : `\u041B\u0438\u0446\u0430 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u0434\u043E \u0437\u0430\u0434\u043D\u0435\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438 ${mm2(setback)} \u043C\u043C.` : "";
+      const hint = cabinets.every((b) => b.depth === total) ? `\u042D\u0442\u043E \u0441\u0430\u043C\u0430\u044F \u0431\u043E\u043B\u044C\u0448\u0430\u044F \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0432 \u0438\u0437\u0434\u0435\u043B\u0438\u0438, ${mm3(total)} \u043C\u043C. \u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u0432\u0438\u0434\u043D\u043E \u0443 \u0431\u043E\u043B\u0435\u0435 \u043C\u0435\u043B\u043A\u0438\u0445 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432.` : depths.size === 1 && aligns.size === 1 ? aligns.has("back") ? `\u0417\u0430\u0434\u043D\u0438\u0435 \u0441\u0442\u0435\u043D\u043A\u0438 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u043B\u0438\u0446\u043E \u0443\u0442\u043E\u043F\u043B\u0435\u043D\u043E \u043D\u0430 ${mm3(setback)} \u043C\u043C.` : `\u041B\u0438\u0446\u0430 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438, \u0434\u043E \u0437\u0430\u0434\u043D\u0435\u0439 \u043F\u043B\u043E\u0441\u043A\u043E\u0441\u0442\u0438 ${mm3(setback)} \u043C\u043C.` : "";
       return `<div class="cb-depth"><label class="vc-field"><span>\u0413\u043B\u0443\u0431\u0438\u043D\u0430, \u043C\u043C</span><input type="number" inputmode="decimal" min="0.1" step="0.1" value="${depths.size === 1 ? cabinets[0].depth : ""}" placeholder="\u0440\u0430\u0437\u043D\u0430\u044F" data-cb-field="depth"></label>
       <div class="vc-field"><span id="cb-align">\u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0442\u044C</span><div class="vc-toggle" role="group" aria-labelledby="cb-align">${align("front", "\u041F\u043E \u043B\u0438\u0446\u0443")}${align("back", "\u041F\u043E \u0437\u0430\u0434\u043D\u0435\u0439")}</div></div></div>
       ${hint ? `<p class="vc-hint">${hint}</p>` : ""}`;
@@ -5542,7 +5654,7 @@
     function refresh() {
       const pending = splitResult() ?? boardResult(), shown = pending?.result?.blocks ?? blocks, errors = pending ? pending.errors : validateBlocks(blocks, thickness2);
       const preview = previewGroup(group, shown);
-      q("[data-cb-size]").textContent = `${group.name} \xB7 ${mm2(layoutWidth(shown))} \xD7 ${mm2(layoutHeight(shown))} \xD7 ${mm2(combinaDepth(preview))} \u043C\u043C${round1(preview.width) < combinaOuterDimensions(preview).width ? ` \xB7 \u0441\u043E \u0449\u0438\u0442\u043E\u043C ${mm2(combinaOuterDimensions(preview).width)} \u043C\u043C` : ""}`;
+      q("[data-cb-size]").textContent = `${group.name} \xB7 ${mm3(layoutWidth(shown))} \xD7 ${mm3(layoutHeight(shown))} \xD7 ${mm3(combinaDepth(preview))} \u043C\u043C${round1(preview.width) < combinaOuterDimensions(preview).width ? ` \xB7 \u0441\u043E \u0449\u0438\u0442\u043E\u043C ${mm3(combinaOuterDimensions(preview).width)} \u043C\u043C` : ""}`;
       const selection = new Set(pending?.result?.keys ?? selected);
       q("[data-cb-preview]").innerHTML = view === "3d" && renderIsometric ? renderIsometric(preview, selection) : renderCombinaSvg(preview, { thickness: thickness2, selection });
       dialog.querySelectorAll("[data-cb-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cbView === view)));
@@ -5798,18 +5910,18 @@
   // src/ui/features/combina-fronts-wizard.js
   var KINDS = [[null, "\u0411\u0435\u0437 \u0444\u0430\u0441\u0430\u0434\u0430"], ["doors", "\u0414\u0432\u0435\u0440\u0438"], ["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"], ["joined", "\u0414\u0432\u0435\u0440\u044C \u0441\u0432\u0435\u0440\u0445\u0443"]];
   var DRAWERS_MAX = 5;
-  var mm3 = (value) => String(round1(value)).replace(".", ",");
+  var mm4 = (value) => String(round1(value)).replace(".", ",");
   var issues = (items, className) => items.length ? `<ul class="${className}">${items.map((item2) => `<li><b>${escapeHtml(item2.moduleId)}:</b> ${escapeHtml(item2.text)}</li>`).join("")}</ul>` : "";
   var unique = (items) => [...new Map(items.map((item2) => [`${item2.moduleId}|${item2.text}`, item2])).values()];
   function renderFrontPartsTable({ rows, problems = [], notes = [], hinges = [] }, { pdf = false } = {}) {
     if (!rows.length && !problems.length) return "";
-    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm3(row.width_mm)} \xD7 ${mm3(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
+    const body = rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${mm4(row.width_mm)} \xD7 ${mm4(row.height_mm)}</td><td>${row.qty}</td><td>${escapeHtml(row.material)}</td><td>${escapeHtml(row.modules.join(", "))}</td></tr>`).join("");
     const table = `<table class="${pdf ? "pdf-table" : "front-parts-table"}"><thead><tr><th>\u0414\u0435\u0442\u0430\u043B\u044C</th><th>\u0428\u0438\u0440\u0438\u043D\u0430 \xD7 \u0432\u044B\u0441\u043E\u0442\u0430, \u043C\u043C</th><th>\u0428\u0442.</th><th>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</th><th>\u041A\u043E\u0440\u043F\u0443\u0441</th></tr></thead><tbody>${body}</tbody></table>`;
     const hingeList = hinges.length ? `<p class="${pdf ? "pdf-footer-note" : "combina-note"}">${hinges.map((row) => `${escapeHtml(row.name)}: ${row.qty} \u0448\u0442.`).join("<br>")}</p>` : "";
     const list = hingeList + issues(unique(problems), "front-issues is-error") + issues(unique(notes), "front-issues");
     if (pdf) return `${table}${list}<p class="pdf-footer-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p>`;
     const count2 = rows.reduce((sum, row) => sum + row.qty, 0);
-    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => ["board", "trim"].includes(row.scope)) && !problems.length ? "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
+    return `<details class="front-parts"${problems.length ? " open" : ""}><summary>${rows.every((row) => ["board", "trim", "module"].includes(row.scope)) && !problems.length ? rows.some((row) => row.scope === "module") ? "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438" : "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B" : "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438"} \xB7 ${count2} \u0448\u0442.</summary><div class="front-parts-scroll">${table}</div>${list}<p class="combina-note">\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.</p></details>`;
   }
   function openCombinaFrontsWizard({ documentRef = document, group, project, settings, onApply, onEditBreakdown, moduleId = "", kind = "", trimByDefault = true } = {}) {
     documentRef.querySelector(".combina-fronts-dialog")?.remove();
@@ -5831,7 +5943,7 @@
     dialog.className = "visual-create-dialog drawer-set-dialog combina-fronts-dialog";
     dialog.setAttribute("aria-labelledby", "combina-fronts-title");
     dialog.innerHTML = `<form class="visual-create-form" novalidate>
-    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</h2><p>${escapeHtml(group.name)} \xB7 ${mm3(group.width)} \xD7 ${mm3(group.height)} \u043C\u043C</p></div>
+    <header class="visual-create-head"><div><h2 id="combina-fronts-title">\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B</h2><p>${escapeHtml(group.name)} \xB7 ${mm4(group.width)} \xD7 ${mm4(group.height)} \u043C\u043C</p></div>
       <button class="vc-close" type="button" data-cf-close aria-label="\u0417\u0430\u043A\u0440\u044B\u0442\u044C">\xD7</button></header>
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
@@ -5859,7 +5971,7 @@
       const openings = drawerSetOpenings(module, project), scope = item2.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
       q("[data-cf-cell]").innerHTML = `<div class="cf-cell">
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index ? "" : " disabled"}>\u2039</button>
-        <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm3(cell.width)} \xD7 ${mm3(module.height_mm)} \u043C\u043C</small></div>
+        <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm4(cell.width)} \xD7 ${mm4(module.height_mm)} \u043C\u043C</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index < cells.length - 1 ? "" : " disabled"}>\u203A</button></div>
       <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind2]) => kind2 !== "joined" || above).map(([kind2, label]) => press("data-cf-kind", kind2 ?? "", label, item2.kind === kind2, !drawersOk && (kind2 === "drawers" || kind2 === "mixed"))).join("")}</div></div>
       ${item2.kind === "joined" ? '<p class="vc-hint">\u042D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u043E\u0435\u0442 \u0434\u0432\u0435\u0440\u044C \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0441\u0442\u043E\u0438\u0442 \u0432\u044B\u0448\u0435.</p>' : ""}
@@ -5870,7 +5982,7 @@
       ${drawers ? `<div class="vc-field"><span id="cf-drawers">\u0421\u043A\u043E\u043B\u044C\u043A\u043E \u044F\u0449\u0438\u043A\u043E\u0432</span><div class="ds-counts" role="group" aria-labelledby="cf-drawers">${Array.from({ length: DRAWERS_MAX }, (_, i) => press("data-cf-drawers", i + 1, i + 1, count2 === i + 1)).join("")}</div></div>
         <div class="ds-heights">${item2.rows.map((row, i) => `<label class="vc-field"><span>${row.guide ? `\u0424\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${item2.rows.slice(0, i + 1).filter((r) => r.guide).length}` : i ? "\u0413\u043B\u0443\u0445\u043E\u0439 \u0444\u0430\u0441\u0430\u0434" : "\u0414\u0432\u0435\u0440\u044C"}<small data-cf-auto="${i}"></small></span><input type="number" min="0.1" step="0.1" data-cf-height="${i}"></label>`).join("")}</div>` : ""}
       ${!drawers && drawersOk ? `<div class="vc-field"><span id="cf-inner">\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u044F\u0449\u0438\u043A\u0438 \u0437\u0430 \u0434\u0432\u0435\u0440\u044C\u044E</span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-inner">${Array.from({ length: DRAWERS_MAX + 1 }, (_, i) => press("data-cf-inner", i, i || "\u041D\u0435\u0442", innerCount === i)).join("")}</div></div>
-        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm3(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
+        ${innerCount && openings.length > 1 ? `<label class="vc-field"><span>\u0412 \u043A\u0430\u043A\u043E\u043C \u043F\u0440\u043E\u0451\u043C\u0435</span><select data-cf-opening>${openings.map((o) => `<option value="${o.index}"${o.index === scope ? " selected" : ""}>\u041F\u0440\u043E\u0451\u043C ${o.index + 1} \u0441\u0432\u0435\u0440\u0445\u0443 \xB7 ${mm4(o.clearance)} \u043C\u043C</option>`).join("")}</select></label>` : ""}
         ${item2.inner?.count ? `<div class="ds-gaps">${[["top", "\u041D\u0430\u0434 \u0432\u0435\u0440\u0445\u043D\u0438\u043C"], ["gap", "\u041C\u0435\u0436\u0434\u0443"], ["bottom", "\u041F\u043E\u0434 \u043D\u0438\u0436\u043D\u0438\u043C"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" step="0.1" value="${item2.inner.gaps[key]}" data-cf-inner-gap="${key}"></label>`).join("")}</div>` : ""}` : ""}
       ${askOffset && (drawers || item2.inner?.count) ? `<div class="ds-offsets"><label class="vc-field"><span>\u041E\u0441\u044C \u043E\u0442 \u043D\u0438\u0437\u0430 \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.next ?? ""}" data-cf-offset="next"></label><label class="vc-field"><span>\u0423 \u043D\u0438\u0436\u043D\u0435\u0433\u043E \u0444\u0430\u0441\u0430\u0434\u0430, \u043C\u043C</span><input type="number" min="0.1" step="0.1" value="${offsets.last ?? ""}" data-cf-offset="last"></label><p class="vc-hint">\u0414\u043B\u044F \u044D\u0442\u043E\u0439 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u043E\u0442\u0441\u0442\u0443\u043F\u044B \u0438\u0437 \u0447\u0435\u0440\u0442\u0435\u0436\u0430 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0435\u0439.</p></div>` : ""}
     </div>`;
@@ -5885,13 +5997,13 @@
         <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><input type="text" maxlength="60" value="${escapeHtml(outer.name)}" data-cf-name="outer"></label>${thicknessField("outer", outer.thickness_mm)}
         <label class="vc-field"><span>\u0426\u0435\u043D\u0442\u0440 \u0447\u0430\u0448\u043A\u0438 \u043F\u0435\u0442\u043B\u0438 \u043E\u0442 \u043A\u0440\u0430\u044F, \u043C\u043C</span><input type="number" min="19" max="30" step="0.5" value="${draft.settings.cup_mm}" data-cf-cup></label>${cut("outer", outer.cut)}</fieldset>
       <fieldset class="trim-side"><legend>\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B \u044F\u0449\u0438\u043A\u043E\u0432</legend>
-        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm3(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="vc-field"><span>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B</span><select data-cf-inner-mode>${[["body", `\u041A\u0430\u043A \u043A\u043E\u0440\u043F\u0443\u0441 \xB7 \u041B\u0414\u0421\u041F ${mm4(project.materialThickness_mm)} \u043C\u043C`], ["outer", "\u041A\u0430\u043A \u0432\u043D\u0435\u0448\u043D\u0438\u0435 \u0444\u0430\u0441\u0430\u0434\u044B"], ["own", "\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439"]].map(([mode, label]) => `<option value="${mode}"${mode === inner.mode ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         ${inner.mode === "own" ? `<label class="vc-field"><span>\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435</span><input type="text" maxlength="60" value="${escapeHtml(inner.name)}" data-cf-name="inner"></label>${thicknessField("inner", inner.thickness_mm)}${cut("inner", inner.cut)}` : inner.mode === "body" ? '<p class="vc-hint">\u041F\u043E\u043F\u0430\u0434\u0443\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u043C.</p>' : ""}</fieldset>`;
     }
     function update() {
       const { settings: rules } = draft;
-      q("[data-cf-material-title]").textContent = `${mm3(rules.outer.thickness_mm)} \u043C\u043C`;
-      q("[data-cf-gap-title]").textContent = `${mm3(rules.gap_mm)} \u043C\u043C`;
+      q("[data-cf-material-title]").textContent = `${mm4(rules.outer.thickness_mm)} \u043C\u043C`;
+      q("[data-cf-gap-title]").textContent = `${mm4(rules.gap_mm)} \u043C\u043C`;
       const wantsOffsets = askOffset && Object.values(draft.cells).some((cell) => cell.kind === "drawers" || cell.kind === "mixed" || cell.inner?.count);
       result = buildCombinaFronts(project, group.id, draft, settings, {
         idPrefix,
@@ -6122,12 +6234,12 @@
   }
 
   // src/ui/features/fronts-page.js
-  var mm4 = (value) => String(round1(value)).replace(".", ",");
+  var mm5 = (value) => String(round1(value)).replace(".", ",");
   var SIDE_TEXT = { ear: "\u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0441\u0442\u0435\u043D\u043A\u0430 \u0446\u0435\u043B\u0438\u043A\u043E\u043C" };
   function describeTrim(group) {
     const { left, right: right2, top: top2 } = combinaTrimEdges(group.trim), parts = [];
-    for (const [label, side] of [["\u0441\u043B\u0435\u0432\u0430", left], ["\u0441\u043F\u0440\u0430\u0432\u0430", right2]]) if (side.width) parts.push(`${label} ${SIDE_TEXT[side.type]} ${mm4(side.size_mm ?? side.width)} \u043C\u043C`);
-    if (top2) parts.push(`\u0441\u0432\u0435\u0440\u0445\u0443 ${mm4(top2)} \u043C\u043C`);
+    for (const [label, side] of [["\u0441\u043B\u0435\u0432\u0430", left], ["\u0441\u043F\u0440\u0430\u0432\u0430", right2]]) if (side.width) parts.push(`${label} ${SIDE_TEXT[side.type]} ${mm5(side.size_mm ?? side.width)} \u043C\u043C`);
+    if (top2) parts.push(`\u0441\u0432\u0435\u0440\u0445\u0443 ${mm5(top2)} \u043C\u043C`);
     return parts.length ? parts.join(", ") : "\u0421\u0435\u0439\u0447\u0430\u0441 \u043F\u043B\u0430\u043D\u043E\u043A \u043D\u0435\u0442";
   }
   function describeBoards(group) {
@@ -6139,14 +6251,14 @@
     const action = (name2, group, title, note, primary = false) => `<button type="button" class="button ${primary ? "button-primary" : "button-light"}" data-fronts-action="${name2}" data-group="${escapeHtml(group.id)}"><span>${title}</span><small>${escapeHtml(note)}</small></button>`;
     host.innerHTML = groups2.map((group) => {
       const outer = combinaOuterDimensions(group), wider = outer.width !== group.width || outer.height !== group.height;
-      return `<article class="fronts-card" data-fronts-group="${escapeHtml(group.id)}"><header><h2>${escapeHtml(group.name)}</h2><small>${mm4(group.width)} \xD7 ${mm4(group.height)} \xD7 ${mm4(combinaDepth(group))} \u043C\u043C${wider ? ` \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm4(outer.width)} \xD7 ${mm4(outer.height)} \u043C\u043C` : ""}</small></header>
+      return `<article class="fronts-card" data-fronts-group="${escapeHtml(group.id)}"><header><h2>${escapeHtml(group.name)}</h2><small>${mm5(group.width)} \xD7 ${mm5(group.height)} \xD7 ${mm5(combinaDepth(group))} \u043C\u043C${wider ? ` \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm5(outer.width)} \xD7 ${mm5(outer.height)} \u043C\u043C` : ""}</small></header>
       <div class="fronts-card-drawing">${renderDrawing(group)}</div>
       <div class="fronts-card-actions">${action("fronts", group, "\u0414\u0432\u0435\u0440\u0438 \u0438 \u0444\u0430\u0441\u0430\u0434\u044B", group.fronts ? "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C. \u041C\u043E\u0436\u043D\u043E \u043D\u0430\u0436\u0430\u0442\u044C \u043D\u0430 \u043A\u043E\u0440\u043F\u0443\u0441 \u043D\u0430 \u0441\u0445\u0435\u043C\u0435" : "\u041F\u043E\u043A\u0430 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u044B", true)}
         ${action("trim", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u043D\u043A\u0438", describeTrim(group))}${action("boards", group, "\u0429\u0438\u0442\u044B", describeBoards(group))}
-        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${group.fronts || group.boards || group.trim?.enabled ? action("cover", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 \u0438 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430", "\u0427\u0435\u0440\u0442\u0435\u0436\u0438 \u043D\u0430 \u04104, \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043B\u0438\u0441\u0442\u0430, \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
+        ${group.fronts ? action("sheet", group, "\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0438 \u043F\u0435\u0442\u043B\u0438 \u0434\u043B\u044F \u043F\u0435\u0447\u0430\u0442\u0438") : ""}${group.fronts || group.boards || group.trim?.enabled || group.modules.some(isFrontMaterial) ? action("cover", group, "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438 \u0438 \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430", "\u0427\u0435\u0440\u0442\u0435\u0436\u0438 \u043D\u0430 \u04104, \u0440\u0430\u0441\u043A\u0440\u043E\u0439 \u043B\u0438\u0441\u0442\u0430, \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u0430") : ""}${action("picture", group, "\u041A\u0430\u0440\u0442\u0438\u043D\u043A\u0430", "3D \u0438\u043B\u0438 \u0432\u0438\u0434 \u0441\u043F\u0435\u0440\u0435\u0434\u0438")}</div>
       ${renderTable(group)}</article>`;
     }).join("") + (standalone.length ? `<article class="fronts-card"><header><h2>\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0435 \u0448\u043A\u0430\u0444\u044B</h2><small>\u041F\u043E\u0441\u043B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0434\u0432\u0435\u0440\u0435\u0439 \u0448\u043A\u0430\u0444 \u0441\u0442\u0430\u043D\u0435\u0442 \u0438\u0437\u0434\u0435\u043B\u0438\u0435\u043C, \u0438 \u0443 \u043D\u0435\u0433\u043E \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043B\u0430\u043D\u043A\u0438.</small></header>
-      <div style="grid-column:1/-1">${standalone.map((m) => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> \xB7 ${mm4(m.width_mm)} \xD7 ${mm4(m.height_mm)} \xD7 ${mm4(m.depth_mm)} \u043C\u043C</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">\u0414\u0432\u0435\u0440\u0438</button></div>`).join("")}</div></article>` : "") + (groups2.length || standalone.length ? "" : '<article class="fronts-card"><header><h2>\u041F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C</h2><small>\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435, \u0438 \u0437\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0435\u0433\u043E \u0434\u0432\u0435\u0440\u0438, \u043F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B.</small></header><div class="fronts-card-actions"><button type="button" class="button button-primary" data-fronts-create>\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435</button></div></article>');
+      <div style="grid-column:1/-1">${standalone.map((m) => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> \xB7 ${mm5(m.width_mm)} \xD7 ${mm5(m.height_mm)} \xD7 ${mm5(m.depth_mm)} \u043C\u043C</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">\u0414\u0432\u0435\u0440\u0438</button></div>`).join("")}</div></article>` : "") + (groups2.length || standalone.length ? "" : '<article class="fronts-card"><header><h2>\u041F\u043E\u043A\u0430 \u043D\u0435\u0447\u0435\u0433\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0442\u044C</h2><small>\u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u0435, \u0438 \u0437\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0435\u0433\u043E \u0434\u0432\u0435\u0440\u0438, \u043F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B.</small></header><div class="fronts-card-actions"><button type="button" class="button button-primary" data-fronts-create>\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438\u0437\u0434\u0435\u043B\u0438\u0435</button></div></article>');
     host.querySelectorAll("[data-fronts-action]").forEach((button2) => button2.addEventListener("click", () => callbacks[button2.dataset.frontsAction](button2.dataset.group)));
     host.querySelectorAll("[data-fronts-doors]").forEach((button2) => button2.addEventListener("click", () => callbacks.doors(button2.dataset.frontsDoors)));
     host.querySelector("[data-fronts-create]")?.addEventListener("click", () => callbacks.create());
@@ -6163,7 +6275,7 @@
   }
 
   // src/ui/features/combina-trim-dialog.js
-  var mm5 = (value) => String(round1(value)).replace(".", ",");
+  var mm6 = (value) => String(round1(value)).replace(".", ",");
   function openCombinaTrim({ documentRef = document, group, renderDrawing, onApply, onEditBreakdown } = {}) {
     documentRef.querySelector(".combina-trim-dialog")?.remove();
     const thickness2 = boardFrontThickness(group), opening = group.dimensionMode === "opening", previousFocus = documentRef.activeElement;
@@ -6182,7 +6294,7 @@
     }
     function preview() {
       const next = { ...group, trim: sanitizeCombinaTrim(trim) }, outer = combinaOuterDimensions(next);
-      q("[data-ct-size]").textContent = `${group.name} \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm5(outer.width)} \xD7 ${mm5(outer.height)} \u043C\u043C`;
+      q("[data-ct-size]").textContent = `${group.name} \xB7 \u0441\u043D\u0430\u0440\u0443\u0436\u0438 ${mm6(outer.width)} \xD7 ${mm6(outer.height)} \u043C\u043C`;
       q("[data-ct-preview]").innerHTML = renderDrawing(next);
     }
     const onField = (event) => {
@@ -6238,9 +6350,9 @@
   var RED = "#c0392b";
   var f = (value) => Math.round(value * 100) / 100;
   var sheetNumber = (value, unit) => String(Math.round((unit === "mm" ? value : value / 10) * 100) / 100).replace(".", ",");
-  var LETTERS = { trim: "\u041F", board: "\u0429" };
+  var LETTERS = { trim: "\u041F", board: "\u0429", module: "\u041A" };
   function frontSheetItems(parts, skip = [], grains = {}) {
-    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0 }, off = new Set(skip);
+    const items = /* @__PURE__ */ new Map(), counts = { \u0424: 0, \u041F: 0, \u0429: 0, \u041A: 0 }, off = new Set(skip);
     for (const part of parts) {
       const marks = part.hinge?.marks ?? [], issues2 = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
       const name2 = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
@@ -6386,7 +6498,7 @@
       out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * 0.35, item2.code, { size: f(size), weight: 700 }));
     }
     for (const item2 of items) for (const { kind, ...at } of item2.places) {
-      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser";
+      const px2 = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser" || kind === "module";
       out.push(`<rect x="${f(px2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
       const [tx, ty, anchor] = kind === "left" ? [px2 - 1, py + ph / 2, "end"] : kind === "right" ? [px2 + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px2 + pw / 2, py - 1.7, "middle"] : [px2 + pw / 2, py + ph / 2, "middle"];
       if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
@@ -6440,7 +6552,7 @@
   var BLUE2 = "#1583b8";
   var AREA2 = { x: M2 + 4, y: M2 + HEAD2 + 4, w: W2 - 2 * M2 - 8, h: H2 - 2 * M2 - HEAD2 - 12 };
   var f2 = (value) => Math.round(value * 100) / 100;
-  var mm6 = (value) => sheetNumber(value, "mm");
+  var mm7 = (value) => sheetNumber(value, "mm");
   var svg = (w, h, label, body) => `<svg class="fronts-sheet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(label)}" font-family="Arial, sans-serif" stroke-linecap="round"><rect width="${w}" height="${h}" fill="#fff"/><g stroke="none" fill="none">${body.join("")}</g></svg>`;
   var frame2 = (w, h) => `<rect x="${M2}" y="${M2}" width="${w - 2 * M2}" height="${h - 2 * M2}" fill="none" stroke="#111" stroke-width=".5"/>`;
   function coverItems(group, project, slideSettings, value = group.cover) {
@@ -6479,14 +6591,14 @@
         text(M2 + 4, M2 + 9, cutText([project.projectName, group.name].filter(Boolean).join(" \xB7 "), 62), { anchor: "start", size: 5.5, weight: 700 }),
         text(M2 + 4, M2 + 17, cutText(material, 70), { anchor: "start", size: 4.4 }),
         text(w - M2 - 4, M2 + 9, `\u041B\u0438\u0441\u0442 ${index + 1} \u0438\u0437 ${sheets.length}`, { anchor: "end", size: 5, weight: 700 }),
-        text(w - M2 - 4, M2 + 17, `${mm6(settings.length_mm)} \xD7 ${mm6(settings.width_mm)} \u043C\u043C \xB7 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 ${mm6(utilization)}%`, { anchor: "end", size: 4 }),
+        text(w - M2 - 4, M2 + 17, `${mm7(settings.length_mm)} \xD7 ${mm7(settings.width_mm)} \u043C\u043C \xB7 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 ${mm7(utilization)}%`, { anchor: "end", size: 4 }),
         `<rect data-cut-sheet="true" x="${f2(ox)}" y="${f2(oy)}" width="${f2(sw)}" height="${f2(sh)}" fill="#eceae4" stroke="#111" stroke-width=".4"/>`,
         ...edge ? [`<rect x="${f2(ox + edge)}" y="${f2(oy + edge)}" width="${f2(sw - 2 * edge)}" height="${f2(sh - 2 * edge)}" fill="none" stroke="#999" stroke-width=".15" stroke-dasharray="1.5 1"/>`] : []
       ];
       for (const { item: item2, x, y, w: a, h: b, grain } of pieces) {
         const px2 = ox + x * k, py = oy + y * k, pw = a * k, ph = b * k, cx = px2 + pw / 2, cy = py + ph / 2;
         out.push(`<rect data-cut-piece="${item2.code}" x="${f2(px2)}" y="${f2(py)}" width="${f2(pw)}" height="${f2(ph)}" fill="#fff" stroke="#111" stroke-width=".25"/>`);
-        const value = `${item2.code} \xB7 ${mm6(a)} \xD7 ${mm6(b)}`, turn = ph > pw, length = turn ? ph : pw, across = turn ? pw : ph;
+        const value = `${item2.code} \xB7 ${mm7(a)} \xD7 ${mm7(b)}`, turn = ph > pw, length = turn ? ph : pw, across = turn ? pw : ph;
         const size = Math.min(3.6, across * 0.7, length * 0.94 / textWidth(value, 1));
         if (size >= 1.1) out.push(text(turn ? cx + size * 0.35 : cx, turn ? cy : cy + size * 0.35, value, { size: f2(size), weight: 700, turn }));
         if (grain && Math.min(pw, ph) > 12) for (const i of [0, 1, 2]) out.push(grain === "x" ? line(px2 + 2, py + 2 + i * 1.1, px2 + 8, py + 2 + i * 1.1, { color: BLUE2, width: 0.25 }) : line(px2 + 2 + i * 1.1, py + 2, px2 + 2 + i * 1.1, py + 8, { color: BLUE2, width: 0.25 }));
@@ -6497,7 +6609,7 @@
         line(ox + 13.5, below - 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
         line(ox + 13.5, below + 1.2, ox + 16, below, { color: BLUE2, width: 0.4 }),
         text(ox + 19, below + 1.2, `\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u043B\u0438\u0441\u0442\u0430. ${settings.rotate ? "\u041F\u043E\u0432\u043E\u0440\u043E\u0442 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D." : "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u0435\u0436\u0430\u0442 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u043E\u0439 \u0432\u0434\u043E\u043B\u044C \u043B\u0438\u0441\u0442\u0430."}`, { anchor: "start", size: 3.2, fill: BLUE2 }),
-        text(M2 + 4, h - M2 - 2.5, `\u041F\u0440\u043E\u043F\u0438\u043B ${mm6(settings.kerf_mm)} \u043C\u043C, \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043A\u0440\u0430\u044F ${mm6(settings.edge_mm)} \u043C\u043C. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.`, { anchor: "start", size: 2.8, fill: "#555" })
+        text(M2 + 4, h - M2 - 2.5, `\u041F\u0440\u043E\u043F\u0438\u043B ${mm7(settings.kerf_mm)} \u043C\u043C, \u043E\u0442\u0441\u0442\u0443\u043F \u043E\u0442 \u043A\u0440\u0430\u044F ${mm7(settings.edge_mm)} \u043C\u043C. \u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0433\u043E\u0442\u043E\u0432\u044B\u0445 \u0434\u0435\u0442\u0430\u043B\u0435\u0439, \u043A\u0440\u043E\u043C\u043A\u0430 \u043D\u0435 \u0432\u044B\u0447\u0442\u0435\u043D\u0430.`, { anchor: "start", size: 2.8, fill: "#555" })
       );
       return svg(w, h, `\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 ${material}, \u043B\u0438\u0441\u0442 ${index + 1}`, out);
     }));
@@ -6517,7 +6629,7 @@
   }
 
   // src/ui/features/cover-sheet-dialog.js
-  var mm7 = (value) => sheetNumber(value, "mm");
+  var mm8 = (value) => sheetNumber(value, "mm");
   var TABS = [["parts", "\u0414\u0435\u0442\u0430\u043B\u0438 \u043D\u0430 \u04104"], ["layout", "\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 \u043D\u0430 \u043B\u0438\u0441\u0442\u0435"]];
   function openCoverSheet({ documentRef = document, group, project, settings, onPrint, onSave } = {}) {
     documentRef.querySelector(".cover-sheet-dialog")?.remove();
@@ -6565,7 +6677,7 @@
     function renderGrains() {
       q("[data-cv-grains]").innerHTML = shown().map((item2, index) => {
         const long = item2.w >= item2.h ? "x" : "y", now = item2.grain === null ? "any" : item2.grain === long ? "long" : "short";
-        return `<label class="cover-grain"><span><b>${item2.code} \xB7 ${mm7(item2.w)} \xD7 ${mm7(item2.h)}</b> \xB7 ${item2.qty} \u0448\u0442.<br><small>${escapeHtml(item2.name)}</small></span><select data-cv-grain="${index}">${[["long", "\u0412\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["short", "\u0412\u0434\u043E\u043B\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["any", "\u0411\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+        return `<label class="cover-grain"><span><b>${item2.code} \xB7 ${mm8(item2.w)} \xD7 ${mm8(item2.h)}</b> \xB7 ${item2.qty} \u0448\u0442.<br><small>${escapeHtml(item2.name)}</small></span><select data-cv-grain="${index}">${[["long", "\u0412\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["short", "\u0412\u0434\u043E\u043B\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u044B"], ["any", "\u0411\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F"]].map(([value, label]) => `<option value="${value}"${value === now ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
       }).join("");
     }
     function render() {
@@ -6575,7 +6687,7 @@
       q("[data-cv-layout-fields]").hidden = tab !== "layout";
       q("[data-cv-own]").hidden = !own;
       q("[data-cv-rotate-hint]").textContent = draft.rotate ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u043E\u0436\u0430\u0442\u0441\u044F \u043A\u0430\u043A \u043F\u043B\u043E\u0442\u043D\u0435\u0435, \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B \u043D\u0435 \u0443\u0447\u0438\u0442\u044B\u0432\u0430\u0435\u0442\u0441\u044F." : "\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0438\u0434\u0451\u0442 \u0432\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u044B \u043B\u0438\u0441\u0442\u0430. \u0414\u0435\u0442\u0430\u043B\u0438 \u0431\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u044C.";
-      q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm7(draft.length_mm)} \xD7 ${mm7(draft.width_mm)}: ${sheets}`;
+      q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm8(draft.length_mm)} \xD7 ${mm8(draft.width_mm)}: ${sheets}`;
       const warning = q("[data-cv-warning]");
       warning.hidden = !problem;
       warning.textContent = problem;
@@ -6732,8 +6844,8 @@
   }
 
   // src/renderers/combina-side-svg.js
-  var mm8 = (value) => String(round1(value)).replace(".", ",");
-  function renderCombinaSideSvg(group, { thickness: thickness2 = 17, geometry = null, from = "right" } = {}) {
+  var mm9 = (value) => String(round1(value)).replace(".", ",");
+  function renderCombinaSideSvg(group, { thickness: projectThickness = 17, geometry = null, from = "right" } = {}) {
     const W3 = Number(group?.width), H3 = Number(group?.height), depth = Number(group?.depth);
     if (!(W3 > 0 && H3 > 0 && depth > 0)) return "";
     const extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height), right2 = from !== "left";
@@ -6785,7 +6897,7 @@
     for (const solid of solids) {
       out.push(rect(solid.z1, solid.z2, solid.y, solid.h, `${solid.attrs} stroke-width=".8"`));
       if (!solid.inside) continue;
-      const { cell, setback, far, body } = solid.inside, { module } = cell, base = Number(cell.base_mm) || 0, deep = far - setback;
+      const { cell, setback, far, body } = solid.inside, { module } = cell, thickness2 = moduleThickness(module, projectThickness), base = Number(cell.base_mm) || 0, deep = far - setback;
       if (base) {
         const a2 = Math.min(hasOpenBottom(module) && base !== 100 ? thickness2 : 36, deep / 3);
         for (const z of [setback + Math.min(40, deep / 3), far - Math.min(80, deep / 3)]) out.push(base === 100 ? renderAdjustableLegFront(px2(z), py(cell.y + body + base), base * scale, Math.min(55, deep / 3) * scale) : rect(z - a2 / 2, z + a2 / 2, cell.y + body, base, 'fill="#303536" stroke="none"'));
@@ -6807,17 +6919,17 @@
         const y = cell.y + at - thickness2 / 2;
         for (const [a2, b2] of visibleAt(solid, y, closer)) hidden.push(`<path data-part="hidden-shelf" d="M${px2(a2)} ${py(y)}H${px2(b2)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
       }
-      const text3 = `${mm8(deep)} \xD7 ${mm8(body)}`;
+      const text3 = `${mm9(deep)} \xD7 ${mm9(body)}`;
       const best = bands.map((b2) => ({ ...b2, font: Math.min(14, (b2.b - b2.a) * scale * 0.9 / (text3.length * 0.6), b2.h * scale * 0.3) })).reduce((a2, b2) => b2.font > a2.font ? b2 : a2);
       if (best.font > 5) texts.push(label((px2(best.a) + px2(best.b)) / 2, py(best.y) + best.font + 7, text3, best.font));
     }
     out.push(...hidden, ...texts);
     const width = round1((zMax - zMin) * scale), floor = py(H3), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));
     const across = (x1, x2, y, value) => `<path d="M${x1} ${y - 6}v12 M${x2} ${y - 6}v12 M${x1} ${y}H${x2}" fill="none" stroke="${line2}" stroke-width=".7"/>${label((x1 + x2) / 2, y - 3, value, 12)}`;
-    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm8(H3 + extent.top)} \u043C\u043C`, 12, true));
+    out.push(`<path d="M-20 ${top2}h16 M-20 ${floor}h16 M-14 ${top2}V${floor}" fill="none" stroke="${line2}" stroke-width=".7"/>`, label(-17, (floor + top2) / 2, `${mm9(H3 + extent.top)} \u043C\u043C`, 12, true));
     const full = round1(zMax - zMin), wider = Math.abs(full - depth) > 0.05;
-    out.push(across(a, b, floor + 16, mm8(depth)));
-    if (wider) out.push(across(0, width, floor + 36, `${mm8(full)} \u043C\u043C`));
+    out.push(across(a, b, floor + 16, mm9(depth)));
+    if (wider) out.push(across(0, width, floor + 36, `${mm9(full)} \u043C\u043C`));
     return `<svg class="combina-elevation combina-side" data-mm-scale="${scale}" viewBox="-30 ${round1(top2 - 26)} ${round1(Math.max(width, 60) + 44)} ${round1(floor - top2 + 26 + (wider ? 46 : 28))}" role="img" aria-label="${escapeHtml(group.name || "\u041A\u043E\u043C\u0431\u0438\u043D\u0430")} \xB7 \u0432\u0438\u0434 ${right2 ? "\u0441\u043F\u0440\u0430\u0432\u0430" : "\u0441\u043B\u0435\u0432\u0430"}">${out.join("")}</svg>`;
   }
 
@@ -7552,7 +7664,7 @@
     }).join("")}</svg>`;
   }
   function previewSvg(module, project, plan, drawers, openings) {
-    const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = project.materialThickness_mm * scale;
+    const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = moduleThickness(module, project) * scale;
     const w = module.width_mm * scale, h = module.height_mm * scale;
     const middle = (plan.left + plan.width / 2) * scale;
     const partitions = partitionLayout(module, t, w - 2 * t, t, project.materialThickness_mm).partitions.map((x) => `<rect x="${x}" y="${t}" width="${t}" height="${h - 2 * t}" class="ds-board"/>`).join("");
@@ -7780,7 +7892,7 @@
     if (!host) return;
     const n = countDrawers(m);
     const rule = facadeAxisRule(state2.drawerSlideSystem, settings);
-    const thickness2 = state2.materialThickness_mm;
+    const thickness2 = moduleThickness(m, state2);
     const openings = shelfOpeningsFromMarks(m, thickness2, calculateShelfDrilling(m, state2).marksTop);
     const selected = Number.isInteger(options.openingIndex) ? openings[options.openingIndex] : null;
     const bottomThickness = selected ? thickness2 : facadeBottomThickness(m, thickness2);
@@ -8893,7 +9005,7 @@
     }));
     const allItems = [
       ...frontItems.map((item2) => applyOverride(item2, project.detailOverrides)),
-      ...base.items.map((item2) => applyOverride(item2, project.detailOverrides)),
+      ...base.items.filter((item2) => !item2.withFronts).map((item2) => applyOverride(item2, project.detailOverrides)),
       ...customDetails
     ].sort((a, b) => Number(isBack(a)) - Number(isBack(b)));
     const validIds = new Set(allItems.map((item2) => String(item2.id)));
@@ -11430,6 +11542,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
       previewBox: fragment.querySelector(".module-preview-box"),
       removeButton: fragment.querySelector(".module-remove"),
       doorsButton: fragment.querySelector(".module-doors"),
+      materialButton: fragment.querySelector(".module-material"),
       copyButton: fragment.querySelector(".module-copy"),
       saveTemplateButton: fragment.querySelector(".module-save-template"),
       selectInput: fragment.querySelector(".module-select-input"),
@@ -11495,6 +11608,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     refs.selectInput.addEventListener("change", () => callbacks.onSelect?.(refs.selectInput.checked));
     refs.bottomInput?.addEventListener("change", () => callbacks.onBottomToggle?.(refs.bottomInput.checked));
     refs.doorsButton?.addEventListener("click", () => callbacks.onDoors?.());
+    refs.materialButton?.addEventListener("click", () => callbacks.onMaterial?.());
     refs.copyButton.addEventListener("click", () => callbacks.onCopy?.());
     refs.saveTemplateButton.addEventListener("click", () => callbacks.onSaveTemplate?.());
     refs.removeButton.addEventListener("click", () => callbacks.onRemove?.());
@@ -11861,7 +11975,7 @@ ${result.validation.errors.slice(0, 5).join("\n")}
     const x = box2.x + (box2.width - shapeWidth) / 2;
     const y = box2.y + (box2.height - blockHeight) / 2;
     const thickness2 = Math.min(
-      Math.max(0.55, Number(options.materialThicknessMm || 0) * scale),
+      Math.max(0.55, Number(moduleThickness(module, options.materialThicknessMm) || 0) * scale),
       Math.max(0.55, shapeWidth / 3),
       Math.max(0.55, shapeHeight / 3)
     );
@@ -12803,7 +12917,7 @@ ${xrefOffset}
       `${section.width} \u043C\u043C`,
       index + 1,
       `${mark} \u043C\u043C`,
-      `${round1(mark - project.materialThickness_mm)} \u043C\u043C`,
+      `${round1(mark - moduleThickness(module, project))} \u043C\u043C`,
       section.modes[index]
     ].map((value) => `<td>${escapeHtml2(value)}</td>`).join("")}</tr>`)).join("");
     return `<section class="pdf-page pdf-module-page pdf-section-shelves-page">
@@ -13122,6 +13236,7 @@ ${xrefOffset}
       ...hasOpenBottom(module) ? { openBottomRearRail: true } : {},
       backCutExcluded: module?.backCutExcluded === true,
       ...typeof module?.backPanelEnabled === "boolean" ? { backPanelEnabled: module.backPanelEnabled } : {},
+      ...copyModuleMaterial(module),
       ...module?.bottomPanelEnabled === false ? { bottomPanelEnabled: false } : {},
       ...[0, 1, 2].includes(module?.rearRailCount) ? { rearRailCount: module.rearRailCount } : {},
       shelves_count: shelvesCount,
@@ -13577,7 +13692,7 @@ ${xrefOffset}
     }
     const totalGapMm = Math.max(
       0,
-      moduleInteriorHeight(module, state.materialThickness_mm) - module.shelves_count * state.materialThickness_mm
+      moduleInteriorHeight(module, state.materialThickness_mm) - module.shelves_count * moduleThickness(module, state)
     );
     const gap2 = gapCount > 0 ? totalGapMm / gapCount : 0;
     return Array.from({ length: gapCount }, () => round1(gap2));
@@ -13633,7 +13748,7 @@ ${xrefOffset}
     ensureShelfGaps(module);
     const totalGapMm = Math.max(
       0,
-      moduleInteriorHeight(module, state.materialThickness_mm) - module.shelves_count * state.materialThickness_mm
+      moduleInteriorHeight(module, state.materialThickness_mm) - module.shelves_count * moduleThickness(module, state)
     );
     const fixedSum = module.shelfGaps_mm.reduce(
       (sum, gap2, index) => module.shelfGapLocks[index] ? sum + gap2 : sum,
@@ -13662,11 +13777,11 @@ ${xrefOffset}
       if (clampNumber(module.qty, 0) <= 0) warnings.push(`${module.id}: \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0.`);
       if (module.shelves_count < 0) warnings.push(`${module.id}: \u043F\u043E\u043B\u043A\u0438 \u043D\u0435 \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u043C\u0438.`);
       if (module.partitions_count < 0) warnings.push(`${module.id}: \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438 \u043D\u0435 \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u043C\u0438.`);
-      if (module.width_mm <= state.materialThickness_mm * 2) warnings.push(`${module.id}: \u0448\u0438\u0440\u0438\u043D\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430 \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D.`);
-      if (module.height_mm <= state.materialThickness_mm * 2) warnings.push(`${module.id}: \u0432\u044B\u0441\u043E\u0442\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430 \u0434\u043B\u044F \u0434\u043D\u0430 \u0438 \u043A\u0440\u044B\u0448\u0438.`);
+      if (module.width_mm <= moduleThickness(module, state) * 2) warnings.push(`${module.id}: \u0448\u0438\u0440\u0438\u043D\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430 \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D.`);
+      if (module.height_mm <= moduleThickness(module, state) * 2) warnings.push(`${module.id}: \u0432\u044B\u0441\u043E\u0442\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0430 \u0434\u043B\u044F \u0434\u043D\u0430 \u0438 \u043A\u0440\u044B\u0448\u0438.`);
       if (getWorkingDepth(module) <= 0) warnings.push(`${module.id}: \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0.`);
       for (const [i, scheme2] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes, module.shelves_count))) {
-        const plan = planOpeningFacades(module, scheme2, visualShelfOpenings(module, state)[Number(i)], state.drawerSlideSystem, drawerSlideCalculationSettings(state.drawerSlideSystem), state.materialThickness_mm);
+        const plan = planOpeningFacades(module, scheme2, visualShelfOpenings(module, state)[Number(i)], state.drawerSlideSystem, drawerSlideCalculationSettings(state.drawerSlideSystem), moduleThickness(module, state));
         if (plan.error) warnings.push(`${module.id}, \u043F\u0440\u043E\u0451\u043C ${Number(i) + 1}: ${plan.error}`);
       }
       if (hangerOpeningIndices(module).length) {
@@ -13743,7 +13858,7 @@ ${problems.join("\n")}
   function renderShelfSidePreviewSvg(module) {
     const width = Math.max(1, getWorkingDepth(module));
     const height = Math.max(1, module.height_mm);
-    const boardThickness = Math.max(1, state.materialThickness_mm);
+    const boardThickness = Math.max(1, moduleThickness(module, state));
     const shelfThickness = boardThickness;
     const { workingGaps: gaps } = calculateWorkingShelfGaps(module);
     const scale = Math.min(260 / width, 680 / height);
@@ -14230,8 +14345,8 @@ ${broken.join("\n")}`);
     });
   }
   function combinaFrontsPdfPage(group) {
-    if (!group.fronts && !group.boards && !group.trim?.enabled) return "";
-    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts ? "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438" : "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { project: state, thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
+    if (!group.fronts && !group.boards && !group.trim?.enabled && !group.modules.some(isFrontMaterial)) return "";
+    return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts ? "\u0424\u0430\u0441\u0430\u0434\u044B \u0438 \u043F\u043B\u0430\u043D\u043A\u0438" : group.modules.some(isFrontMaterial) ? "\u0417\u0430\u043A\u0440\u044B\u0432\u043D\u044B\u0435 \u0434\u0435\u0442\u0430\u043B\u0438" : "\u041F\u043B\u0430\u043D\u043A\u0438 \u0438 \u0449\u0438\u0442\u044B"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group, { project: state, thickness: state.materialThickness_mm, geometry: combinaGeometry })}</div>${renderFrontPartsTable(combinaFrontSummary(group), { pdf: true })}</section>`;
   }
   function buildProjectPdfHtml(options = state.pdfSettings) {
     const settings = sanitizePdfSettings(options);
@@ -14677,6 +14792,31 @@ ${broken.join("\n")}`);
   function syncModuleSummary(module, card) {
     const edit = card.querySelector(".module-expand");
     if (edit) edit.textContent = `${module.width_mm} \xD7 ${module.height_mm} \xD7 ${module.depth_mm} \u043C\u043C \xB7 ${module.shelves_count + countSectionShelves(module)} \u043F\u043E\u043B. \xB7 ${countDrawers(module)} \u044F\u0449.`;
+    const material = card.querySelector(".module-material");
+    if (material) {
+      const own = Object.keys(copyModuleMaterial(module)).length > 0;
+      material.textContent = own ? `\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 ${displayMaterial(moduleMaterial(module, state).label).replace("\u0422\u043E\u043B\u0449\u0438\u043D\u0430 ", "")}` : "\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B";
+      material.classList.toggle("is-own", own);
+    }
+  }
+  function editModuleMaterial(id) {
+    const module = state.modules.find((m) => m.id === id);
+    if (!module) return;
+    openModuleMaterial({ documentRef: document, module, project: state, onApply(next) {
+      const draft = { ...module };
+      delete draft.boardMaterial;
+      delete draft.boardThickness_mm;
+      Object.assign(draft, copyModuleMaterial(next));
+      const t = moduleThickness(draft, state);
+      if (module.width_mm <= 2 * t || module.height_mm <= 2 * t) return "\u041F\u0440\u0438 \u0442\u0430\u043A\u043E\u0439 \u0442\u043E\u043B\u0449\u0438\u043D\u0435 \u043A\u043E\u0440\u043F\u0443\u0441 \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u0432 \u0441\u0432\u043E\u0438 \u0440\u0430\u0437\u043C\u0435\u0440\u044B.";
+      historyManager();
+      const index = state.modules.indexOf(module);
+      state.modules[index >= 0 ? index : state.modules.findIndex((m) => m.id === id)] = draft;
+      state.cutChecklist = { strips: {}, cuts: {} };
+      visualCommit(`\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 ${id}`);
+      browserIo.nextFrame(() => openModuleCard(id));
+      return true;
+    } });
   }
   function syncMainModuleCard(module) {
     const card = Array.from(elements?.modulesList?.querySelectorAll?.(".module-card") || []).find((candidate) => candidate.dataset.moduleId === module.id);
@@ -15034,7 +15174,7 @@ ${broken.join("\n")}`);
   function visualBodyField(m, key, input2) {
     if (!m) return "\u041A\u043E\u0440\u043F\u0443\u0441 \u043D\u0435 \u0432\u044B\u0431\u0440\u0430\u043D.";
     if (input2 === "" || !Number.isFinite(Number(input2))) return "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0440\u0430\u0437\u043C\u0435\u0440.";
-    const t = state.materialThickness_mm;
+    const t = moduleThickness(m, state);
     const value = round1(Number(input2));
     if (["qty", "partitions_count"].includes(key)) {
       if (!Number.isInteger(value) || value < (key === "qty" ? 1 : 0) || value > 1e3) return "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0446\u0435\u043B\u043E\u0435 \u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0447\u0438\u0441\u043B\u043E.";
@@ -15497,6 +15637,7 @@ ${broken.join("\n")}`);
     if (visualUi.historyOpen) visualShowHistory(host);
   }
   function withoutCombina(module) {
+    if (module.combina && isFrontMaterial(module)) module.boardThickness_mm = moduleThickness(module, state);
     delete module.combina;
     delete module.front;
     return module;
@@ -15534,8 +15675,8 @@ ${broken.join("\n")}`);
     const heightInput = card.querySelector('[data-field="height_mm"]');
     const depthInput = card.querySelector('[data-field="depth_mm"]');
     const qtyInput = card.querySelector('[data-field="qty"]');
-    setInputError(widthInput, module.width_mm <= state.materialThickness_mm * 2 ? "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D" : module.width_mm > usableLength ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043F\u043E\u043B\u0435\u0437\u043D\u0443\u044E \u0434\u043B\u0438\u043D\u0443 ${usableLength} \u043C\u043C` : "");
-    setInputError(heightInput, module.height_mm <= state.materialThickness_mm * 2 ? "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0434\u043B\u044F \u0434\u043D\u0430 \u0438 \u043A\u0440\u044B\u0448\u0438" : module.height_mm > usableLength ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043F\u043E\u043B\u0435\u0437\u043D\u0443\u044E \u0434\u043B\u0438\u043D\u0443 ${usableLength} \u043C\u043C` : "");
+    setInputError(widthInput, module.width_mm <= moduleThickness(module, state) * 2 ? "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0434\u043B\u044F \u0434\u0432\u0443\u0445 \u0431\u043E\u043A\u043E\u0432\u0438\u043D" : module.width_mm > usableLength ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043F\u043E\u043B\u0435\u0437\u043D\u0443\u044E \u0434\u043B\u0438\u043D\u0443 ${usableLength} \u043C\u043C` : "");
+    setInputError(heightInput, module.height_mm <= moduleThickness(module, state) * 2 ? "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0434\u043B\u044F \u0434\u043D\u0430 \u0438 \u043A\u0440\u044B\u0448\u0438" : module.height_mm > usableLength ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u043F\u043E\u043B\u0435\u0437\u043D\u0443\u044E \u0434\u043B\u0438\u043D\u0443 ${usableLength} \u043C\u043C` : "");
     setInputError(depthInput, getWorkingDepth(module) <= 0 ? "\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0" : "");
     setInputError(qtyInput, module.qty < 1 ? "\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u0431\u043E\u043B\u044C\u0448\u0435 0" : "");
   }
@@ -15747,6 +15888,7 @@ ${broken.join("\n")}`);
           renderModuleTools();
         },
         onDoors: () => openModuleFronts(module),
+        onMaterial: () => editModuleMaterial(module.id),
         onCopy: () => {
           const clone4 = cloneModuleWithNewId(module);
           state.modules.splice(index + 1, 0, clone4);
@@ -15819,7 +15961,7 @@ ${broken.join("\n")}`);
     ensureShelfGaps(module);
     ensureShelfDrillingSettings(module);
     const { autoGapMm, remainingMm, workingGaps: gaps } = calculateWorkingShelfGaps(module);
-    const marksTop = buildMarksFromGaps(state.materialThickness_mm, state.materialThickness_mm, gaps, module.shelves_count);
+    const marksTop = buildMarksFromGaps(moduleThickness(module, state), moduleThickness(module, state), gaps, module.shelves_count);
     const marksBottom = marksTop.map((mark) => round1(module.height_mm - mark));
     const model = {
       moduleId: module.id,

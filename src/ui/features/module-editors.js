@@ -19,6 +19,7 @@ export function createModuleCardFeature({ template, module, selected, title, pre
     previewBox: fragment.querySelector(".module-preview-box"),
     removeButton: fragment.querySelector(".module-remove"),
     doorsButton: fragment.querySelector(".module-doors"),
+    materialButton: fragment.querySelector(".module-material"),
     copyButton: fragment.querySelector(".module-copy"),
     saveTemplateButton: fragment.querySelector(".module-save-template"),
     selectInput: fragment.querySelector(".module-select-input"),
@@ -82,6 +83,7 @@ export function bindModuleCardFeature(refs, callbacks, bindTap) {
   refs.selectInput.addEventListener("change", () => callbacks.onSelect?.(refs.selectInput.checked));
   refs.bottomInput?.addEventListener("change", () => callbacks.onBottomToggle?.(refs.bottomInput.checked));
   refs.doorsButton?.addEventListener("click", () => callbacks.onDoors?.());
+  refs.materialButton?.addEventListener("click", () => callbacks.onMaterial?.());
   refs.copyButton.addEventListener("click", () => callbacks.onCopy?.());
   refs.saveTemplateButton.addEventListener("click", () => callbacks.onSaveTemplate?.());
   refs.removeButton.addEventListener("click", () => callbacks.onRemove?.());

@@ -5,7 +5,7 @@ import { boardPaint } from "./module-appearance.js";
 import { trimOutline } from "./combina-svg.js";
 import { boardCell } from "../domain/combina.js";
 import { combinaExtent, combinaTrimGeometry } from "../domain/combina-trim.js";
-import { hasBottomPanel, moduleLowerClearance, rearRailCount, REAR_BASE_RAIL_MM } from "../domain/cabinet-base.js";
+import { hasBottomPanel, moduleLowerClearance, rearRailCount, REAR_BASE_RAIL_MM, moduleThickness } from "../domain/cabinet-base.js";
 import { drawerSectionIndex, partitionLayout, sectionLayout } from "../domain/section-shelves.js";
 
 const number = value => String(round1(value)).replace(".", ",");
@@ -62,7 +62,7 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
     if (cell.module.board) { out.push(box(cell.x, cell.y, cell.width, cell.height, `data-part="board" fill="${boardPaint(cell.module.board).edge}" stroke="${boardPaint(cell.module.board).ink}" stroke-width=".7"`)); continue; }
     if (cell.module.empty) { out.push(box(cell.x, cell.y, cell.width, body, 'fill="none" stroke="#a3a7aa" stroke-dasharray="4 4"')); continue; }
     out.push(box(cell.x, cell.y, cell.width, body, 'fill="#f6f5f0" stroke="#8b918b"'));
-    const inside = cabinetInside(cell.module, cell.width, body, shapeOf(cell.module), thickness), put = ({ x, y, w, h }, attrs) => box(cell.x + x, cell.y + y, w, h, attrs);
+    const inside = cabinetInside(cell.module, cell.width, body, shapeOf(cell.module), moduleThickness(cell.module, thickness)), put = ({ x, y, w, h }, attrs) => box(cell.x + x, cell.y + y, w, h, attrs);
     for (const panel of [...inside.panels, ...inside.partitions]) out.push(put(panel, 'fill="#d2d2d2" stroke="#3d4547" stroke-width=".6"'));
     for (const shelf of inside.shelves) out.push(put(shelf, 'data-part="shelf" fill="#d2d2d2" stroke="#3d4547" stroke-width=".7"'));
     for (const drawer of inside.drawers) out.push(put(drawer, 'data-part="drawer" fill="#e7e8e7" stroke="#465154" stroke-width=".8"'));

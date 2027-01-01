@@ -25,7 +25,7 @@ export const coverSettings = value => ({ ...COVER_DEFAULTS, grain: {}, ...saniti
 
 /** Вдоль какой стороны детали идёт текстура: w, h или any. Двери по высоте, планки и щиты вдоль длины. */
 export const partGrain = (part, grains = {}) => (Object.hasOwn(grains, part.id) ? grains[part.id] : null)
-  ?? (["trim", "board"].includes(part.scope) && part.width_mm > part.height_mm ? "w" : "h");
+  ?? (["trim", "board", "module"].includes(part.scope) && part.width_mm > part.height_mm ? "w" : "h");
 
 /**
  * Раскладывает позиции листа по материалам. Без разрешения на поворот деталь лежит

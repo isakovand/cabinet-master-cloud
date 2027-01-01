@@ -1,4 +1,4 @@
-import { hasOpenBottom, hasBottomPanel, moduleLowerClearance, rearRailCount, REAR_BASE_RAIL_MM } from "../domain/cabinet-base.js";
+import { hasOpenBottom, hasBottomPanel, moduleLowerClearance, rearRailCount, REAR_BASE_RAIL_MM, moduleThickness } from "../domain/cabinet-base.js";
 import { renderAdjustableLegFront } from "./adjustable-leg.js";
 import { escapeHtml } from "../ui/html.js";
 import { round1 } from "../utils.js";
@@ -20,7 +20,7 @@ export function trimOutline(rect) {
   return `M${x+tl} ${y}H${X-tr}Q${X} ${y} ${X} ${y+tr}V${Y-br}Q${X} ${Y} ${X-br} ${Y}H${x+bl}Q${x} ${Y} ${x} ${Y-bl}V${y+tl}Q${x} ${y} ${x+tl} ${y}Z`;
 }
 
-export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
+export function renderCombinaSvg(group, { thickness: projectThickness = 17, selectedId = "", compact = false, geometry, interactive = false, drillingSheet = false, visualEditor = null, selection = null } = {}) {
   const W=Number(group.width), H=Number(group.height);
   if (!(W>0 && H>0)) return "";
   const trim=compact?null:combinaTrimGeometry(group);
@@ -33,7 +33,7 @@ export function renderCombinaSvg(group, { thickness = 17, selectedId = "", compa
   const lines=[], drillLabels=[];
   const dimInk=drillingSheet?"#a3a7aa":"#263435", sizeInk=drillingSheet?"#a3a7aa":"#253236", dimLine=drillingSheet?"#b8bbbd":"#4a5050";
   for (const col of group.columns) for (const cell of compact?col.cells:col.cells.map(boardCell)) {
-    const m=cell.module, x=cell.x*scale, y=cell.y*scale, w=cell.width*scale, slotH=cell.height*scale;
+    const m=cell.module, thickness=moduleThickness(m,projectThickness), x=cell.x*scale, y=cell.y*scale, w=cell.width*scale, slotH=cell.height*scale;
     const bodyHeight=cell.bodyHeight ?? m.height_mm ?? cell.height;
     const h=bodyHeight*scale;
     const base=Number(cell.base_mm ?? m.combina?.base_mm ?? 0);

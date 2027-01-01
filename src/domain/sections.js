@@ -1,3 +1,4 @@
+import { moduleThickness } from "./cabinet-base.js";
 import { MODULE_TYPE_CABINET } from "../config.js";
 import { clampNumber, nonNegativeInteger, round1 } from "../utils.js";
 
@@ -25,7 +26,8 @@ export function copySectionWidths(module) {
 }
 
 /** Ширина каждой части в свету; null, если заданные размеры не оставляют места остальным. */
-export function clearWidths(module, thickness) {
+export function clearWidths(module, materialThickness_mm) {
+  const thickness = moduleThickness(module, materialThickness_mm);
   const fixed = copySectionWidths(module);
   if (!fixed.length) return null;
   const free = Number(module.width_mm) - (fixed.length + 1) * thickness - fixed.reduce((sum, width) => sum + (width ?? 0), 0);
@@ -73,7 +75,7 @@ export function partitionLayout(module, innerX, innerWidth, thickness, materialT
 export function moduleSections(module, materialThickness_mm) {
   const count = sectionCount(module);
   if (!count) return [];
-  const t = Math.max(0, clampNumber(materialThickness_mm, 0));
+  const t = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
   const { widths, sections } = partitionLayout(module, t, Number(module.width_mm) - 2 * t, t);
   return sections.map((x, index) => ({ index, x, width: round1(widths[index]) }));
 }
@@ -93,23 +95,30 @@ export function defaultDrawerSection(module, materialThickness_mm) {
   return (free.length ? free : sections).reduce((best, section) => !best || section.width > best.width ? section : best, null)?.index ?? null;
 }
 
-/**
- * Корпус, который «видит» ящик: часть вместе с двумя плитами по бокам. Поэтому
- * формулы ящиков, рассчитанные от наружной ширины шкафа, работают без изменений.
- */
-export function drawerSpace(module, materialThickness_mm) {
+/** Часть вместе с двумя плитами по бокам: рамка вкладных фасадов. */
+function drawerFrame(module, materialThickness_mm) {
   const section = moduleSections(module, materialThickness_mm)[drawerSectionIndex(module)];
   if (!section) return { x: 0, width: Number(module.width_mm) };
-  const t = Number(materialThickness_mm);
+  const t = Number(moduleThickness(module, materialThickness_mm));
   return { x: section.x - t, width: round1(section.width + 2 * t) };
+}
+
+/**
+ * Корпус, который «видит» ящик. Формулы ящиков рассчитаны от наружной ширины
+ * шкафа из плиты проекта, поэтому при своей толщине корпуса проём в свету
+ * обкладывается плитами проекта. materialThickness_mm — всегда толщина проекта.
+ */
+export function drawerSpace(module, materialThickness_mm) {
+  const space = drawerFrame(module, materialThickness_mm), extra = round1(moduleThickness(module, materialThickness_mm) - Number(materialThickness_mm));
+  return extra ? { x: round1(space.x + extra), width: round1(space.width - 2 * extra) } : space;
 }
 
 /** Полоса корпуса, которую закрывают фасады ящиков. Накладные делят перегородку пополам. */
 export function facadeSpace(module, scheme, materialThickness_mm) {
   const index = drawerSectionIndex(module);
   if (index === null || !scheme.rows.some((row) => row.guide !== false)) return { x: 0, width: Number(module.width_mm) };
-  if (scheme.inset === true) return drawerSpace(module, materialThickness_mm);
-  const t = Number(materialThickness_mm), { x, width } = moduleSections(module, t)[index];
+  if (scheme.inset === true) return drawerFrame(module, materialThickness_mm);
+  const t = Number(moduleThickness(module, materialThickness_mm)), { x, width } = moduleSections(module, t)[index];
   const left = index ? x - t / 2 : 0;
   const right = index === sectionCount(module) - 1 ? Number(module.width_mm) : x + width + t / 2;
   return { x: round1(left), width: round1(right - left) };

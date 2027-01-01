@@ -1,3 +1,4 @@
+import { moduleThickness } from "../domain/cabinet-base.js";
 import { countSectionShelves, drillingFaces, hasSectionDrilling, sectionLayout, sectionShelfProblems } from "../domain/section-shelves.js";
 import { renderDrillingFacePreview } from "./shelf-side-svg.js";
 import {
@@ -137,7 +138,7 @@ export function renderSectionShelvesPdfPage(module, project) {
   const faces = drillingFaces(module, project).filter((face) => face.points.length);
   const problems = sectionShelfProblems(module, project);
   const rows = sectionLayout(module, project.materialThickness_mm).flatMap((section) => section.marks.map((mark, index) => `<tr>${[
-    section.index + 1, `${section.width} мм`, index + 1, `${mark} мм`, `${round1(mark - project.materialThickness_mm)} мм`, section.modes[index]
+    section.index + 1, `${section.width} мм`, index + 1, `${mark} мм`, `${round1(mark - moduleThickness(module, project))} мм`, section.modes[index]
   ].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`)).join("");
   return `<section class="pdf-page pdf-module-page pdf-section-shelves-page">
     <style>.pdf-section-shelves-page .pdf-module-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); break-inside: auto; } .pdf-section-shelves-page figure { break-inside: avoid; } .pdf-section-shelves-page .pdf-module-figures svg { height: 84mm; }</style>

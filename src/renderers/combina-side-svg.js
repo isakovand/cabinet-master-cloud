@@ -1,4 +1,4 @@
-import { hasBottomPanel, hasOpenBottom } from "../domain/cabinet-base.js";
+import { hasBottomPanel, hasOpenBottom, moduleThickness } from "../domain/cabinet-base.js";
 import { boardCell, combinaSetback } from "../domain/combina.js";
 import { boardFrontThickness, planCombinaFronts } from "../domain/combina-fronts.js";
 import { combinaExtent, combinaTrimGeometry, plankReach } from "../domain/combina-trim.js";
@@ -14,7 +14,7 @@ const mm = value => String(round1(value)).replace(".", ",");
  * Вид сбоку в том же масштабе, что и вид спереди. Глубина идёт от лица (0) к стене:
  * справа лицо слева, слева наоборот. Ближние к зрителю детали закрывают дальние.
  */
-export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, from = "right" } = {}) {
+export function renderCombinaSideSvg(group, { thickness: projectThickness = 17, geometry = null, from = "right" } = {}) {
   const W = Number(group?.width), H = Number(group?.height), depth = Number(group?.depth);
   if (!(W > 0 && H > 0 && depth > 0)) return "";
   const extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height), right = from !== "left";
@@ -68,7 +68,7 @@ export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, f
   for (const solid of solids) {
     out.push(rect(solid.z1, solid.z2, solid.y, solid.h, `${solid.attrs} stroke-width=".8"`));
     if (!solid.inside) continue;
-    const { cell, setback, far, body } = solid.inside, { module } = cell, base = Number(cell.base_mm) || 0, deep = far - setback;
+    const { cell, setback, far, body } = solid.inside, { module } = cell, thickness = moduleThickness(module, projectThickness), base = Number(cell.base_mm) || 0, deep = far - setback;
     if (base) {
       const a = Math.min(hasOpenBottom(module) && base !== 100 ? thickness : 36, deep / 3);
       for (const z of [setback + Math.min(40, deep / 3), far - Math.min(80, deep / 3)]) out.push(base === 100

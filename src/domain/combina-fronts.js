@@ -1,6 +1,7 @@
 // Фасады составного шкафа. Внешние фасады, распашные и ящичные, лежат в одной
 // плоскости и делят одну сетку. Внутренние фасады ящиков стоят за дверями, живут
 // в схемах самих корпусов (inset) и в эту сетку не входят.
+import { isFrontMaterial, moduleMaterial, moduleThickness } from "./cabinet-base.js";
 import { round1 } from "../utils.js";
 import { FRONT_LEAF_MAX_MM, sanitizeFrontSettings, sanitizeModuleFront } from "./combina-front-settings.js";
 import { boardCell, collectCombinas, combinaSetback, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
@@ -8,6 +9,8 @@ import { combinaTrimGeometry } from "./combina-trim.js";
 import { buildDrawerSet, drawerSetOpenings, drawerSetScheme, relinkDrawerSet } from "./drawer-sets.js";
 import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickness, planFacades, planOpeningFacades } from "./facades.js";
 import { backDepthAllowance, moduleSupportsDrawers } from "./project.js";
+import { DETAIL_GROUP_DRAWER } from "../config.js";
+import { calculateBaseDetails } from "./details.js";
 import { planHinges, summarizeHinges } from "./hinges.js";
 import { defaultDrawerSection, sectionCount } from "./sections.js";
 
@@ -335,7 +338,7 @@ export function frontMaterials(settings, project) {
 }
 
 function innerFronts(module, project, slideSettings) {
-  const t = project.materialThickness_mm, system = project.drawerSlideSystem;
+  const t = moduleThickness(module, project), system = project.drawerSlideSystem;
   return innerSets(module).flatMap(({ openingIndex, scheme }) => {
     const plan = openingIndex === null
       ? planFacades(module, distributeFacades(scheme, module.height_mm, t, facadeBottomThickness(module, t)), system, slideSettings, t)
@@ -350,7 +353,7 @@ const PLANK_NAMES = { ear: "Планка на уголке", return: "Планк
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
 export function combinaFrontParts(group, project, slideSettings) {
   const plan = planCombinaFronts(group);
-  if (!plan) return combinaPlateParts(group, project);
+  if (!plan) return [...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
   const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
   const push = (id, moduleId, name, width_mm, height_mm, material, scope, extra = {}) =>
     parts.push({ id, moduleId, name, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope, ...extra });
@@ -364,7 +367,26 @@ export function combinaFrontParts(group, project, slideSettings) {
   }
   for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) =>
     push(`auto:${module.id}:front-inner:${front.key}`, module.id, `Внутренний фасад ящика ${index + 1}`, front.width, front.height, inner, "inner"));
-  return [...parts, ...combinaPlateParts(group, project)];
+  return [...parts, ...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
+}
+
+/**
+ * Корпуса из фасадного материала: вставка в нишу или её облицовка. Полный набор
+ * деталей корпуса, кроме ящиков и задника. cut: false — если фасады идут в общий
+ * раскрой, эти детали уже есть там вместе с присадкой.
+ */
+function combinaModuleParts(group, project, slideSettings) {
+  return group.columns.flatMap(column => column.cells).filter(cell => !cell.module.empty && isFrontMaterial(cell.module)).flatMap(cell => {
+    const { label, thickness_mm: t } = moduleMaterial(cell.module, project), h = cell.module.height_mm;
+    const places = { "Левая боковина": [0, 0, t, h], "Правая боковина": [cell.width - t, 0, t, h], "Крыша": [t, 0, cell.width - 2 * t, t], "Дно": [t, h - t, cell.width - 2 * t, t] };
+    return calculateBaseDetails({ ...project, modules: [cell.module], customDetails: [] }, { drawerSlideSettings: slideSettings }).items
+      .filter(part => part.partGroup !== DETAIL_GROUP_DRAWER && part.material === label)
+      .map(part => {
+        const place = places[part.partName];
+        return { id: part.id, moduleId: cell.module.id, name: part.partName, width_mm: part.width_mm, height_mm: part.height_mm, qty: part.qty, material: label, cut: false, scope: "module",
+          ...(place ? { at: { kind: "module", x: cell.x + place[0], y: cell.y + place[1], w: place[2], h: place[3] } } : {}) };
+      });
+  });
 }
 
 /**

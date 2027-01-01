@@ -1,4 +1,4 @@
-import { hasBottomPanel, moduleInteriorHeight, rearRailCount, REAR_BASE_RAIL_MM } from "./cabinet-base.js";
+import { hasBottomPanel, moduleInteriorHeight, rearRailCount, REAR_BASE_RAIL_MM, moduleMaterial } from "./cabinet-base.js";
 import {
   DETAIL_GROUP_DRAWER,
   DETAIL_GROUP_HORIZONTAL,
@@ -97,21 +97,23 @@ function item(moduleId, partName, partGroup, width_mm, height_mm, qty, material,
  */
 export function calculateBaseDetails(rawProject, options = {}) {
   const project = normalizeProject(rawProject);
-  const material = `ЛДСП ${round1(project.materialThickness_mm)} мм`;
+  // Ящики остаются из плиты проекта: под неё рассчитаны направляющие.
+  const drawerMaterial = `ЛДСП ${round1(project.materialThickness_mm)} мм`;
   const backMaterial = `ХДФ ${round1(project.backPanelThickness_mm)} мм`;
   const items = [];
   const warnings = [];
 
   project.modules.forEach((module, moduleIndex) => {
     const qty = positiveInteger(module.qty, 1);
-    const innerWidth = Math.max(0, module.width_mm - project.materialThickness_mm * 2);
-    const innerHeight = moduleInteriorHeight(module,project.materialThickness_mm);
+    const { thickness_mm: thickness, label: material, withFronts } = moduleMaterial(module, project), first = items.length;
+    const innerWidth = Math.max(0, module.width_mm - thickness * 2);
+    const innerHeight = moduleInteriorHeight(module,thickness);
     const workingDepth = Math.max(0, module.depth_mm - backDepthAllowance(project, module));
     const railModule = [MODULE_TYPE_SINK, MODULE_TYPE_INDUCTION].includes(module.type);
     const cabinet = module.type === MODULE_TYPE_CABINET;
     const cheburashka = module.type === MODULE_TYPE_CHEBURASHKA;
     const horizontalWidth = cheburashka
-      ? Math.max(0, module.width_mm - project.materialThickness_mm + module.cheburashkaEar_mm)
+      ? Math.max(0, module.width_mm - thickness + module.cheburashkaEar_mm)
       : innerWidth;
     const leftHeight = cheburashka && module.cheburashkaDirection === "left" ? innerHeight : module.height_mm;
     const rightHeight = cheburashka && module.cheburashkaDirection !== "left" ? innerHeight : module.height_mm;
@@ -122,7 +124,7 @@ export function calculateBaseDetails(rawProject, options = {}) {
     const rearRails=rearRailCount(module);
     if (rearRails >= 1) items.push(item(module.id, "Планка нижняя задняя", DETAIL_GROUP_HORIZONTAL, innerWidth, REAR_BASE_RAIL_MM, qty, material));
     if (rearRails === 2) items.push(item(module.id, "Планка верхняя задняя", DETAIL_GROUP_HORIZONTAL, innerWidth, REAR_BASE_RAIL_MM, qty, material));
-    if (rearRails && (module.height_mm < rearRails*REAR_BASE_RAIL_MM + project.materialThickness_mm || workingDepth < project.materialThickness_mm)) {
+    if (rearRails && (module.height_mm < rearRails*REAR_BASE_RAIL_MM + thickness || workingDepth < thickness)) {
       warnings.push(`${module.id}: задние планки 100 мм не помещаются в корпус. Проверьте высоту и глубину.`);
     }
     if (!railModule) items.push(item(module.id, "Крыша", DETAIL_GROUP_HORIZONTAL, horizontalWidth, workingDepth, qty, material));
@@ -145,7 +147,7 @@ export function calculateBaseDetails(rawProject, options = {}) {
     if (sectionShelves) {
       // Полки одинаковой ширины — одна деталь, из какой бы части они ни были.
       const byWidth = new Map();
-      for (const { width, marks } of sectionLayout(module, project.materialThickness_mm)) {
+      for (const { width, marks } of sectionLayout(module, thickness)) {
         if (marks.length) byWidth.set(width, (byWidth.get(width) || 0) + marks.length);
       }
       const customWidths = copySectionWidths(module).length > 0;
@@ -168,18 +170,20 @@ export function calculateBaseDetails(rawProject, options = {}) {
         const calculated = calculateDrawerParts(drawerSpace(module, project.materialThickness_mm).width, drawer, project.drawerSlideSystem, options.drawerSlideSettings);
         const drawerQty = drawer.qty * qty;
         if (calculated.isBlumTandem) {
-          items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));
-          items.push(item(module.id, `Перед и задник ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.frontBackWidth, calculated.frontBackHeight, drawerQty * 2, material, `auto:${module.id}:drawer:${drawer.id}:front-back`));
-          items.push(item(module.id, `Боковина ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.sideWidth, calculated.sideHeight, drawerQty * 2, material, `auto:${module.id}:drawer:${drawer.id}:side`, { blumTandemSide: true }));
+          items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:bottom`));
+          items.push(item(module.id, `Перед и задник ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.frontBackWidth, calculated.frontBackHeight, drawerQty * 2, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:front-back`));
+          items.push(item(module.id, `Боковина ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.sideWidth, calculated.sideHeight, drawerQty * 2, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:side`, { blumTandemSide: true }));
           return;
         }
         const rearPartName = drawer.type === DRAWER_TYPE_REAR_300
           ? `Спинка ящика ${drawerIndex + 1}`
           : `Задняя деталь ящика ${drawerIndex + 1}`;
-        items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:bottom`));
-        items.push(item(module.id, rearPartName, DETAIL_GROUP_DRAWER, calculated.rearWidth, calculated.rearHeight, drawerQty, material, `auto:${module.id}:drawer:${drawer.id}:rear`));
+        items.push(item(module.id, `Дно ящика ${drawerIndex + 1}`, DETAIL_GROUP_DRAWER, calculated.bottomWidth, calculated.bottomDepth, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:bottom`));
+        items.push(item(module.id, rearPartName, DETAIL_GROUP_DRAWER, calculated.rearWidth, calculated.rearHeight, drawerQty, drawerMaterial, `auto:${module.id}:drawer:${drawer.id}:rear`));
       });
     }
+    // Корпус из фасадного материала пилят вместе с фасадами: в общий раскрой он не идёт.
+    if (withFronts) items.slice(first).forEach((part) => { if (part.partGroup !== DETAIL_GROUP_DRAWER) part.withFronts = true; });
     if (moduleHasBack(project,module)) {
       items.push(item(module.id, "Задняя стенка", DETAIL_GROUP_OTHER, module.width_mm - project.backPanelInset_mm, module.height_mm - project.backPanelInset_mm, qty, backMaterial, null, { moduleIndex }));
       warnings.push(`${module.id}: глубина корпуса уменьшена на ${backDepthAllowance(project, module)} мм из-за задней стенки.`);

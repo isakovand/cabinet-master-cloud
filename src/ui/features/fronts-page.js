@@ -1,4 +1,5 @@
 import { combinaDepth, combinaOuterDimensions, combinaTrimEdges } from "../../domain/combina.js";
+import { isFrontMaterial } from "../../domain/cabinet-base.js";
 import { escapeHtml } from "../html.js";
 import { round1 } from "../../utils.js";
 
@@ -28,7 +29,7 @@ export function renderFrontsPage({ host, groups, standalone, renderDrawing, rend
       <div class="fronts-card-drawing">${renderDrawing(group)}</div>
       <div class="fronts-card-actions">${action("fronts", group, "Двери и фасады", group.fronts ? "Изменить. Можно нажать на корпус на схеме" : "Пока не настроены", true)}
         ${action("trim", group, "Закрывные планки", describeTrim(group))}${action("boards", group, "Щиты", describeBoards(group))}
-        ${group.fronts ? action("sheet", group, "Лист фасадов", "Размеры и петли для печати") : ""}${group.fronts || group.boards || group.trim?.enabled ? action("cover", group, "Закрывные детали и раскладка", "Чертежи на А4, раскрой листа, текстура") : ""}${action("picture", group, "Картинка", "3D или вид спереди")}</div>
+        ${group.fronts ? action("sheet", group, "Лист фасадов", "Размеры и петли для печати") : ""}${group.fronts || group.boards || group.trim?.enabled || group.modules.some(isFrontMaterial) ? action("cover", group, "Закрывные детали и раскладка", "Чертежи на А4, раскрой листа, текстура") : ""}${action("picture", group, "Картинка", "3D или вид спереди")}</div>
       ${renderTable(group)}</article>`;
   }).join("") + (standalone.length ? `<article class="fronts-card"><header><h2>Отдельные шкафы</h2><small>После настройки дверей шкаф станет изделием, и у него появятся планки.</small></header>
       <div style="grid-column:1/-1">${standalone.map(m => `<div class="fronts-card-row"><span><b>${escapeHtml(m.id)}</b> · ${mm(m.width_mm)} × ${mm(m.height_mm)} × ${mm(m.depth_mm)} мм</span><button type="button" class="button button-light" data-fronts-doors="${escapeHtml(m.id)}">Двери</button></div>`).join("")}</div></article>` : "")

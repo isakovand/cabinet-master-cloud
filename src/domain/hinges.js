@@ -3,7 +3,7 @@
 // от низа, как на листе фасадов, и каждая из этих мер кратна шагу.
 import { MODULE_TYPE_RAIL_HEIGHTS_MM } from "../config.js";
 import { round1 } from "../utils.js";
-import { moduleLowerClearance } from "./cabinet-base.js";
+import { moduleLowerClearance, moduleThickness } from "./cabinet-base.js";
 import { HINGES_MAX } from "./combina-front-settings.js";
 import { calculateShelfDrilling } from "./drilling.js";
 import { drawerSectionIndex, moduleSections, sectionCount } from "./sections.js";
@@ -82,7 +82,7 @@ export function placeHinges(height, count, obstacles = []) {
 
 /** Что занято на стенке, к которой крепится дверь: крыша, дно, полки и направляющие. */
 export function wallObstacles(module, project, sectionIndex = null) {
-  const t = Number(project.materialThickness_mm), height = Number(module.height_mm);
+  const t = Number(moduleThickness(module, project)), height = Number(module.height_mm);
   const board = (mark, kind = "полку") => ({ start: round1(mark - 5 - t), end: round1(mark - 5), kind });
   const drilling = calculateShelfDrilling(module, project);
   const lower = moduleLowerClearance(module, t), low = round1(height - lower);
@@ -100,7 +100,8 @@ export function wallObstacles(module, project, sectionIndex = null) {
 }
 
 /** Стенка у петельной кромки двери: боковина или перегородка. */
-function hingeWall(front, cell, t) {
+function hingeWall(front, cell, projectThickness) {
+  const t = Number(moduleThickness(cell.module, projectThickness));
   const right = front.hinge === "right", edge = right ? front.x + front.w : front.x;
   const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
   if (!right && front.leaf === 0) return { section: sections.length ? 0 : null, overlay: cell.x + t - edge };
@@ -150,7 +151,7 @@ export function planHinges(plan, group, project, insets = new Set()) {
     if (marks.length < autoCount && marks.length > 1) note(`для этой двери (около ${Math.round(doorWeight(front.w, front.h, thickness))} кг) нужно петель: ${autoCount}.`);
     if (marks.length > 1 && marks.at(-1) - marks[0] < front.w - EPS) note("дверь шире, чем расстояние между крайними петлями, она может провисать.");
     hinges.set(front, { side: front.hinge, marks, signed: marks.map(mark => signedMark(mark, front.h)), bad: problems.map(Boolean), issues: problems, manual: Boolean(manual), autoCount,
-      half: Boolean(wall) && wall.overlay < t * .65, wide: front.modules.some(id => insets.has(id)) });
+      half: Boolean(wall) && wall.overlay < moduleThickness(owner.module, t) * .65, wide: front.modules.some(id => insets.has(id)) });
   }
   return { hinges, notes };
 }

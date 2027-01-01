@@ -10,9 +10,10 @@ import { renderSectionShelvesFeature } from "./ui/features/section-shelves.js";
 import { moveVisualShelf, insertVisualShelf, visualShelfOpenings } from "./domain/visual-shelves.js";
 import { renderVisualHistory } from "./ui/features/visual-history.js";
 import { openVisualCreate } from "./ui/features/visual-create.js";
+import { openModuleMaterial } from "./ui/features/module-material.js";
 import { renderVisualWorkspace, standaloneVisualGroup, openVisualDimension } from "./ui/features/visual-workspace.js";
 import { selectWorkspaceModule } from "./domain/workspace-selection.js";
-import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight } from "./domain/cabinet-base.js";
+import { hasOpenBottom, hasBottomPanel, moduleInteriorHeight, correctPadModule, setModuleBottomPanel, standaloneBaseMode, setStandaloneBase, moduleSupportHeight, moduleThickness, moduleMaterial, copyModuleMaterial, isFrontMaterial } from "./domain/cabinet-base.js";
 import { collectCombinas, combinaFromModule, renameCombina, planModuleDeletion, modulesFromCombina, sanitizeCombinaMeta, sanitizeCombinaVoids, combinaOuterDimensions, combinaDepth, draftFromCombina, distributeCombinaWidths, setCombinaColumnHeight, combinaColumnHeight, setCombinaRowOption, combinaFloorModuleBase, combinaBaseOptions } from "./domain/combina.js";
 import { sanitizeModuleFront } from "./domain/combina-front-settings.js";
 import { combinaFrontNotes, combinaFrontParts, combinaFrontProblems, combinaHinges, isManagedFront, planCombinaFronts, summarizeFrontParts, syncCombinaFronts } from "./domain/combina-fronts.js";
@@ -420,6 +421,7 @@ function sanitizeModule(module, index) {
     ...(hasOpenBottom(module)?{openBottomRearRail:true}:{}),
     backCutExcluded: module?.backCutExcluded === true,
     ...(typeof module?.backPanelEnabled==="boolean"?{backPanelEnabled:module.backPanelEnabled}:{}),
+    ...copyModuleMaterial(module),
     ...(module?.bottomPanelEnabled===false?{bottomPanelEnabled:false}:{}),
     ...([0,1,2].includes(module?.rearRailCount)?{rearRailCount:module.rearRailCount}:{}),
     shelves_count: shelvesCount,
@@ -914,7 +916,7 @@ function buildEqualShelfGaps(module) {
 
   const totalGapMm = Math.max(
     0,
-    moduleInteriorHeight(module,state.materialThickness_mm) - module.shelves_count * state.materialThickness_mm
+    moduleInteriorHeight(module,state.materialThickness_mm) - module.shelves_count * moduleThickness(module,state)
   );
   const gap = gapCount > 0 ? totalGapMm / gapCount : 0;
   return Array.from({ length: gapCount }, () => round1(gap));
@@ -978,7 +980,7 @@ function calculateWorkingShelfGaps(module) {
   ensureShelfGaps(module);
   const totalGapMm = Math.max(
     0,
-    moduleInteriorHeight(module,state.materialThickness_mm) - module.shelves_count * state.materialThickness_mm
+    moduleInteriorHeight(module,state.materialThickness_mm) - module.shelves_count * moduleThickness(module,state)
   );
   const fixedSum = module.shelfGaps_mm.reduce(
     (sum, gap, index) => (module.shelfGapLocks[index] ? sum + gap : sum),
@@ -1013,10 +1015,10 @@ function validateProject() {
     if (clampNumber(module.qty, 0) <= 0) warnings.push(`${module.id}: количество должно быть больше 0.`);
     if (module.shelves_count < 0) warnings.push(`${module.id}: полки не могут быть отрицательными.`);
     if (module.partitions_count < 0) warnings.push(`${module.id}: перегородки не могут быть отрицательными.`);
-    if (module.width_mm <= state.materialThickness_mm * 2) warnings.push(`${module.id}: ширина недостаточна для двух боковин.`);
-    if (module.height_mm <= state.materialThickness_mm * 2) warnings.push(`${module.id}: высота недостаточна для дна и крыши.`);
+    if (module.width_mm <= moduleThickness(module,state) * 2) warnings.push(`${module.id}: ширина недостаточна для двух боковин.`);
+    if (module.height_mm <= moduleThickness(module,state) * 2) warnings.push(`${module.id}: высота недостаточна для дна и крыши.`);
     if (getWorkingDepth(module) <= 0) warnings.push(`${module.id}: рабочая глубина должна быть больше 0.`);
-    for(const [i,scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes,module.shelves_count))){const plan=planOpeningFacades(module,scheme,visualShelfOpenings(module,state)[Number(i)],state.drawerSlideSystem,drawerSlideCalculationSettings(state.drawerSlideSystem),state.materialThickness_mm);if(plan.error)warnings.push(`${module.id}, проём ${Number(i)+1}: ${plan.error}`);}
+    for(const [i,scheme] of Object.entries(copyOpeningFacades(module.openingFacadeSchemes,module.shelves_count))){const plan=planOpeningFacades(module,scheme,visualShelfOpenings(module,state)[Number(i)],state.drawerSlideSystem,drawerSlideCalculationSettings(state.drawerSlideSystem),moduleThickness(module,state));if(plan.error)warnings.push(`${module.id}, проём ${Number(i)+1}: ${plan.error}`);}
     if(hangerOpeningIndices(module).length){const error=calculateShelfDrilling(module,state).hangerError;if(error)warnings.push(`${module.id}: ${error}`);}
     warnings.push(...drawerSectionProblems(module,state,drawerSlideCalculationSettings(state.drawerSlideSystem)).map(problem=>`${module.id}: ${problem}`));
     warnings.push(...sectionShelfProblems(module,state).map(problem=>`${module.id}: ${problem}`));
@@ -1102,7 +1104,7 @@ function downloadShelfSideSvg(module) {
 function renderShelfSidePreviewSvg(module) {
   const width = Math.max(1, getWorkingDepth(module));
   const height = Math.max(1, module.height_mm);
-  const boardThickness = Math.max(1, state.materialThickness_mm);
+  const boardThickness = Math.max(1, moduleThickness(module,state));
   const shelfThickness = boardThickness;
   const { workingGaps: gaps } = calculateWorkingShelfGaps(module);
   // Fit the preview to the actual side, including tall cabinets, with a small stroke margin.
@@ -1549,8 +1551,8 @@ function buildModulePdfPage(module) {
 }
 
 function combinaFrontsPdfPage(group){
-  if(!group.fronts&&!group.boards&&!group.trim?.enabled)return "";
-  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":"Планки и щиты"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
+  if(!group.fronts&&!group.boards&&!group.trim?.enabled&&!group.modules.some(isFrontMaterial))return "";
+  return `<section class="pdf-page pdf-combina-page pdf-fronts-page"><div class="pdf-page-head"><div><div class="pdf-kicker">${group.fronts?"Фасады и планки":group.modules.some(isFrontMaterial)?"Закрывные детали":"Планки и щиты"}</div><h1>${escapeHtml(group.name)}</h1></div></div><style>.pdf-fronts-drawing svg{display:block;width:100%;height:125mm;margin-bottom:5mm}</style><div class="pdf-fronts-drawing">${renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div>${renderFrontPartsTable(combinaFrontSummary(group),{pdf:true})}</section>`;
 }
 
 function buildProjectPdfHtml(options = state.pdfSettings) {
@@ -2033,6 +2035,31 @@ function renderDrawerWorkspace({moduleListHost=elements?.drawerModuleList,editor
 function syncModuleSummary(module, card) {
   const edit = card.querySelector(".module-expand");
   if (edit) edit.textContent = `${module.width_mm} × ${module.height_mm} × ${module.depth_mm} мм · ${module.shelves_count + countSectionShelves(module)} пол. · ${countDrawers(module)} ящ.`;
+  const material = card.querySelector(".module-material");
+  if (material) {
+    const own = Object.keys(copyModuleMaterial(module)).length > 0;
+    material.textContent = own ? `Материал · ${displayMaterial(moduleMaterial(module,state).label).replace("Толщина ","")}` : "Материал";
+    material.classList.toggle("is-own", own);
+  }
+}
+
+/** Редкая настройка: вставка в нишу или её облицовка из другой плиты. */
+function editModuleMaterial(id) {
+  const module=state.modules.find(m=>m.id===id);
+  if(!module)return;
+  openModuleMaterial({documentRef:document,module,project:state,onApply(next){
+    const draft={...module};delete draft.boardMaterial;delete draft.boardThickness_mm;
+    Object.assign(draft,copyModuleMaterial(next));
+    const t=moduleThickness(draft,state);
+    if(module.width_mm<=2*t||module.height_mm<=2*t)return "При такой толщине корпус не помещается в свои размеры.";
+    historyManager();
+    const index=state.modules.indexOf(module);
+    state.modules[index>=0?index:state.modules.findIndex(m=>m.id===id)]=draft;
+    state.cutChecklist={strips:{},cuts:{}};
+    visualCommit(`Материал · ${id}`);
+    browserIo.nextFrame(()=>openModuleCard(id));
+    return true;
+  }});
 }
 
 function syncMainModuleCard(module) {
@@ -2369,7 +2396,7 @@ function visualDimensionValue(group,module,kind,index,value){
 function visualBodyField(m,key,input){
   if(!m)return "Корпус не выбран.";
   if(input===""||!Number.isFinite(Number(input)))return "Введите размер.";
-  const t=state.materialThickness_mm;
+  const t=moduleThickness(m,state);
   const value=round1(Number(input));
   if(["qty","partitions_count"].includes(key)){
     if(!Number.isInteger(value)||value<(key==="qty"?1:0)||value>1000)return "Введите целое допустимое число.";
@@ -2586,6 +2613,8 @@ function renderVisualPage(){
 }
 
 function withoutCombina(module) {
+  // Толщина фасадов записана в изделии: отдельный шкаф запоминает её сам.
+  if(module.combina&&isFrontMaterial(module))module.boardThickness_mm=moduleThickness(module,state);
   delete module.combina;
   delete module.front;
   return module;
@@ -2628,8 +2657,8 @@ function applyModuleFieldValidation(card, module) {
   const heightInput = card.querySelector('[data-field="height_mm"]');
   const depthInput = card.querySelector('[data-field="depth_mm"]');
   const qtyInput = card.querySelector('[data-field="qty"]');
-  setInputError(widthInput, module.width_mm <= state.materialThickness_mm * 2 ? "Недостаточно для двух боковин" : module.width_mm > usableLength ? `Превышает полезную длину ${usableLength} мм` : "");
-  setInputError(heightInput, module.height_mm <= state.materialThickness_mm * 2 ? "Недостаточно для дна и крыши" : module.height_mm > usableLength ? `Превышает полезную длину ${usableLength} мм` : "");
+  setInputError(widthInput, module.width_mm <= moduleThickness(module,state) * 2 ? "Недостаточно для двух боковин" : module.width_mm > usableLength ? `Превышает полезную длину ${usableLength} мм` : "");
+  setInputError(heightInput, module.height_mm <= moduleThickness(module,state) * 2 ? "Недостаточно для дна и крыши" : module.height_mm > usableLength ? `Превышает полезную длину ${usableLength} мм` : "");
   setInputError(depthInput, getWorkingDepth(module) <= 0 ? "Рабочая глубина должна быть больше 0" : "");
   setInputError(qtyInput, module.qty < 1 ? "Количество должно быть больше 0" : "");
 }
@@ -2812,6 +2841,7 @@ function renderModules() {
         renderModuleTools();
       },
       onDoors: () => openModuleFronts(module),
+      onMaterial: () => editModuleMaterial(module.id),
       onCopy: () => {
         const clone = cloneModuleWithNewId(module);
         state.modules.splice(index + 1, 0, clone);
@@ -2943,7 +2973,7 @@ function renderShelfEditor(module, host, options = {}) {
   ensureShelfGaps(module);
   ensureShelfDrillingSettings(module);
   const { autoGapMm, remainingMm, workingGaps: gaps } = calculateWorkingShelfGaps(module);
-  const marksTop = buildMarksFromGaps(state.materialThickness_mm, state.materialThickness_mm, gaps, module.shelves_count);
+  const marksTop = buildMarksFromGaps(moduleThickness(module,state), moduleThickness(module,state), gaps, module.shelves_count);
   const marksBottom = marksTop.map((mark) => round1(module.height_mm - mark));
   const model = {
     moduleId: module.id,

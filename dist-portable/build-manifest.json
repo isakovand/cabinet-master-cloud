@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceHash": "2af22ebfcd6ca6732df67d38db5ec6af2f76b5a0a0b966895032d2940cb6426f",
-  "outputHash": "fc84b02271dbf923d94c58d0ee32d5d7cbcbaf0a452f71ea51e1da19055580db",
+  "sourceHash": "50fb82b202ba36c933b4e8f63ea384d0152d6ed923ba7384baa33186daa122ff",
+  "outputHash": "398ed54706c0e89c70f3666fa5f2d7109fffb40ab477cf3048e1a6e5ab37c0f0",
   "sourceFiles": [
     "index.html",
     "package.json",
@@ -92,6 +92,7 @@
     "src/ui/features/fronts-panel.js",
     "src/ui/features/fronts-sheet-dialog.js",
     "src/ui/features/module-editors.js",
+    "src/ui/features/module-material.js",
     "src/ui/features/nesting.js",
     "src/ui/features/preview-lightbox.js",
     "src/ui/features/project-overview.js",

@@ -1,3 +1,4 @@
+import { moduleThickness } from "../../domain/cabinet-base.js";
 import { facadeSpace } from "../../domain/sections.js";
 import { FACADE_GAP_MM, facadeAutoEdge, batchFacades, facadeBottomThickness, facadeInsets, facadeAxisRule, copyFacades, distributeFacades, planFacades, presetFacades, copyOpeningFacades, facadeFrameHeight, planOpeningFacades, combineOpeningGuides } from "../../domain/facades.js";
 import { calculateShelfDrilling, shelfOpeningsFromMarks } from "../../domain/drilling.js";
@@ -15,7 +16,7 @@ export function renderFacadeEditor(host, m, state, save, apply, settings, option
   if (!host) return;
   const n = countDrawers(m);
   const rule = facadeAxisRule(state.drawerSlideSystem,settings);
-  const thickness=state.materialThickness_mm;
+  const thickness=moduleThickness(m,state);
   const openings=shelfOpeningsFromMarks(m,thickness,calculateShelfDrilling(m,state).marksTop);
   const selected=Number.isInteger(options.openingIndex)?openings[options.openingIndex]:null;
   const bottomThickness=selected?thickness:facadeBottomThickness(m,thickness);

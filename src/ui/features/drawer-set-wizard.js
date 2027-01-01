@@ -1,3 +1,4 @@
+import { moduleThickness } from "../../domain/cabinet-base.js";
 import {
   DRAWER_SET_MAX, buildDrawerSet, defaultDrawerSetGaps, drawerSetOpenings, drawerSetReplaces, drawerSetScheme,
   drawerSideLabel, fitDrawerSetScheme, needsAxisOffset, schemeGaps, setFrontHeight, setSchemeGaps
@@ -25,7 +26,7 @@ function pictureIcon(weights) {
 }
 
 function previewSvg(module, project, plan, drawers, openings) {
-  const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = project.materialThickness_mm * scale;
+  const scale = 300 / Math.max(module.height_mm, module.width_mm * 1.1), t = moduleThickness(module, project) * scale;
   const w = module.width_mm * scale, h = module.height_mm * scale;
   const middle = (plan.left + plan.width / 2) * scale;
   const partitions = partitionLayout(module, t, w - 2 * t, t, project.materialThickness_mm).partitions.map(x => `<rect x="${x}" y="${t}" width="${t}" height="${h - 2 * t}" class="ds-board"/>`).join("");

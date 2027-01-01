@@ -1,3 +1,4 @@
+import { moduleThickness } from "./cabinet-base.js";
 import { calculateShelfDrilling } from "./drilling.js";
 import { drawerSectionIndex, sectionLayout } from "./section-shelves.js";
 import { facadeAxisRule } from "./facades.js";
@@ -26,7 +27,7 @@ export function drawerGuideSlots(module, project, settings) {
   if (!holes.length) return {error:"В разделе «Присадка» добавьте направляющие и включите их для этого модуля."};
   if (holes.some(p=>p.invalid)) return {error:"Отверстия направляющих выходят за боковину. Проверьте присадку."};
   const axes = guideAxes(holes);
-  const t=project.materialThickness_mm;
+  const t=moduleThickness(module,project);
   const rule=facadeAxisRule(project.drawerSlideSystem,settings);
   const sectionMarks=sectionLayout(module,t)[drawerSectionIndex(module)]?.marks||[];
   const shelves=[...marksTop,...sectionMarks].sort((a,b)=>a-b).map(y=>round1(y-5));

@@ -1,4 +1,4 @@
-import { moduleInteriorHeight, moduleLowerClearance } from "./cabinet-base.js";
+import { moduleInteriorHeight, moduleLowerClearance, moduleThickness } from "./cabinet-base.js";
 import { renumberOpeningFacades } from "./facades.js";
 import { backDepthAllowance } from "./project.js";
 import {
@@ -28,7 +28,8 @@ function normalizedGuides(module) {
   })) : [];
 }
 
-export function calculateShelfGaps(module, materialThickness_mm) {
+export function calculateShelfGaps(module, projectThickness_mm) {
+  const materialThickness_mm = moduleThickness(module, projectThickness_mm);
   const shelfCount = nonNegativeInteger(module?.shelves_count, 0);
   if (!shelfCount) return { gaps: [], locks: [], autoGapMm: 0, remainingMm: 0, workingGaps: [] };
   const totalGapMm = Math.max(0, moduleInteriorHeight(module,materialThickness_mm) - shelfCount * materialThickness_mm);
@@ -60,7 +61,8 @@ export function setHangerOpenings(module, indices) {
   const value=hangerOpeningIndices({...module,hangerOpenings:indices});
   if(value.length)module.hangerOpenings=value;else delete module.hangerOpenings;
 }
-export function shelfOpeningsFromMarks(module, thickness, marks) {
+export function shelfOpeningsFromMarks(module, projectThickness, marks) {
+  const thickness = moduleThickness(module, projectThickness);
   return Array.from({length:marks.length+1},(_,i)=>{
     const start=i===0?(MODULE_TYPE_RAIL_HEIGHTS_MM[module.type]||thickness):marks[i-1]-5;
     const end=i===marks.length?module.height_mm-moduleLowerClearance(module,thickness):marks[i]-5-thickness;
@@ -78,7 +80,7 @@ export function removeShelfKeepingPositions(module, materialThickness_mm, index)
   const count = nonNegativeInteger(module?.shelves_count, 0);
   if (!Number.isInteger(index) || index < 0 || index >= count) return false;
   if(module.openingFacadeSchemes?.[index]||module.openingFacadeSchemes?.[index+1])return false;
-  const thickness = Math.max(0, clampNumber(materialThickness_mm, 0));
+  const thickness = Math.max(0, clampNumber(moduleThickness(module, materialThickness_mm), 0));
   const { workingGaps } = calculateShelfGaps(module, thickness);
   const modes = Array.from({ length: count }, (_, i) => module.shelfHoleModes?.[i] === 1 ? 1 : 3);
   modes.splice(index, 1);
@@ -113,7 +115,7 @@ export function buildShelfMarks(materialThickness_mm, gaps, shelfCount) {
 }
 
 export function calculateShelfDrilling(module, project) {
-  const materialThickness = Math.max(0, clampNumber(project?.materialThickness_mm, 0));
+  const materialThickness = Math.max(0, clampNumber(moduleThickness(module, project), 0));
   const backThickness = backDepthAllowance(project, module);
   const width = Math.max(0, clampNumber(module?.depth_mm, 0) - backThickness);
   const height = Math.max(0, clampNumber(module?.height_mm, 0));

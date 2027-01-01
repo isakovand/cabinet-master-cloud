@@ -1,5 +1,5 @@
 import { calculateShelfDrilling, hangerOpeningIndices } from "../domain/drilling.js";
-import { modulePadHeight, hasOpenBottom, hasBottomPanel, rearRailCount, REAR_BASE_RAIL_MM, BASE_SIDE_EXTENSION_MM } from "../domain/cabinet-base.js";
+import { modulePadHeight, hasOpenBottom, hasBottomPanel, rearRailCount, REAR_BASE_RAIL_MM, BASE_SIDE_EXTENSION_MM, moduleThickness } from "../domain/cabinet-base.js";
 import {
   CHEBURASHKA_DIRECTION_LEFT,
   CHEBURASHKA_DIRECTION_RIGHT,
@@ -101,7 +101,7 @@ export function renderModuleSvg(module, options = {}) {
   const scaledLegHeight = legHeightMm * scale;
   const x = (viewBox - scaledWidth) / 2;
   const y = (viewBox - (scaledHeight + scaledLegHeight)) / 2;
-  const boardThickness = Math.max(1.2, Number(options.materialThicknessMm || 0) * scale);
+  const boardThickness = Math.max(1.2, Number(moduleThickness(module, options.materialThicknessMm) || 0) * scale);
   const rawEarWidth = moduleType === MODULE_TYPE_CHEBURASHKA ? Math.max(0, module.cheburashkaEar_mm) * scale : 0;
   const maxEarWidth = Math.max(0, scaledWidth - boardThickness * 3);
   const earWidth = Math.min(rawEarWidth, maxEarWidth);
