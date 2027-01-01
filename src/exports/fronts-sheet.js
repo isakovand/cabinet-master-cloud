@@ -27,7 +27,7 @@ export function frontSheetItems(parts, skip = [], grains = {}) {
     const marks = part.hinge?.marks ?? [], issues = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
     const name = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
     const grain = partGrain(part, grains), lying = plank && part.height_mm > part.width_mm;
-    const key = [part.material, name, part.width_mm, part.height_mm, grain, part.hinge?.side, ...marks, ...issues].join("|");
+    const key = [part.scope, part.material, name, part.width_mm, part.height_mm, grain, part.hinge?.side, ...marks, ...issues].join("|");
     let item = items.get(key);
     if (!item) {
       const letter = LETTERS[part.scope] ?? "Ф";
@@ -150,8 +150,8 @@ export function drawItem({ item, w, h, x0, x, y }, scale, options) {
 /** Общий вид с номерами, чтобы найти фасад на изделии. */
 export function scheme(group, items, x, y0, w, h) {
   // Планки стоят снаружи корпусов, поэтому под них и их номера остаётся место.
-  const { left, top: up, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0;
-  const k = Math.min((w - 2 * side) / across, (h - head) / tall), y = y0 + head + up * k;
+  const { left, top: up, bottom: below, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0, foot = below ? 3 : 0;
+  const k = Math.min((w - 2 * side) / across, (h - head - foot) / tall), y = y0 + head + up * k;
   const dx = x + (w - across * k) / 2 + left * k, out = [];
   out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
   for (const item of items) for (const front of item.fronts) {
@@ -160,9 +160,9 @@ export function scheme(group, items, x, y0, w, h) {
     out.push(text(dx + (front.x + front.w / 2) * k, y + (front.y + front.h / 2) * k + size * .35, item.code, { size: f(size), weight: 700 }));
   }
   for (const item of items) for (const { kind, ...at } of item.places) {
-    const px = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser" || kind === "module";
+    const px = dx + at.x * k, py = y + at.y * k, pw = at.w * k, ph = at.h * k, inside = kind.startsWith("board") || kind === "riser" || kind === "module" || (kind === "bottom" && at.y < group.height - .05);
     out.push(`<rect x="${f(px)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#c9cdc9" stroke="#111" stroke-width=".2"/>`);
-    const [tx, ty, anchor] = kind === "left" ? [px - 1, py + ph / 2, "end"] : kind === "right" ? [px + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px + pw / 2, py - 1.7, "middle"] : [px + pw / 2, py + ph / 2, "middle"];
+    const [tx, ty, anchor] = kind === "left" ? [px - 1, py + ph / 2, "end"] : kind === "right" ? [px + pw + 1, py + ph / 2, "start"] : kind === "top" ? [px + pw / 2, py - 1.7, "middle"] : kind === "bottom" && at.y >= group.height - .05 ? [px + pw / 2, py + ph + 1.7, "middle"] : [px + pw / 2, py + ph / 2, "middle"];
     if (inside) out.push(`<rect x="${f(tx - 2.2)}" y="${f(ty - 1.3)}" width="4.4" height="2.6" fill="#fff"/>`);
     out.push(text(tx, ty + .85, item.code, { size: 2.4, weight: 700, anchor }));
   }

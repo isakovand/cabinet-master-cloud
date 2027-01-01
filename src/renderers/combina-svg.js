@@ -24,9 +24,9 @@ export function renderCombinaSvg(group, { thickness: projectThickness = 17, sele
   const W=Number(group.width), H=Number(group.height);
   if (!(W>0 && H>0)) return "";
   const trim=compact?null:combinaTrimGeometry(group);
-  const extent=compact?{left:0,right:0,top:0,width:W,height:H}:combinaExtent(group), wider=extent.left||extent.right||extent.top;
-  const scale=Math.min(700/extent.width,670/extent.height), width=round1(W*scale), height=round1(H*scale);
-  const pad=compact?4:26, bottom=compact?4:(wider?57:43);
+  const extent=compact?{left:0,right:0,top:0,bottom:0,width:W,height:H}:combinaExtent(group), wider=extent.left||extent.right||extent.top||extent.bottom;
+  const scale=Math.min(700/extent.width,670/extent.height), width=round1(W*scale), height=round1(H*scale), low=round1((H+extent.bottom)*scale);
+  const pad=compact?4:26, bottom=(compact?4:(wider?57:43))+low-height;
   const sidePad=extent.left*scale, rightPad=extent.right*scale, topPad=extent.top*scale;
   const tops = group.skyline || group.columns, varied = tops.some(col => Number.isFinite(col.height) && Math.abs(col.height-H)>.05);
   const rect=(x,y,w,h,extra="")=>`<rect x="${round1(x)}" y="${round1(y)}" width="${round1(Math.max(0,w))}" height="${round1(Math.max(0,h))}" ${extra}/>`;
@@ -139,12 +139,12 @@ export function renderCombinaSvg(group, { thickness: projectThickness = 17, sele
     }
     for(const [ci,col] of (group.baseline || group.columns).entries()) {
       const x=col.x*scale,w=col.width*scale;
-      lines.push(`<path d="M${x} ${height+3}v17 M${x+w} ${height+3}v17 M${x} ${height+12}H${x+w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
-      lines.push(`<text x="${x+w/2}" y="${height+10}" text-anchor="middle" font-size="${visualEditor?18:11}"${visualEditor?` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="Изменить ширину ${group.free?"нижнего блока":"колонки"} ${ci+1}"`:""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
+      lines.push(`<path d="M${x} ${low+3}v17 M${x+w} ${low+3}v17 M${x} ${low+12}H${x+w}" fill="none" stroke="${dimLine}" stroke-width=".7"/>`);
+      lines.push(`<text x="${x+w/2}" y="${low+10}" text-anchor="middle" font-size="${visualEditor?18:11}"${visualEditor?` data-visual-dim="column" data-visual-column="${ci}" tabindex="0" role="button" aria-label="Изменить ширину ${group.free?"нижнего блока":"колонки"} ${ci+1}"`:""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${col.width}</text>`);
     }
-    lines.push(`<path d="M0 ${height+25}v12 M${width} ${height+25}v12 M0 ${height+31}H${width} M${-20-sidePad} 0h16 M${-20-sidePad} ${height}h16 M${-14-sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width/2}" y="${height+28}" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="width" tabindex="0" role="button" aria-label="Изменить общую ширину"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W} мм</text><text transform="translate(${-17-sidePad} ${height/2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="height" tabindex="0" role="button" aria-label="Изменить высоту от пола"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H} мм</text>`);
+    lines.push(`<path d="M0 ${low+25}v12 M${width} ${low+25}v12 M0 ${low+31}H${width} M${-20-sidePad} 0h16 M${-20-sidePad} ${height}h16 M${-14-sidePad} 0V${height}" fill="none" stroke="${dimLine}" stroke-width=".7"/><text x="${width/2}" y="${low+28}" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="width" tabindex="0" role="button" aria-label="Изменить общую ширину"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${W} мм</text><text transform="translate(${-17-sidePad} ${height/2}) rotate(-90)" text-anchor="middle" font-size="${visualEditor?20:12}"${visualEditor?' data-visual-dim="height" tabindex="0" role="button" aria-label="Изменить высоту от пола"':""} font-weight="700" fill="${visualEditor?"#38694e":dimInk}" paint-order="stroke" stroke="#fff" stroke-width="3">${H} мм</text>`);
   }
-  if(wider) lines.push(`<text x="${width/2}" y="${height+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim?"С планками":"Со щитом"}: ${extent.width} × ${extent.height} мм</text>`);
+  if(wider) lines.push(`<text x="${width/2}" y="${low+46}" text-anchor="middle" font-size="10" data-trim-dimensions="true" fill="${dimInk}">${trim?"С планками":"Со щитом"}: ${extent.width} × ${extent.height} мм</text>`);
   lines.push(...drillLabels);
   // Block editor: every block, including an opening, is a toggle over the drawing.
   if(selection) for(const cell of group.columns.flatMap(col=>col.cells).map(boardCell).sort((a,b)=>Number(!!a.module.board)-Number(!!b.module.board))) {

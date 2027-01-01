@@ -189,7 +189,7 @@ test("each side is chosen on its own and changes the outer size", () => {
   assert.deepEqual(combinaOuterDimensions({ width: 1000, height: 2000, depth: 580, trim }), { width: 1036, height: 2000, depth: 580 });
   assert.equal(trim.right.size_mm, 70);
   // Старый проект с одной общей шириной читается как две планки на уголке.
-  assert.deepEqual(combinaTrimEdges({ enabled: true, side_mm: 40, top_mm: 20 }), { left: { type: "ear", size_mm: 40, width: 40 }, right: { type: "ear", size_mm: 40, width: 40 }, top: 20, stepped: false });
+  assert.deepEqual(combinaTrimEdges({ enabled: true, side_mm: 40, top_mm: 20 }), { left: { type: "ear", size_mm: 40, width: 40 }, right: { type: "ear", size_mm: 40, width: 40 }, top: 20, bottom: 0, stepped: false });
   const draft = { dimensionMode: "opening", width: 0, trim: { enabled: true, left: { type: "ear", size_mm: 30 }, right: { type: "none" } }, columns: [{ width: 0 }] };
   setCombinaInputWidth(draft, 1500);
   assert.equal(draft.width, 1470);

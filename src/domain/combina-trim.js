@@ -1,4 +1,4 @@
-import { TRIM_SIDE_DEFAULTS, boardCell, combinaBoardReach, combinaSetback, combinaTrimEdges } from "./combina.js";
+import { TRIM_SIDE_DEFAULTS, boardCell, combinaBoardReach, combinaClearance, combinaEdgeDepth, combinaSetback, combinaTrimEdges } from "./combina.js";
 import { round1 } from "../utils.js";
 
 // Face rectangles of the closing strips, shared by the drawings and the parts list. Coordinates are in millimeters from the
@@ -6,7 +6,7 @@ import { round1 } from "../utils.js";
 export function combinaTrimGeometry(group) {
   if (!group?.trim?.enabled) return null;
   const width=Number(group.width), height=Number(group.height);
-  const {left:leftSide,right:rightSide,top,stepped}=combinaTrimEdges(group.trim);
+  const {left:leftSide,right:rightSide,top,bottom,roof,base,stepped}=combinaTrimEdges(group.trim);
   const left=leftSide.width, right=rightSide.width, side=Math.max(left,right)||TRIM_SIDE_DEFAULTS.ear_mm;
   const columns=group.skyline || group.columns || [];
   const entries=[];
@@ -16,6 +16,8 @@ export function combinaTrimGeometry(group) {
   };
   const level=col=>stepped?Math.max(0,height-(Number(col?.height)||height)):0;
   const first=level(columns[0]), last=level(columns.at(-1));
+  // A roof or a lower panel lies over the ends of the sides, or fits between them.
+  const rise=roof&&!roof.inside?0:top, drop=base?.type==="panel"&&!base.inside?0:bottom;
   const addSide=(kind,x,y,w,h,corners)=>{
     const pieces=sidePieces(group,kind,y,round1(y+h));
     pieces.forEach((piece,i)=>{
@@ -24,9 +26,22 @@ export function combinaTrimGeometry(group) {
       if(pieces.length>1&&w>0&&piece.h>0)Object.assign(entries.at(-1),{piece:{index:i,count:pieces.length,front:piece.front,depth:piece.depth}});
     });
   };
-  addSide("left",-left,first-top,left,height-first+top,["bl","tl"]);
-  addSide("right",width,last-top,right,height-last+top,["br","tr"]);
-  if (!stepped || !columns.length) {
+  addSide("left",-left,first-rise,left,height-first+rise+drop,["bl","tl"]);
+  addSide("right",width,last-rise,right,height-last+rise+drop,["br","tr"]);
+  if (roof) {
+    // Neighboring columns of one height share one roof.
+    const runs=[];
+    for(const [i,col] of (stepped&&columns.length?columns:[{x:0,width}]).entries()){
+      const y=level(col), last=runs.at(-1);
+      if(last&&Math.abs(last.y-y)<.05)last.width=round1(last.width+col.width);
+      else runs.push({at:i,x:col.x,width:col.width,y});
+    }
+    runs.forEach((run,i)=>{
+      const from=i||roof.inside?0:left, to=i<runs.length-1||roof.inside?0:right;
+      add("top",round1(run.x-from),round1(run.y-top),round1(run.width+from+to),top,[],stepped?run.at:undefined);
+      Object.assign(entries.at(-1),combinaEdgeDepth(group,"top",run),{count:runs.length,index:i});
+    });
+  } else if (!stepped || !columns.length) {
     add("top",0,-top,width,top,[]);
   } else {
     // Where an upper column ends, the short riser lies against the
@@ -46,11 +61,16 @@ export function combinaTrimGeometry(group) {
     }
   }
   // The top strip and the risers lie on the face of the cabinets they close, which may stand back from the deepest ones.
-  for(const entry of entries)if(entry.kind==="top"||entry.kind==="riser"){
+  for(const entry of entries)if((entry.kind==="top"&&!roof)||entry.kind==="riser"){
     const front=stripFront(group,entry,entry.at===undefined?{x:0,width}:columns[entry.at],top);
     if(front)entry.front=front;
   }
-  return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
+  if(base){
+    const plinth=base.type==="plinth", h=plinth?combinaClearance(group):bottom, over=base.type==="panel"&&!base.inside;
+    add("bottom",over?-left:0,plinth?round1(height-h):height,over?round1(width+left+right):width,h);
+    if(h>0)Object.assign(entries.at(-1),combinaEdgeDepth(group,"bottom"));
+  }
+  return {left,right,top,bottom,sides:{left:leftSide,right:rightSide,...(roof?{top:roof}:{}),...(base?{bottom:base}:{})},width:round1(width+left+right),height:round1(height+top+bottom),entries};
 }
 
 /**
@@ -85,12 +105,12 @@ function stripFront(group,{kind,y,h},{x,width},top) {
 /** Everything seen from the front: cabinets, strips and boards that stand out to the sides. */
 export function combinaExtent(group) {
   const trim=combinaTrimGeometry(group), reach=combinaBoardReach(group);
-  const left=Math.max(trim?.left||0,reach.left), right=Math.max(trim?.right||0,reach.right), top=trim?.top||0;
-  return {left,right,top,width:round1(Number(group.width)+left+right),height:round1(Number(group.height)+top)};
+  const left=Math.max(trim?.left||0,reach.left), right=Math.max(trim?.right||0,reach.right), top=trim?.top||0, bottom=trim?.bottom||0;
+  return {left,right,top,bottom,width:round1(Number(group.width)+left+right),height:round1(Number(group.height)+top+bottom)};
 }
 
 /** From where to where a strip goes in depth; zero is the face of the deepest cabinets, face is the facade thickness. */
-export function plankReach(group,trim,{kind,piece,front=0},face) {
-  const spec=trim.sides[kind], at=piece?.front??front, deep=piece?.depth??Math.max(0,Number(group.depth)||0);
+export function plankReach(group,trim,{kind,piece,front=0,depth},face) {
+  const spec=trim.sides[kind], at=(piece?.front??front)+(spec?.back_mm||0), deep=piece?.depth??depth??Math.max(0,Number(group.depth)||0);
   return spec?.type==="panel"?[at-(spec.over_mm??face),at+deep]:[at-face,at+(spec?.type==="return"?Math.min(deep,spec.size_mm-face):0)];
 }

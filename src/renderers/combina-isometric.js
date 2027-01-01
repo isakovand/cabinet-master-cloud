@@ -66,7 +66,8 @@ function placePlanks(group,trim,cells,project,measure) {
   const draw=plank=>{
     const {x,y,w,h}=plank,X=x+w,Y=y+h,[n,t]=plankReach(group,trim,plank,face);
     measure([[x,y,n],[X,y,n],[X,Y,n],[x,Y,n],[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]].map(a=>point(...a)));
-    return `<g data-trim="${plank.kind}"><polygon points="${pts([[x,y,n],[X,y,n],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/><polygon points="${pts([[X,y,n],[X,Y,n],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT*n)} ${round1(-height-DEPTH_SLOPE*n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`;
+    const roof=trim.sides.top, hidden=plank.kind==="bottom"&&trim.sides.bottom.type==="plinth"||["left","right"].includes(plank.kind)&&roof&&!roof.inside&&!plank.piece?.index;
+    return `<g data-trim="${plank.kind}">${hidden?"":`<polygon points="${pts([[x,y,n],[X,y,n],[X,y,t],[x,y,t]])}" fill="${paint.top}" vector-effect="non-scaling-stroke"/>`}<polygon points="${pts([[X,y,n],[X,Y,n],[X,Y,t],[X,y,t]])}" fill="${paint.side}" vector-effect="non-scaling-stroke"/><path d="${trimOutline(plank)}" transform="matrix(1 ${FRONT_SLOPE} 0 1 ${round1(DEPTH_SHIFT*n)} ${round1(-height-DEPTH_SLOPE*n)})" fill="${paint.edge}" vector-effect="non-scaling-stroke"/></g>`;
   };
   const wrap=(where,items)=>items.length?[`<g data-combina-trim="${where}" pointer-events="none" stroke="${paint.outline||paint.ink}" stroke-linejoin="round" stroke-width=".8">${items.join("")}</g>`]:[];
   const behind=[],front=[],before=new Map(),after=new Map();
@@ -76,12 +77,23 @@ function placePlanks(group,trim,cells,project,measure) {
     const {kind,piece,y,h}=plank, out=cell=>kind==="left"?cell.x<-.05:cell.x+cell.width>group.width+.05;
     const over=piece&&boards.find(cell=>out(cell)&&Math.abs(cell.y+cell.height-y)<.05), under=piece&&boards.find(cell=>out(cell)&&Math.abs(cell.y-y-h)<.05);
     // A deep left plank stands beside the first cabinet, so the cabinet covers it.
-    if(kind==="left"&&trim.sides.left.type!=="ear") under?add(after,under,draw(plank)):behind.push(draw(plank));
+    if(kind==="bottom"){
+      const spec=trim.sides.bottom;
+      // The plinth hides the legs. When it stands back, the cabinet above covers its upper part.
+      if(spec.type==="plinth"){
+        const cover=Math.max(0,(spec.back_mm||0)-face)*(FRONT_SLOPE*DEPTH_SHIFT+DEPTH_SLOPE);
+        // The right side hides the end of the plinth, so the plinth goes right before its lowest piece.
+        const side=trim.entries.findLast(entry=>entry.kind==="right"), deck=side?.piece&&boards.find(cell=>cell.x+cell.width>group.width+.05&&Math.abs(cell.y+cell.height-side.y)<.05);
+        if(cover<h){const item=draw({...plank,y:round1(y+cover),h:round1(h-cover)});deck?add(before,deck,item):front.push(item);}
+      }else if(spec.type==="panel"&&!spec.inside)behind.unshift(draw(plank));
+      else behind.push(draw(plank));
+    }
+    else if(kind==="left"&&trim.sides.left.type!=="ear") under?add(after,under,draw(plank)):behind.push(draw(plank));
     else if(over)add(before,over,draw(plank));
     // A strip that stands back is painted with its own cabinets, so that a deeper neighbor to the right covers it.
     else {
       const span=plank.at===undefined?{x:plank.x,width:plank.w}:(group.skyline||group.columns)[plank.at];
-      const candidates=plank.front&&["top","riser"].includes(kind)?cells.filter(cell=>!cell.module.empty&&cell.x<span.x+span.width-.05&&cell.x+cell.width>span.x+.05):[];
+      const candidates=(plank.front||kind==="top"&&trim.sides.top)&&["top","riser"].includes(kind)?cells.filter(cell=>!cell.module.empty&&cell.x<span.x+span.width-.05&&cell.x+cell.width>span.x+.05):[];
       const highest=Math.min(...candidates.map(cell=>cell.y));
       const own=candidates.findLast(cell=>kind==="riser"?cell.y<y+trim.top+h-.05&&cell.y+cell.height>y+trim.top+.05:cell.y<highest+.05);
       own?add(after,own,draw(plank)):front.push(draw(plank));
@@ -166,7 +178,9 @@ export function renderCombinaIsometric(group, {
       continue;
     }
     let drawing;
-    try { drawing = readModuleDrawing(module, project, settings, group.defaultDepth); } catch { continue; }
+    // Ножки за утопленным цоколем не видны, если бок закрыт стенкой.
+    const noLegs = trim?.sides.bottom?.type === "plinth" && trim.sides.bottom.back_mm > 0 && trim.sides.right.type === "panel" && cell.base_mm === 100;
+    try { drawing = readModuleDrawing(noLegs ? { ...module, bottomModule: false } : module, project, settings, group.defaultDepth); } catch { continue; }
     if (!drawing) continue;
     // Выравнивание по задней стенке уводит корпус вглубь по той же проекции.
     const setback = combinaSetback(group, module), place = combinaModuleTranslation(height, cell);
@@ -192,5 +206,5 @@ export function renderCombinaIsometric(group, {
 
   const extent = combinaExtent(group), margin = Math.max(12, Math.max(width, height, depth) * .014);
   const bounds = [xMin - margin, yMin - margin, xMax - xMin + 2 * margin, yMax - yMin + 2 * margin].map(round1);
-  return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} · 3D · ${width} × ${height} мм${extent.left||extent.right||extent.top?` · ${trim?"с планками":"со щитом"} ${extent.width} × ${extent.height} мм`:""}">${lines.join("")}</svg>`;
+  return `<svg class="combina-elevation combina-isometric" viewBox="${bounds.join(" ")}" role="img" aria-label="${escapeHtml(group.name || "Комбина")} · 3D · ${width} × ${height} мм${extent.left||extent.right||extent.top||extent.bottom?` · ${trim?"с планками":"со щитом"} ${extent.width} × ${extent.height} мм`:""}">${lines.join("")}</svg>`;
 }

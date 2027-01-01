@@ -81,7 +81,7 @@ test("раздел «Фасады» ведёт к дверям, планкам �
   const host = { innerHTML: "", querySelector: () => null, querySelectorAll: selector => selector === "[data-fronts-action]" ? buttons : [] };
   renderFrontsPage({ host, groups: [group], standalone: [{ id: "solo", width_mm: 600, height_mm: 720, depth_mm: 560 }], renderDrawing: () => "<svg/>", renderTable: () => "", callbacks: { trim: id => clicks.push(["trim", id]), boards: id => clicks.push(["boards", id]) } });
   for (const name of ["fronts", "trim", "boards", "sheet"]) assert.match(host.innerHTML, new RegExp(`data-fronts-action="${name}"`));
-  assert.match(host.innerHTML, /слева стенка целиком 18 мм, справа стенка целиком 18 мм/);
+  assert.match(host.innerHTML, /слева стенка 18 мм, справа стенка 18 мм/);
   assert.match(host.innerHTML, /data-fronts-doors="solo"/);
   buttons.forEach(button => button.run());
   assert.deepEqual(clicks, [["trim", "c"], ["boards", "c"]]);

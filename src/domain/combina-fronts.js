@@ -348,6 +348,7 @@ function innerFronts(module, project, slideSettings) {
 }
 
 const SIDE_NAMES = { left: "левая", right: "правая" };
+const BOTTOM_NAMES = { plinth: "Цоколь", strip: "Планка на уголке нижняя", panel: "Дно закрывное" };
 const PLANK_NAMES = { ear: "Планка на уголке", return: "Планка в глубину", panel: "Боковая стенка" };
 
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
@@ -402,15 +403,15 @@ function combinaTrimParts(group) {
   const tops = group.skyline ?? group.columns, stepped = combinaTrimEdges(group.trim).stepped;
   const firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
   let risers = 0;
-  return geometry.entries.map(({ kind, x, y, w, h, at = 0, piece }) => {
-    const spec = geometry.sides[kind], owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
+  return geometry.entries.map(({ kind, x, y, w, h, at = 0, piece, depth, count, index }) => {
+    const spec = geometry.sides[kind], flat = kind === "top" || kind === "bottom", owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
     // Стенка или планка другой толщины режется из другого листа.
     const own = ["return", "panel"].includes(spec?.type) ? spec.thickness_mm : thickness;
-    const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? (piece?.depth ?? group.depth) + (spec.over_mm ?? thickness) : w;
-    const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : piece?.index ? `${kind}${piece.index + 1}` : kind;
+    const width = flat && spec?.type === "panel" ? depth + (spec.over_mm ?? thickness) : spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? (piece?.depth ?? group.depth) + (spec.over_mm ?? thickness) : w;
+    const id = flat && spec?.type === "panel" ? `${kind === "top" ? "roof" : "floor"}${index ? index + 1 : ""}` : kind === "bottom" ? spec.type : kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : piece?.index ? `${kind}${piece.index + 1}` : kind;
     const place = !piece ? "" : piece.index === 0 ? " верхняя" : piece.index === piece.count - 1 ? " нижняя" : " средняя";
-    const name = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}${place}` : kind === "top" ? "Планка на уголке верхняя" : "Планка на уголке у ступени";
-    return { id: `auto:${owner}:front-trim:${id}`, moduleId: owner, name, width_mm: round1(width), height_mm: round1(h), qty: 1,
+    const name = flat && spec ? (kind === "bottom" ? BOTTOM_NAMES[spec.type] : count > 1 ? `Крыша ${index === 0 ? "левая" : index === count - 1 ? "правая" : "средняя"}` : "Крыша") : spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}${place}` : kind === "top" ? "Планка на уголке верхняя" : "Планка на уголке у ступени";
+    return { id: `auto:${owner}:front-trim:${id}`, moduleId: owner, name, width_mm: round1(width), height_mm: round1(flat && spec?.type === "panel" ? w : h), qty: 1,
       material: `${material} ${round1(own)} мм`, cut, scope: "trim", at: { kind, x, y, w, h } };
   });
 }

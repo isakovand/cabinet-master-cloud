@@ -1,5 +1,5 @@
 import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM, HINGES_MAX } from "../../domain/combina-front-settings.js";
-import { sanitizeCombinaTrim } from "../../domain/combina.js";
+import { combinaClearance, sanitizeCombinaTrim } from "../../domain/combina.js";
 import {
   INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
 } from "../../domain/combina-fronts.js";
@@ -57,7 +57,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     <div class="drawer-set-body">
       <div class="drawer-set-controls">
         <div data-cf-cell></div>
-        <details class="vc-advanced"><summary>Бока и верх</summary><div data-cf-trim></div></details>
+        <details class="vc-advanced"><summary>Закрывные детали</summary><div data-cf-trim></div></details>
         <details class="vc-advanced"><summary>Материал и толщина · <span data-cf-material-title></span></summary><div data-cf-material></div></details>
         <details class="vc-advanced"><summary>Зазоры · <span data-cf-gap-title></span></summary><div class="ds-offsets">
           ${[["gap_mm", "Между фасадами"], ["side_mm", "От боковых планок"], ["top_mm", "От верхней планки"], ["bottom_mm", "Снизу"]].map(([key, label]) => `<label class="vc-field"><span>${label}</span><input type="number" min="0" max="50" step="0.1" value="${draft.settings[key]}" data-cf-gap="${key}"></label>`).join("")}
@@ -101,7 +101,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   function renderTrim() {
     q("[data-cf-trim]").innerHTML = opening
       ? `<p class="vc-hint">Размер изделия задан по проёму. Если поменять планки, изменится ширина корпусов, поэтому бока и верх настраиваются в «Разбивке».</p><button type="button" class="button button-light" data-cf-breakdown>Открыть «Разбивку»</button>`
-      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные планки</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm) : ""}`;
+      : `<label class="vc-check"><input type="checkbox" data-cf-trim-on ${draft.trim ? "checked" : ""}> Закрывные детали</label>${draft.trim ? renderTrimFields(draft.trim, draft.settings.outer.thickness_mm, { clearance: combinaClearance(group) }) : ""}`;
   }
   function renderMaterial() {
     const { outer, inner } = draft.settings;
@@ -172,7 +172,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     const before = draft.settings[scope].thickness_mm;
     draft.settings[scope].thickness_mm = value;
     if (scope !== "outer" || opening || !draft.trim) return;
-    for (const side of ["left", "right"]) if (draft.trim[side]?.thickness_mm === before) draft.trim[side].thickness_mm = value;
+    for (const side of ["left", "right", "top", "bottom"]) if (draft.trim[side]?.thickness_mm === before) draft.trim[side].thickness_mm = value;
     renderTrim();
   }
   const refresh = () => { renderCell(); update(); };

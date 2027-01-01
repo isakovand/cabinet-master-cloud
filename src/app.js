@@ -1365,7 +1365,7 @@ function refreshCombinaOverviews() {
   renderCombinaOverviews({host:elements.combinaOverviews,groups:collectCombinas(state.modules,state.combinaVoids),
     thickness:state.materialThickness_mm,geometry:combinaGeometry,onEdit:openCombina,onBlocks:openBlocks,onPicture:openPicture,onFronts:openCombinaFronts,onFrontsSheet:openCombinaFrontsSheet,
     renderFronts:group=>renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry}),
-    renderFrontTable:group=>group.fronts||group.boards||group.trim?.enabled?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
+    renderFrontTable:group=>group.fronts||group.boards||group.trim?.enabled||group.modules.some(isFrontMaterial)?renderFrontPartsTable(combinaFrontSummary(group)):"",onOpen:openModuleCard,
     viewMode:group=>combinaViewModes.get(group.id)||"front",
     fronts3d:visualUi.fronts3d,onFronts3d(on){visualUi.fronts3d=on;refreshCombinaOverviews();},
     renderIsometric:group=>renderCombinaIsometric(group,{project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),interactive:true,fronts:visualUi.fronts3d}),
@@ -1422,7 +1422,7 @@ function openCombinaTrimDialog(groupId){
         if(trim)item.combina.trim=trim;else delete item.combina.trim;
       }
       state.cutChecklist={strips:{},cuts:{}};
-      pendingHistoryLabel=`Закрывные планки: ${group.name}`;
+      pendingHistoryLabel=`Закрывные детали: ${group.name}`;
       rerender();
     }});
 }
@@ -1558,7 +1558,7 @@ function combinaFrontsPdfPage(group){
 function buildProjectPdfHtml(options = state.pdfSettings) {
   const settings = sanitizePdfSettings(options);
   const details = calculateDetails();
-  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${combinaDepth(group)} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>${combinaFrontsPdfPage(group)}`).join("");
+  const groupPages = collectCombinas(state.modules,state.combinaVoids).map(group=>`<section class="pdf-page pdf-combina-page"><div class="pdf-page-head"><div><div class="pdf-kicker">Составное изделие</div><h1>${escapeHtml(group.name)}</h1><p>${group.width} × ${group.height} × ${combinaDepth(group)} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height} × ${combinaOuterDimensions(group).depth} мм`:""}</p></div></div><div class="pdf-combina-drawing">${renderCombinaSvg(group,{thickness:state.materialThickness_mm,geometry:combinaGeometry})}</div></section>${combinaFrontsPdfPage(group)}`).join("");
   const modulePages = settings.modules ? groupPages + state.modules.map(module => buildModulePdfPage(module) + renderSectionShelvesPdfPage(module, state)).join("") : "";
   const drillingPages = renderProjectDrillingPages(state,{geometry:combinaGeometry,selected:settings.drilling});
   return renderProjectPdfHtml({ project: state, details, settings, modulePages, drillingPages });
@@ -2284,7 +2284,7 @@ function refreshCalculatedViews() {
 function refreshFrontsPage(){
   renderFrontsPage({host:document.querySelector("#fronts-page-content"),groups:collectCombinas(state.modules,state.combinaVoids),standalone:state.modules.filter(m=>!m.combina),
     renderDrawing:group=>renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry,interactive:true}),
-    renderTable:group=>group.fronts||group.boards||group.trim?.enabled?renderFrontPartsTable(combinaFrontSummary(group)):"",
+    renderTable:group=>group.fronts||group.boards||group.trim?.enabled||group.modules.some(isFrontMaterial)?renderFrontPartsTable(combinaFrontSummary(group)):"",
     callbacks:{fronts:(groupId,moduleId)=>openCombinaFronts(groupId,{moduleId}),trim:openCombinaTrimDialog,boards:openBlocks,sheet:openCombinaFrontsSheet,cover:openCombinaCover,picture:groupId=>openPicture(groupId,"fronts"),
       doors:id=>{const module=state.modules.find(m=>m.id===id);if(module)openModuleFronts(module);},create:()=>openCombina()}});
 }
