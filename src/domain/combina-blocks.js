@@ -56,7 +56,7 @@ export function modulesFromBlocks(blocks, { group, makeModule, thickness }) {
   const keepShares = columns && !group.free && columns.length === group.columns.length
     && columns.every((c, i) => Math.abs(c.width - group.columns[i].width) < 0.05);
   const heights = sections.map(s => Math.max(...s.blocks.map(b => b.y + b.h)));
-  const common = { id: group.id, name: group.name, defaultDepth_mm: group.defaultDepth, trim: source.trim, fronts: source.fronts,
+  const common = { id: group.id, name: group.name, defaultDepth_mm: group.defaultDepth, trim: source.trim, fronts: source.fronts, cover: source.cover,
     dimensionMode: columns ? source.dimensionMode : source.dimensionMode && "cabinet",
     differentHeights: source.differentHeights === true || heights.some(h => Math.abs(h - heights[0]) > 0.05) };
   const modules = [], voids = [], used = new Set();

@@ -35,6 +35,12 @@ test("набор из четырёх видов занимает ряды, ви�
   assert.ok(Math.abs(boxes[0][2] / 3000 - boxes[3][2] / 4000) < .001);
 });
 
+test("расположение видов выбирают: в ряд, 2 × 2 или столбиком", () => {
+  const views = Array.from({ length: 4 }, () => view(500, 1000, "в"));
+  const rows = layout => new Set([...buildCombinaPicture({ title: "Ш", subtitle: "", views, layout }).svg.matchAll(/<svg x="[\d.]+" y="([\d.]+)"/g)].map(m => m[1])).size;
+  assert.deepEqual(["row", "grid", "column"].map(rows), [1, 2, 4]);
+});
+
 test("имя файла без запрещённых знаков", () => {
   assert.equal(combinaPictureName({ name: 'Шкаф 2/3 "А"' }, ["3d"]), "Шкаф-2-3-А-_3D.png");
   assert.equal(combinaPictureName({ name: "Шкаф" }, ["front", "fronts", "side", "3d-fronts"]), "Шкаф_чертежи.png");

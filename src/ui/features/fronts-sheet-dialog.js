@@ -23,7 +23,7 @@ export function openFrontsSheet({ documentRef = document, group, project, settin
         <label class="vc-field"><span>Отделка</span><input type="text" maxlength="160" data-fs="note" placeholder="Например: шпон дуба, лак 35%" value="${escapeHtml(draft.note ?? "")}"></label>
         <label class="vc-field"><span>Мастерская и контакты</span><textarea rows="2" maxlength="200" data-fs="contact">${escapeHtml(draft.contact ?? "")}</textarea></label>
         <label class="vc-field"><span>Размеры</span><select data-fs="unit"><option value="cm">Сантиметры</option><option value="mm"${draft.unit === "mm" ? " selected" : ""}>Миллиметры</option></select></label>
-        <label class="vc-check"><input type="checkbox" data-fs="grain"${draft.grain === false ? "" : " checked"}> Текстура по высоте</label>
+        <label class="vc-check"><input type="checkbox" data-fs="grain"${draft.grain === false ? "" : " checked"}> Показать направление текстуры</label>
       </div>
     </div>
     <footer class="visual-create-footer"><button type="button" class="button button-light" data-fs-close>Закрыть</button><button type="submit" class="button button-primary">Печать или PDF</button></footer>

@@ -3,6 +3,7 @@
 import { sanitizeFrontSheet } from "../domain/combina-front-settings.js";
 import { combinaFrontParts, planCombinaFronts } from "../domain/combina-fronts.js";
 import { combinaExtent } from "../domain/combina-trim.js";
+import { partGrain } from "../domain/cover-cut.js";
 import { hingeMeasure, summarizeHinges } from "../domain/hinges.js";
 import { escapeHtml } from "../ui/html.js";
 
@@ -19,17 +20,20 @@ const LETTERS = { trim: "П", board: "Щ" };
  * Одинаковые детали — один чертёж с количеством. Номера сквозные по изделию и не
  * меняются от отметок: у снятой с листа детали qty 0, а total прежний.
  */
-export function frontSheetItems(parts, skip = []) {
+export function frontSheetItems(parts, skip = [], grains = {}) {
   const items = new Map(), counts = { Ф: 0, П: 0, Щ: 0 }, off = new Set(skip);
   for (const part of parts) {
     // Фасад с ошибкой петли не прячется среди таких же исправных: у него своя строка.
     const marks = part.hinge?.marks ?? [], issues = part.hinge?.issues ?? [], plank = part.scope in LETTERS;
     const name = part.name.replace(/ \d+$/, "").replace(/, петли .*/, "");
-    const key = [part.material, name, part.width_mm, part.height_mm, part.hinge?.side, ...marks, ...issues].join("|");
+    const grain = partGrain(part, grains), lying = plank && part.height_mm > part.width_mm;
+    const key = [part.material, name, part.width_mm, part.height_mm, grain, part.hinge?.side, ...marks, ...issues].join("|");
     let item = items.get(key);
     if (!item) {
       const letter = LETTERS[part.scope] ?? "Ф";
-      item = { code: `${letter}${counts[letter] += 1}`, name, plank, material: part.material, 
+      item = { code: `${letter}${counts[letter] += 1}`, name, plank, scope: part.scope, material: part.material,
+        // Направление текстуры на чертеже: x вдоль ширины рисунка, y вдоль высоты, null без направления.
+        lying, grain: grain === "any" ? null : (grain === "h") === lying ? "x" : "y",
         // Планки на листе лежат: так они не занимают целую страницу.
         w: plank ? Math.max(part.width_mm, part.height_mm) : part.width_mm, h: plank ? Math.min(part.width_mm, part.height_mm) : part.height_mm, side: part.hinge?.side ?? null, marks, bad: part.hinge?.bad ?? [], issues, qty: 0, total: 0, ids: [], owners: [], modules: [], fronts: [], places: [] };
       items.set(key, item);
@@ -52,14 +56,14 @@ function hingeLevels(item) {
   for (const from of ["top", "bottom"]) measures.filter(m => m.from === from).sort((a, b) => a.offset - b.offset).forEach(m => { m.level = levels[from] += 1; });
   return { measures, depth: Math.max(levels.top, levels.bottom) * DIM };
 }
-const textWidth = (text, size) => String(text).length * size * .56;
+export const textWidth = (text, size) => String(text).length * size * .56;
 /** «Петля 60 от верха попадает на полку» — по строке на каждую ошибочную петлю. */
 export const hingeIssues = (item, unit) => item.marks.flatMap((mark, index) => {
   if (!item.issues[index]) return [];
   const { from, offset } = hingeMeasure(mark, item.h);
   return `Петля ${sheetNumber(offset, unit)} от ${from === "top" ? "верха" : "низа"} ${item.issues[index]}`;
 });
-const captionLines = item => [`${item.code} · ${item.qty} шт.`, item.name, item.modules.length > 4 ? `${item.modules.slice(0, 4).join(", ")}…` : item.modules.join(", ")];
+const captionLines = item => [...(item.texture ? [`${item.code} · ${item.qty} шт.`, item.name, item.texture] : [`${item.code} · ${item.qty} шт.`, item.name, item.modules.length > 4 ? `${item.modules.slice(0, 4).join(", ")}…` : item.modules.join(", ")])];
 
 function box(item, scale, unit) {
   const w = item.w / scale, h = item.h / scale, left = item.side === "left" ? hingeLevels(item).depth : 0, right = item.side === "right" ? hingeLevels(item).depth : 0;
@@ -71,21 +75,21 @@ function box(item, scale, unit) {
 }
 
 /** Раскладка: высокие фасады сначала, низкие встают друг под другом. */
-function pack(items, scale, unit) {
+function pack(items, scale, unit, area) {
   const boxes = items.map(item => box(item, scale, unit)).sort((a, b) => Number(a.item.plank) - Number(b.item.plank) || b.height - a.height);
-  if (boxes.some(b => b.width > AREA.w || b.height > AREA.h)) return null;
+  if (boxes.some(b => b.width > area.w || b.height > area.h)) return null;
   const pages = [];
   let page = null, shelf = null, column = null;
   for (const b of boxes) {
-    if (column && b.width <= column.width + 4 && column.used + GAP / 2 + b.height <= shelf.height && column.x + b.width <= AREA.w) {
+    if (column && b.width <= column.width + 4 && column.used + GAP / 2 + b.height <= shelf.height && column.x + b.width <= area.w) {
       page.push({ ...b, x: column.x, y: shelf.y + column.used + GAP / 2 });
       column.used += GAP / 2 + b.height; column.width = Math.max(column.width, b.width);
       continue;
     }
     let x = column ? column.x + column.width + GAP : 0;
-    if (!shelf || x + b.width > AREA.w || b.height > shelf.height) {
+    if (!shelf || x + b.width > area.w || b.height > shelf.height) {
       const y = shelf ? shelf.y + shelf.height + GAP : 0;
-      if (!page || y + b.height > AREA.h) { pages.push(page = []); shelf = { y: 0, height: b.height }; }
+      if (!page || y + b.height > area.h) { pages.push(page = []); shelf = { y: 0, height: b.height }; }
       else shelf = { y, height: b.height };
       x = 0;
     }
@@ -95,10 +99,10 @@ function pack(items, scale, unit) {
   return pages;
 }
 
-function layout(items, unit) {
+export function layoutItems(items, unit, area = AREA) {
   let best = null;
   for (const scale of SCALES) {
-    const pages = pack(items, scale, unit);
+    const pages = pack(items, scale, unit, area);
     if (!pages) continue;
     if (pages.length === 1) return best && scale > 25 ? best : { scale, pages };
     if (scale <= 20 && (!best || pages.length < best.pages.length)) best = { scale, pages };
@@ -107,8 +111,8 @@ function layout(items, unit) {
   return best ?? { scale: 0, pages: [] };
 }
 
-const line = (x1, y1, x2, y2, { width = .2, color = "#111" } = {}) => `<path d="M${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}" stroke="${color}" stroke-width="${width}"/>`;
-const text = (x, y, value, { size = TEXT, anchor = "middle", weight = 400, fill = "#111", turn = false } = {}) =>
+export const line = (x1, y1, x2, y2, { width = .2, color = "#111" } = {}) => `<path d="M${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}" stroke="${color}" stroke-width="${width}"/>`;
+export const text = (x, y, value, { size = TEXT, anchor = "middle", weight = 400, fill = "#111", turn = false } = {}) =>
   `<text x="${f(x)}" y="${f(y)}" font-size="${size}" text-anchor="${anchor}" font-weight="${weight}" fill="${fill}"${turn ? ` transform="rotate(-90 ${f(x)} ${f(y)})"` : ""}>${escapeHtml(value)}</text>`;
 const tick = (x, y) => line(x - .9, y + .9, x + .9, y - .9, { width: .35 });
 
@@ -118,8 +122,8 @@ function dimV(x, y1, y2, value, fromX) {
     + (textWidth(value, TEXT) + .6 > y2 - y1 ? text(x + Math.sign(x - fromX) * 1.2, (y1 + y2) / 2 + 1.2, value, { anchor: x > fromX ? "start" : "end" }) : text(x - 1, (y1 + y2) / 2, value, { turn: true }));
 }
 
-function drawItem({ item, w, h, x0, x, y }, scale, options) {
-  const left = AREA.x + x + x0, top = AREA.y + y + 1, right = left + w, bottom = top + h, out = [];
+export function drawItem({ item, w, h, x0, x, y }, scale, options) {
+  const area = options.area ?? AREA, left = area.x + x + x0, top = area.y + y + 1, right = left + w, bottom = top + h, out = [];
   const n = value => sheetNumber(value, options.unit), toRight = item.side === "right";
   out.push(`<rect data-sheet-front="${item.code}" x="${f(left)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="#111" stroke-width=".35"/>`);
   const edge = toRight ? right : left, cup = Math.min(options.cup / scale, w / 2), cx = toRight ? right - cup : left + cup;
@@ -135,16 +139,16 @@ function drawItem({ item, w, h, x0, x, y }, scale, options) {
   out.push(fits ? text((left + right) / 2, dimY - 1, label) : text(right + 1.8, dimY + 1.2, label, { anchor: "start" }));
   captionLines(item).forEach((value, index) => out.push(text((left + right) / 2, dimY + 5 + index * 3.6 + (index ? .4 : 0), value, index ? { size: 2.6, fill: "#555" } : { weight: 700, size: TEXT })));
   hingeIssues(item, options.unit).forEach((value, index) => out.push(text((left + right) / 2, dimY + 5 + (captionLines(item).length + index) * 3.6 + .4, value, { size: 2.6, weight: 700, fill: RED })));
-  if (options.grain && !item.plank && w > 8 && h > 10) {
-    const mx = (left + right) / 2, my = top + h / 2;
-    for (let i = -1.5; i <= 1.5; i += 1) out.push(line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: .3, color: BLUE }));
-    if (w > 21 && h > 16) out.push(text(mx, my + 5.4, "текстура по высоте", { size: 2, fill: BLUE }));
+  if (options.grain && item.grain && (!item.plank || options.plankGrain) && w > 8 && h > 10) {
+    const mx = (left + right) / 2, my = top + h / 2, along = item.grain === "x";
+    for (let i = -1.5; i <= 1.5; i += 1) out.push(along ? line(mx - 2.4, my + i * 1.3, mx + 2.4, my + i * 1.3, { width: .3, color: BLUE }) : line(mx + i * 1.3, my - 2.4, mx + i * 1.3, my + 2.4, { width: .3, color: BLUE }));
+    if (w > 21 && h > 16) out.push(text(mx, my + 5.4, item.plank ? "текстура" : along ? "текстура по ширине" : "текстура по высоте", { size: 2, fill: BLUE }));
   }
   return out.join("");
 }
 
 /** Общий вид с номерами, чтобы найти фасад на изделии. */
-function scheme(group, items, x, y0, w, h) {
+export function scheme(group, items, x, y0, w, h) {
   // Планки стоят снаружи корпусов, поэтому под них и их номера остаётся место.
   const { left, top: up, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0;
   const k = Math.min((w - 2 * side) / across, (h - head) / tall), y = y0 + head + up * k;
@@ -165,17 +169,17 @@ function scheme(group, items, x, y0, w, h) {
   return out.join("");
 }
 
-const cutText = (value, limit) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+export const cutText = (value, limit) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** Страницы листа. Каждый материал идёт на своих страницах. */
 export function buildFrontsSheet(group, project, slideSettings, options = {}) {
   const plan = planCombinaFronts(group);
   if (!plan) return { pages: [], items: [] };
   const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
-  const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip), off = new Set(sheet.skip);
+  const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip, group.cover?.grain), off = new Set(sheet.skip);
   const hingeRows = summarizeHinges(new Map(parts.filter(part => part.hinge && !off.has(part.id)).map(part => [part.id, part.hinge])));
   const sheets = [...new Set(items.filter(item => item.qty).map(item => item.material))].flatMap(material => {
-    const own = items.filter(item => item.qty && item.material === material), { scale, pages } = layout(own, unit);
+    const own = items.filter(item => item.qty && item.material === material), { scale, pages } = layoutItems(own, unit);
     return pages.map(placed => ({ material, scale, placed, own }));
   });
   const title = sheet.title ?? group.name, projectName = String(project.projectName || "").trim();

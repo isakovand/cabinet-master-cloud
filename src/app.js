@@ -25,6 +25,7 @@ import { openCombinaFrontsWizard, renderFrontPartsTable } from "./ui/features/co
 import { renderFrontsPanel } from "./ui/features/fronts-panel.js";
 import { renderFrontsPage } from "./ui/features/fronts-page.js";
 import { openCombinaTrim } from "./ui/features/combina-trim-dialog.js";
+import { openCoverSheet } from "./ui/features/cover-sheet-dialog.js";
 import { openFrontsSheet } from "./ui/features/fronts-sheet-dialog.js";
 import { renderCombinaFrontsSvg } from "./renderers/combina-fronts-svg.js";
 import { renderCombinaSideSvg } from "./renderers/combina-side-svg.js";
@@ -1263,7 +1264,7 @@ function openPicture(groupId,view=combinaViewModes.get(groupId)||"front") {
   };
   const subtitle=`${outer.width} × ${outer.height} × ${outer.depth} мм${group.trim?.enabled?" с планками":outer.width>group.width?" со щитом":""}`;
   openCombinaPicture({documentRef:document,group,initial:view,
-    draw:(kinds,side)=>buildCombinaPicture({title:[state.projectName,group.name].filter(Boolean).join(" · "),subtitle,views:kinds.map(key=>views[key](side))}),
+    draw:(kinds,side,layout)=>buildCombinaPicture({title:[state.projectName,group.name].filter(Boolean).join(" · "),subtitle,layout,views:kinds.map(key=>views[key](side))}),
     toPng:picture=>browserIo.svgToPng(picture.svg,picture.pngWidth,picture.pngHeight),
     save:(blob,name)=>browserIo.downloadBlob(blob,name),share:browserIo.fileSharer("image/png"),onError:message=>browserIo.alert(message)});
 }
@@ -1421,6 +1422,20 @@ function openCombinaTrimDialog(groupId){
       state.cutChecklist={strips:{},cuts:{}};
       pendingHistoryLabel=`Закрывные планки: ${group.name}`;
       rerender();
+    }});
+}
+/** Закрывные детали на А4 и их раскладка на листе материала. */
+function openCombinaCover(groupId){
+  const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
+  if(!group)return;
+  openCoverSheet({documentRef:document,group,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),
+    onPrint:html=>browserIo.printHtmlDocument(html,"cover-sheet-frame"),
+    onSave(cover){
+      for(const item of [...state.modules,...(state.combinaVoids||[])])if(item.combina?.id===groupId){
+        item.combina={...item.combina};
+        if(cover)item.combina.cover=cover;else delete item.combina.cover;
+      }
+      saveState(`Раскладка закрывных деталей: ${group.name}`);
     }});
 }
 function openCombinaFrontsSheet(groupId){
@@ -2242,7 +2257,7 @@ function refreshFrontsPage(){
   renderFrontsPage({host:document.querySelector("#fronts-page-content"),groups:collectCombinas(state.modules,state.combinaVoids),standalone:state.modules.filter(m=>!m.combina),
     renderDrawing:group=>renderCombinaFrontsSvg(group,{project:state,thickness:state.materialThickness_mm,geometry:combinaGeometry,interactive:true}),
     renderTable:group=>group.fronts||group.boards||group.trim?.enabled?renderFrontPartsTable(combinaFrontSummary(group)):"",
-    callbacks:{fronts:(groupId,moduleId)=>openCombinaFronts(groupId,{moduleId}),trim:openCombinaTrimDialog,boards:openBlocks,sheet:openCombinaFrontsSheet,picture:groupId=>openPicture(groupId,"fronts"),
+    callbacks:{fronts:(groupId,moduleId)=>openCombinaFronts(groupId,{moduleId}),trim:openCombinaTrimDialog,boards:openBlocks,sheet:openCombinaFrontsSheet,cover:openCombinaCover,picture:groupId=>openPicture(groupId,"fronts"),
       doors:id=>{const module=state.modules.find(m=>m.id===id);if(module)openModuleFronts(module);},create:()=>openCombina()}});
 }
 

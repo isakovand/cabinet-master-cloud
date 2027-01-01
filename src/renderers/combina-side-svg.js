@@ -1,4 +1,4 @@
-import { hasOpenBottom } from "../domain/cabinet-base.js";
+import { hasBottomPanel, hasOpenBottom } from "../domain/cabinet-base.js";
 import { boardCell, combinaSetback } from "../domain/combina.js";
 import { boardFrontThickness, planCombinaFronts } from "../domain/combina-fronts.js";
 import { combinaExtent, combinaTrimGeometry, plankReach } from "../domain/combina-trim.js";
@@ -77,8 +77,13 @@ export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, f
     }
     const closer = blockers(solid), bands = visibleBands(solid, closer);
     if (!bands.length) continue;
-    let shelves = [];
-    try { shelves = geometry?.(module)?.shelves || []; } catch { /* корпус с ошибкой рисуется без полок */ }
+    let shape = null;
+    try { shape = geometry?.(module) ?? null; } catch { /* корпус с ошибкой рисуется без полок */ }
+    let shelves = shape?.shelves || [];
+    // Крыша и дно под боковиной: обе кромки, иначе под закрывной стенкой не видно, где кончается корпус.
+    const panels = [...(shape && "roof" in shape && !shape.roof ? [] : [["roof", cell.y]]), ...(hasBottomPanel(module) ? [["bottom", cell.y + body - thickness]] : [])];
+    for (const [part, top] of panels) for (const [y, inside] of [[top, top + 0.1], [top + thickness, top + thickness - 0.1]])
+      for (const [a, b] of visibleAt(solid, inside, closer)) hidden.push(`<path data-part="hidden-${part}" d="M${px(a)} ${py(y)}H${px(b)}" fill="none" stroke="#8cc4e6" stroke-width="1.1" stroke-dasharray="5 4"/>`);
     const sections = sectionLayout(module, thickness), section = right ? sections.at(-1) : sections[0];
     if (section && !section.error) shelves = [...shelves, ...section.marks.map(mark => mark - 5)];
     for (const at of shelves) {

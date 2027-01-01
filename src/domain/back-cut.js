@@ -10,13 +10,13 @@ export function backSheet(raw) {
 
 // All coordinates refer to the trimmed stock. Each split is a through-cut on
 // one rectangular blank. The blade goes on the waste side, never inside a part.
-function split(blank, axis, size, sheet) {
+function split(blank, axis, size, sheet, kerf) {
   if (blank[axis] === size) return blank;
   const offset = axis === "w" ? "x" : "y";
-  const rest = round1(blank[axis] - size - BACK_KERF);
+  const rest = round1(blank[axis] - size - kerf);
   const kept = { ...blank, [axis]: size };
   const offcut = rest > 0 ? { ...blank, [axis]: rest,
-    [offset]: round1(blank[offset] + size + BACK_KERF) } : null;
+    [offset]: round1(blank[offset] + size + kerf) } : null;
   sheet.steps.push({ blank, axis, size, kept, offcut });
   if (offcut) sheet.free.push(offcut);
   return kept;
@@ -31,7 +31,7 @@ const better = (a, b) => {
 
 // Compare short-side fit, area fit and repeated sizes, with both first cuts.
 // Prefer fewer sheets, then fewer passes, then a large reusable offcut.
-function pack(parts, stock, mode, direction) {
+function pack(parts, stock, mode, direction, kerf) {
   const sheets = [];
   for (const part of parts) {
     let choice;
@@ -39,8 +39,8 @@ function pack(parts, stock, mode, direction) {
       if (!fits(blank, w, h)) return;
       const dx = round1(blank.w - w), dy = round1(blank.h - h);
       const waste = area(blank) - w * h;
-      const count = Math.floor((blank.w + BACK_KERF) / (w + BACK_KERF))
-        * Math.floor((blank.h + BACK_KERF) / (h + BACK_KERF));
+      const count = Math.floor((blank.w + kerf) / (w + kerf))
+        * Math.floor((blank.h + kerf) / (h + kerf));
       const score = [Number(dx > 0) + Number(dy > 0),
         mode === 0 ? Math.min(dx, dy) : mode === 1 ? waste : -Math.min(count, part.frequency),
         waste, direction === 0 ? dx : dy];
@@ -48,7 +48,7 @@ function pack(parts, stock, mode, direction) {
     };
     const visit = sheet => sheet.free.forEach((blank, index) => {
       consider(sheet, blank, index, part.w, part.h);
-      if (part.w !== part.h) consider(sheet, blank, index, part.h, part.w);
+      if (part.w !== part.h && !part.keep) consider(sheet, blank, index, part.h, part.w);
     });
     for (const sheet of sheets) visit(sheet);
     if (!choice) {
@@ -59,14 +59,33 @@ function pack(parts, stock, mode, direction) {
     const { sheet, index, blank, w, h } = choice;
     sheet.free.splice(index, 1);
     const vertical = direction === 0 || (direction === 2 &&
-      (blank.w - w - BACK_KERF) * blank.h >= (blank.h - h - BACK_KERF) * blank.w);
-    const first = vertical ? split(blank, "w", w, sheet) : split(blank, "h", h, sheet);
-    const piece = vertical ? split(first, "h", h, sheet) : split(first, "w", w, sheet);
+      (blank.w - w - kerf) * blank.h >= (blank.h - h - kerf) * blank.w);
+    const first = vertical ? split(blank, "w", w, sheet, kerf) : split(blank, "h", h, sheet, kerf);
+    const piece = vertical ? split(first, "h", h, sheet, kerf) : split(first, "w", w, sheet, kerf);
     sheet.pieces.push({ ...piece, id: part.id, group: part.group, moduleId: part.moduleId });
   }
   const score = [sheets.length, sheets.reduce((n, sheet) => n + sheet.steps.length, 0),
     -sheets.reduce((total, sheet) => total + sheet.free.reduce((a, r) => a + area(r) ** 2, 0), 0)];
   return { sheets, score };
+}
+
+/** Best guillotine layout of the parts. A part with keep stays in its orientation. Every part must fit the stock. */
+export function planGuillotine(parts, stock, kerf = BACK_KERF) {
+  let best;
+  const orders = [area, r => Math.max(r.w, r.h), r => r.frequency, r => Math.min(r.w, r.h),
+    r => r.w, r => r.h];
+  const seen = new Set();
+  for (const rank of orders) {
+    const ordered = [...parts].sort((a, b) => rank(b) - rank(a) || area(b) - area(a) || a.group - b.group);
+    const key = ordered.map(p => p.id).join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const mode of [0, 1, 2]) for (const direction of [0, 1, 2]) {
+      const result = pack(ordered, stock, mode, direction, kerf);
+      if (!best || better(result.score, best.score)) best = result;
+    }
+  }
+  return best.sheets;
 }
 
 export function planBackCut(rows, settings) {
@@ -90,21 +109,8 @@ export function planBackCut(rows, settings) {
   }
   const sizes = [...groups.values()];
   for (const part of parts) part.frequency = sizes[part.group - 1].qty;
-  let best;
-  const orders = [area, r => Math.max(r.w, r.h), r => r.frequency, r => Math.min(r.w, r.h),
-    r => r.w, r => r.h];
-  const seen = new Set();
-  for (const rank of orders) {
-    const ordered = [...parts].sort((a, b) => rank(b) - rank(a) || area(b) - area(a) || a.group - b.group);
-    const key = ordered.map(p => p.id).join(",");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    for (const mode of [0, 1, 2]) for (const direction of [0, 1, 2]) {
-      const result = pack(ordered, stock, mode, direction);
-      if (!best || better(result.score, best.score)) best = result;
-    }
-  }
+  const sheets = planGuillotine(parts, stock);
   const utilization = parts.length ? round1(100 * parts.reduce((a, p) => a + area(p), 0)
-    / (best.sheets.length * sheet.length * sheet.width)) : 0;
-  return { sheet, stock, sizes, rejected, sheets: best.sheets, count: parts.length, utilization };
+    / (sheets.length * sheet.length * sheet.width)) : 0;
+  return { sheet, stock, sizes, rejected, sheets, count: parts.length, utilization };
 }
