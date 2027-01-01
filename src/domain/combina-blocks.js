@@ -34,7 +34,7 @@ export function validateBlocks(blocks, thickness = 17) {
   for (const { key, x, y, w, h, board } of blocks) {
     const left = board?.over_left_mm || 0, right = board?.over_right_mm || 0;
     if (!left && !right) continue;
-    const hit = blocks.find(b => b.key !== key && (!b.empty || b.board) && b.y < y + h - 0.05 && b.y + b.h > y + 0.05 && b.x < x + w + right - 0.05 && b.x + b.w > x - left + 0.05);
+    const hit = blocks.find(b => b.key !== key && (!b.empty || b.board) && b.y < y + h - 0.05 && b.y + b.h > y + 0.05 && b.x - (b.board?.over_left_mm || 0) < x + w + right - 0.05 && b.x + b.w + (b.board?.over_right_mm || 0) > x - left + 0.05);
     if (hit) errors.push(`Выступ щита упирается в ${hit.board ? "другой щит" : hit.id}.`);
   }
   for (const block of blocks) {

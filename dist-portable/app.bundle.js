@@ -4929,7 +4929,7 @@
     for (const { key, x, y, w, h, board: board2 } of blocks) {
       const left = board2?.over_left_mm || 0, right2 = board2?.over_right_mm || 0;
       if (!left && !right2) continue;
-      const hit = blocks.find((b) => b.key !== key && (!b.empty || b.board) && b.y < y + h - 0.05 && b.y + b.h > y + 0.05 && b.x < x + w + right2 - 0.05 && b.x + b.w > x - left + 0.05);
+      const hit = blocks.find((b) => b.key !== key && (!b.empty || b.board) && b.y < y + h - 0.05 && b.y + b.h > y + 0.05 && b.x - (b.board?.over_left_mm || 0) < x + w + right2 - 0.05 && b.x + b.w + (b.board?.over_right_mm || 0) > x - left + 0.05);
       if (hit) errors.push(`\u0412\u044B\u0441\u0442\u0443\u043F \u0449\u0438\u0442\u0430 \u0443\u043F\u0438\u0440\u0430\u0435\u0442\u0441\u044F \u0432 ${hit.board ? "\u0434\u0440\u0443\u0433\u043E\u0439 \u0449\u0438\u0442" : hit.id}.`);
     }
     for (const block of blocks) {

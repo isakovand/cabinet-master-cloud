@@ -85,3 +85,14 @@ test("раздел «Фасады» ведёт к дверям, планкам �
   buttons.forEach(button => button.run());
   assert.deepEqual(clicks, [["trim", "c"], ["boards", "c"]]);
 });
+
+test("два выступа над одним проёмом не могут пересекаться друг с другом", () => {
+  const { blocks: original } = product({});
+  const template = original.find(b => !b.empty);
+  const cabinet = (id, x, w) => ({ ...template, key:id, id, x, y:0, w, h:900, base:"body", depth:580, empty:false });
+  const blocks = [cabinet("left",0,400), {...cabinet("opening",400,200),empty:true}, cabinet("right",600,400)];
+  const model = over => addBoard(addBoard(blocks,new Set(["left"]),"top",{id:"left",key:"board:left",thickness:18,depth:580,material:"body",over_right_mm:150}),new Set(["right"]),"top",{id:"right",key:"board:right",thickness:18,depth:580,material:"body",over_left_mm:over});
+  assert.match(validateBlocks(model(150),T).join(),/Выступ щита упирается в другой щит/);
+  assert.deepEqual(validateBlocks(model(50),T),[],"выступы соприкасаются, но не пересекаются");
+  assert.deepEqual(validateBlocks(model(40),T),[],"между выступами есть зазор");
+});
