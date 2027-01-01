@@ -5,6 +5,7 @@ import { renderCombinaIsometric } from "../src/renderers/combina-isometric.js";
 import { addBoard } from "../src/domain/block-layout.js";
 import { blocksFromCombina, modulesFromBlocks } from "../src/domain/combina-blocks.js";
 import { collectCombinas, modulesFromCombina } from "../src/domain/combina.js";
+import { combinaPlateParts } from "../src/domain/combina-fronts.js";
 import { sanitizeFrontSettings } from "../src/domain/combina-front-settings.js";
 import { renderCombinaSideSvg } from "../src/renderers/combina-side-svg.js";
 
@@ -54,4 +55,27 @@ test("три верхних шкафа над двумя нижними: пла�
   assert.ok(next.free);
   assert.deepEqual(reach(next, "top"), [[152, 170]]);
   assert.match(renderCombinaIsometric(next, { project, settings: {} }), /data-trim="top"/);
+});
+
+test("боковые планки без щитов и короткая ступень идут по лицу своих шкафов", () => {
+  let n = 0;
+  const draft = { name: "Ступень", width: 1200, height: 2000, depth: 580, bottomUp: true, heightModel: "body", baseMode: "body", dimensionMode: "cabinet", differentHeights: true, columns: [{ width: 400, rows: [2000] }, { width: 400, rows: [1980] }, { width: 400, rows: [1980] }] };
+  const { modules } = modulesFromCombina(draft, { id: "step", thickness: T, makeModule: () => ({ id: "m" + ++n, type: "cabinet", qty: 1, shelves_count: 0, partitions_count: 0, drawers: [] }) });
+  for (const m of modules) {
+    m.combina.trim = { enabled: true, mode: "stepped", left: { type: "ear", size_mm: 30 }, right: { type: "return", size_mm: 50 }, top_mm: 40, top: true };
+    if (m.id !== "m2") { m.depth_mm = 400; m.combina.depthAlign = "back"; }
+  }
+  const group = collectCombinas(modules)[0], project = { materialThickness_mm: T, backPanelThickness_mm: 3, modules };
+  assert.equal(group.boards, undefined);
+  assert.deepEqual(reach(group, "left"), [[162, 180]]);
+  assert.deepEqual(reach(group, "right"), [[162, 212]]);
+  assert.deepEqual(reach(group, "riser"), [[162, 180]]);
+  assert.deepEqual(reach(group, "top"), [[162, 180], [-18, 0], [162, 180]]);
+  const dimensions = combinaPlateParts(group, project).map(({ width_mm, height_mm }) => [width_mm, height_mm]);
+  assert.deepEqual(dimensions, [[30, 2040], [50, 2020], [30, 20], [400, 40], [400, 40], [400, 40]]);
+  const side = renderCombinaSideSvg(group);
+  assert.match(side, /data-side="riser"/);
+  const svg = renderCombinaIsometric(group, { project, settings: {}, interactive: true });
+  const riser = svg.indexOf('data-trim="riser"');
+  assert.ok(riser > svg.indexOf('data-combina-module="m1"') && riser < svg.indexOf('data-combina-module="m2"'), "ступень рисуется у высокого корпуса до выступающего соседа");
 });

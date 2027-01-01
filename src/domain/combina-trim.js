@@ -47,7 +47,7 @@ export function combinaTrimGeometry(group) {
   }
   // The top strip and the risers lie on the face of the cabinets they close, which may stand back from the deepest ones.
   for(const entry of entries)if(entry.kind==="top"||entry.kind==="riser"){
-    const front=stripFront(group,entry,entry.at===undefined?{x:0,width}:columns[entry.at]);
+    const front=stripFront(group,entry,entry.at===undefined?{x:0,width}:columns[entry.at],top);
     if(front)entry.front=front;
   }
   return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
@@ -58,7 +58,7 @@ export function combinaTrimGeometry(group) {
  * Every piece follows the cabinets beside it, so a shallower upper part gets a shallower panel.
  */
 function sidePieces(group,kind,from,to) {
-  const cells=(group.boards?group.columns:[]).flatMap(col=>col.cells), outside=cell=>kind==="left"?cell.x<-.05:cell.x+cell.width>group.width+.05;
+  const cells=(group.columns||[]).flatMap(col=>col.cells), outside=cell=>kind==="left"?cell.x<-.05:cell.x+cell.width>group.width+.05;
   const cuts=cells.filter(cell=>cell.module.board).map(boardCell).filter(outside).sort((a,b)=>a.y-b.y);
   const pieces=[];
   let at=from;
@@ -75,10 +75,10 @@ function sidePieces(group,kind,from,to) {
   });
 }
 
-function stripFront(group,{kind,y,h},{x,width}) {
+function stripFront(group,{kind,y,h},{x,width},top) {
   const over=(group.columns||[]).flatMap(col=>col.cells||[]).filter(cell=>cell.module&&!cell.module.empty&&cell.x<x+width-.05&&cell.x+cell.width>x+.05);
   const highest=Math.min(...over.map(cell=>cell.y));
-  const beside=over.filter(cell=>kind==="riser"?cell.y<y+h-.05&&cell.y+cell.height>y+.05:cell.y<highest+.05);
+  const beside=over.filter(cell=>kind==="riser"?cell.y<y+top+h-.05&&cell.y+cell.height>y+top+.05:cell.y<highest+.05);
   return beside.length?Math.min(...beside.map(cell=>combinaSetback(group,cell.module))):0;
 }
 

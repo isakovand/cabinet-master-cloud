@@ -80,7 +80,10 @@ function placePlanks(group,trim,cells,project,measure) {
     else if(over)add(before,over,draw(plank));
     // A strip that stands back is painted with its own cabinets, so that a deeper neighbor to the right covers it.
     else {
-      const own=plank.front&&["top","riser"].includes(kind)?cells.findLast(cell=>!cell.module.empty&&cell.x<plank.x+plank.w-.05&&cell.x+cell.width>plank.x+.05):null;
+      const span=plank.at===undefined?{x:plank.x,width:plank.w}:(group.skyline||group.columns)[plank.at];
+      const candidates=plank.front&&["top","riser"].includes(kind)?cells.filter(cell=>!cell.module.empty&&cell.x<span.x+span.width-.05&&cell.x+cell.width>span.x+.05):[];
+      const highest=Math.min(...candidates.map(cell=>cell.y));
+      const own=candidates.findLast(cell=>kind==="riser"?cell.y<y+trim.top+h-.05&&cell.y+cell.height>y+trim.top+.05:cell.y<highest+.05);
       own?add(after,own,draw(plank)):front.push(draw(plank));
     }
   }

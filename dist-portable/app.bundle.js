@@ -3061,13 +3061,13 @@
       }
     }
     for (const entry of entries) if (entry.kind === "top" || entry.kind === "riser") {
-      const front = stripFront(group, entry, entry.at === void 0 ? { x: 0, width } : columns[entry.at]);
+      const front = stripFront(group, entry, entry.at === void 0 ? { x: 0, width } : columns[entry.at], top2);
       if (front) entry.front = front;
     }
     return { left, right: right2, top: top2, sides: { left: leftSide, right: rightSide }, width: round1(width + left + right2), height: round1(height + top2), entries };
   }
   function sidePieces(group, kind, from, to) {
-    const cells = (group.boards ? group.columns : []).flatMap((col) => col.cells), outside = (cell) => kind === "left" ? cell.x < -0.05 : cell.x + cell.width > group.width + 0.05;
+    const cells = (group.columns || []).flatMap((col) => col.cells), outside = (cell) => kind === "left" ? cell.x < -0.05 : cell.x + cell.width > group.width + 0.05;
     const cuts = cells.filter((cell) => cell.module.board).map(boardCell).filter(outside).sort((a, b) => a.y - b.y);
     const pieces = [];
     let at = from;
@@ -3083,10 +3083,10 @@
       return { ...piece, front, depth: round1(Math.max(...beside.map((module) => combinaSetback(group, module) + module.depth_mm)) - front) };
     });
   }
-  function stripFront(group, { kind, y, h }, { x, width }) {
+  function stripFront(group, { kind, y, h }, { x, width }, top2) {
     const over = (group.columns || []).flatMap((col) => col.cells || []).filter((cell) => cell.module && !cell.module.empty && cell.x < x + width - 0.05 && cell.x + cell.width > x + 0.05);
     const highest = Math.min(...over.map((cell) => cell.y));
-    const beside = over.filter((cell) => kind === "riser" ? cell.y < y + h - 0.05 && cell.y + cell.height > y + 0.05 : cell.y < highest + 0.05);
+    const beside = over.filter((cell) => kind === "riser" ? cell.y < y + top2 + h - 0.05 && cell.y + cell.height > y + top2 + 0.05 : cell.y < highest + 0.05);
     return beside.length ? Math.min(...beside.map((cell) => combinaSetback(group, cell.module))) : 0;
   }
   function combinaExtent(group) {
@@ -4815,7 +4815,10 @@
       if (kind === "left" && trim.sides.left.type !== "ear") under ? add(after, under, draw(plank)) : behind.push(draw(plank));
       else if (over) add(before, over, draw(plank));
       else {
-        const own = plank.front && ["top", "riser"].includes(kind) ? cells.findLast((cell) => !cell.module.empty && cell.x < plank.x + plank.w - 0.05 && cell.x + cell.width > plank.x + 0.05) : null;
+        const span = plank.at === void 0 ? { x: plank.x, width: plank.w } : (group.skyline || group.columns)[plank.at];
+        const candidates2 = plank.front && ["top", "riser"].includes(kind) ? cells.filter((cell) => !cell.module.empty && cell.x < span.x + span.width - 0.05 && cell.x + cell.width > span.x + 0.05) : [];
+        const highest = Math.min(...candidates2.map((cell) => cell.y));
+        const own = candidates2.findLast((cell) => kind === "riser" ? cell.y < y + trim.top + h - 0.05 && cell.y + cell.height > y + trim.top + 0.05 : cell.y < highest + 0.05);
         own ? add(after, own, draw(plank)) : front.push(draw(plank));
       }
     }
