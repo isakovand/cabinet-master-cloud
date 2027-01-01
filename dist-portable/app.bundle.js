@@ -6484,6 +6484,11 @@
     const settings = coverSettings(value), items = coverItems(group, project, slideSettings, value), plans = planCoverCut(items.cut, settings);
     return { ...items, settings, plans, parts: partPages(group, project, items.cover), layout: cutPages(group, project, plans, settings) };
   }
+  function coverPrintProblem(built, tab) {
+    if (tab !== "layout") return "";
+    const rejected = built.plans.flatMap((plan) => plan.rejected);
+    return rejected.length ? `\u041D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043D\u0430 \u043B\u0438\u0441\u0442: ${rejected.map(({ item: item2, turn }) => `${item2.code} \xB7 ${item2.qty} \u0448\u0442.${turn ? " (\u043F\u043E\u043C\u0435\u0441\u0442\u0438\u0442\u0441\u044F \u0441 \u043F\u043E\u0432\u043E\u0440\u043E\u0442\u043E\u043C)" : ""}`).join(", ")}. \u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u0444\u043E\u0440\u043C\u0430\u0442 \u043B\u0438\u0441\u0442\u0430 \u0438\u043B\u0438 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B, \u0447\u0442\u043E\u0431\u044B \u043D\u0430\u043F\u0435\u0447\u0430\u0442\u0430\u0442\u044C \u043F\u043E\u043B\u043D\u0443\u044E \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0443.` : "";
+  }
   function renderCoverHtml(pages, { title, landscape = false }) {
     const [w, h] = landscape ? [297, 209.5] : [210, 296.5];
     return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}*{box-sizing:border-box}html,body{margin:0}section{width:${w}mm;height:${h}mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg{display:block;width:100%;height:100%}</style></head><body>${pages.map((page) => `<section>${page}</section>`).join("")}</body></html>`;
@@ -6543,18 +6548,18 @@
     }
     function render() {
       build();
-      const pages = built[tab], sheets = built.plans.reduce((sum, plan) => sum + plan.sheets.length, 0), rejected = built.plans.flatMap((plan) => plan.rejected);
+      const pages = built[tab], sheets = built.plans.reduce((sum, plan) => sum + plan.sheets.length, 0), problem = coverPrintProblem(built, tab);
       dialog.querySelectorAll("[data-cv-tab]").forEach((button2) => button2.setAttribute("aria-pressed", String(button2.dataset.cvTab === tab)));
       q("[data-cv-layout-fields]").hidden = tab !== "layout";
       q("[data-cv-own]").hidden = !own;
       q("[data-cv-rotate-hint]").textContent = draft.rotate ? "\u0414\u0435\u0442\u0430\u043B\u0438 \u043B\u043E\u0436\u0430\u0442\u0441\u044F \u043A\u0430\u043A \u043F\u043B\u043E\u0442\u043D\u0435\u0435, \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0443\u0440\u044B \u043D\u0435 \u0443\u0447\u0438\u0442\u044B\u0432\u0430\u0435\u0442\u0441\u044F." : "\u0422\u0435\u043A\u0441\u0442\u0443\u0440\u0430 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u0438\u0434\u0451\u0442 \u0432\u0434\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u044B \u043B\u0438\u0441\u0442\u0430. \u0414\u0435\u0442\u0430\u043B\u0438 \u0431\u0435\u0437 \u043D\u0430\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u044C.";
       q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.cover.reduce((sum, item2) => sum + item2.qty, 0)} \xB7 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u04104: ${pages.length}` : `${group.name} \xB7 \u0434\u0435\u0442\u0430\u043B\u0435\u0439: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} \xB7 \u043B\u0438\u0441\u0442\u043E\u0432 ${mm7(draft.length_mm)} \xD7 ${mm7(draft.width_mm)}: ${sheets}`;
       const warning = q("[data-cv-warning]");
-      warning.hidden = tab !== "layout" || !rejected.length;
-      warning.textContent = rejected.length ? `\u041D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u043D\u0430 \u043B\u0438\u0441\u0442: ${rejected.map(({ item: item2, turn }) => `${item2.code}${turn ? " (\u043F\u043E\u043C\u0435\u0441\u0442\u0438\u0442\u0441\u044F \u0441 \u043F\u043E\u0432\u043E\u0440\u043E\u0442\u043E\u043C)" : ""}`).join(", ")}.` : "";
+      warning.hidden = !problem;
+      warning.textContent = problem;
       q("[data-cv-pages]").dataset.cvPages = tab;
       q("[data-cv-pages]").innerHTML = pages.join("") || "<p>\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0442\u044C \u043D\u0435\u0447\u0435\u0433\u043E.</p>";
-      q('[type="submit"]').disabled = !pages.length;
+      q('[type="submit"]').disabled = !pages.length || !!problem;
     }
     dialog.addEventListener("click", (event) => {
       const next = event.target.closest("[data-cv-tab]")?.dataset.cvTab;
@@ -6593,7 +6598,7 @@
     q("form").addEventListener("submit", (event) => {
       event.preventDefault();
       render();
-      if (built[tab].length) onPrint?.(renderCoverHtml(built[tab], { title: `${TABS.find(([key]) => key === tab)[1]} \u2014 ${group.name}`, landscape: tab === "layout" }));
+      if (built[tab].length && !coverPrintProblem(built, tab)) onPrint?.(renderCoverHtml(built[tab], { title: `${TABS.find(([key]) => key === tab)[1]} \u2014 ${group.name}`, landscape: tab === "layout" }));
     });
     documentRef.body.append(dialog);
     render();
@@ -14085,6 +14090,7 @@ ${broken.join("\n")}`);
     });
   }
   function openCombinaCover(groupId) {
+    if (blockInvalidFacadeExport()) return;
     const group = collectCombinas(state.modules, state.combinaVoids).find((g) => g.id === groupId);
     if (!group) return;
     openCoverSheet({

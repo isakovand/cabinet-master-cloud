@@ -1426,6 +1426,7 @@ function openCombinaTrimDialog(groupId){
 }
 /** Закрывные детали на А4 и их раскладка на листе материала. */
 function openCombinaCover(groupId){
+  if(blockInvalidFacadeExport())return;
   const group=collectCombinas(state.modules,state.combinaVoids).find(g=>g.id===groupId);
   if(!group)return;
   openCoverSheet({documentRef:document,group,project:state,settings:drawerSlideCalculationSettings(state.drawerSlideSystem),

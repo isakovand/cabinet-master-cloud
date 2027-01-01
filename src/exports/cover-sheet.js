@@ -70,6 +70,13 @@ export function buildCoverSheets(group, project, slideSettings, value = group.co
   return { ...items, settings, plans, parts: partPages(group, project, items.cover), layout: cutPages(group, project, plans, settings) };
 }
 
+/** A partial layout is useful for preview but not a complete production document. */
+export function coverPrintProblem(built, tab) {
+  if (tab !== "layout") return "";
+  const rejected = built.plans.flatMap(plan => plan.rejected);
+  return rejected.length ? `Не помещаются на лист: ${rejected.map(({ item, turn }) => `${item.code} · ${item.qty} шт.${turn ? " (поместится с поворотом)" : ""}`).join(", ")}. Измените формат листа или направление текстуры, чтобы напечатать полную раскладку.` : "";
+}
+
 export function renderCoverHtml(pages, { title, landscape = false }) {
   const [w, h] = landscape ? [297, 209.5] : [210, 296.5];
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:0}*{box-sizing:border-box}html,body{margin:0}section{width:${w}mm;height:${h}mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg{display:block;width:100%;height:100%}</style></head><body>${pages.map(page => `<section>${page}</section>`).join("")}</body></html>`;

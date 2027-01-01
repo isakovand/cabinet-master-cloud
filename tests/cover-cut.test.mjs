@@ -6,7 +6,7 @@ import { collectCombinas, modulesFromCombina } from "../src/domain/combina.js";
 import { combinaFrontParts } from "../src/domain/combina-fronts.js";
 import { sanitizeFrontSettings } from "../src/domain/combina-front-settings.js";
 import { coverSettings, partGrain, planCoverCut, sanitizeCover } from "../src/domain/cover-cut.js";
-import { buildCoverSheets, renderCoverHtml } from "../src/exports/cover-sheet.js";
+import { buildCoverSheets, coverPrintProblem, renderCoverHtml } from "../src/exports/cover-sheet.js";
 import { renderCombinaSideSvg } from "../src/renderers/combina-side-svg.js";
 
 const T = 17, trim = { enabled: true, left: { type: "panel", thickness_mm: 18, over_mm: 0 }, right: { type: "panel", thickness_mm: 18, over_mm: 0 }, top: false };
@@ -76,4 +76,14 @@ test("детали на А4 и раскладка строятся из изде
 test("сбоку крыша и дно каждого корпуса видны голубым пунктиром", () => {
   const svg = renderCombinaSideSvg(product().group, { geometry: () => ({ shelves: [] }) });
   for (const part of ["roof", "bottom"]) assert.equal(svg.match(new RegExp(`data-part="hidden-${part}"[^>]*stroke="#8cc4e6"`, "g")).length, 6);
+});
+
+test("Печать неполной раскладки блокируется, чертежи деталей остаются доступны", () => {
+  const { group, project } = product();
+  const partial = buildCoverSheets(group, project, {}, { length_mm: 1450, width_mm: 800 });
+  assert.ok(partial.layout.length > 0 && partial.plans.some(plan => plan.rejected.length > 0));
+  assert.match(coverPrintProblem(partial, "layout"), /Не помещаются.*напечатать полную раскладку/);
+  assert.equal(coverPrintProblem(partial, "parts"), "");
+  const complete = buildCoverSheets(group, project, {}, { length_mm: 2800, width_mm: 2070 });
+  assert.equal(coverPrintProblem(complete, "layout"), "");
 });

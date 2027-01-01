@@ -1,5 +1,5 @@
 import { COVER_SHEETS, coverSettings, sanitizeCover, validCoverSize } from "../../domain/cover-cut.js";
-import { buildCoverSheets, renderCoverHtml } from "../../exports/cover-sheet.js";
+import { buildCoverSheets, coverPrintProblem, renderCoverHtml } from "../../exports/cover-sheet.js";
 import { sheetNumber } from "../../exports/fronts-sheet.js";
 import { escapeHtml } from "../html.js";
 
@@ -50,7 +50,7 @@ export function openCoverSheet({ documentRef = document, group, project, setting
   }
   function render() {
     build();
-    const pages = built[tab], sheets = built.plans.reduce((sum, plan) => sum + plan.sheets.length, 0), rejected = built.plans.flatMap(plan => plan.rejected);
+    const pages = built[tab], sheets = built.plans.reduce((sum, plan) => sum + plan.sheets.length, 0), problem = coverPrintProblem(built, tab);
     dialog.querySelectorAll("[data-cv-tab]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.cvTab === tab)));
     q("[data-cv-layout-fields]").hidden = tab !== "layout";
     q("[data-cv-own]").hidden = !own;
@@ -58,11 +58,11 @@ export function openCoverSheet({ documentRef = document, group, project, setting
     q("[data-cv-info]").textContent = tab === "parts" ? `${group.name} · деталей: ${built.cover.reduce((sum, item) => sum + item.qty, 0)} · страниц А4: ${pages.length}`
       : `${group.name} · деталей: ${built.plans.reduce((sum, plan) => sum + plan.count, 0)} · листов ${mm(draft.length_mm)} × ${mm(draft.width_mm)}: ${sheets}`;
     const warning = q("[data-cv-warning]");
-    warning.hidden = tab !== "layout" || !rejected.length;
-    warning.textContent = rejected.length ? `Не помещаются на лист: ${rejected.map(({ item, turn }) => `${item.code}${turn ? " (поместится с поворотом)" : ""}`).join(", ")}.` : "";
+    warning.hidden = !problem;
+    warning.textContent = problem;
     q("[data-cv-pages]").dataset.cvPages = tab;
     q("[data-cv-pages]").innerHTML = pages.join("") || "<p>Раскладывать нечего.</p>";
-    q('[type="submit"]').disabled = !pages.length;
+    q('[type="submit"]').disabled = !pages.length || !!problem;
   }
   dialog.addEventListener("click", event => {
     const next = event.target.closest("[data-cv-tab]")?.dataset.cvTab;
@@ -88,7 +88,7 @@ export function openCoverSheet({ documentRef = document, group, project, setting
   dialog.addEventListener("close", () => { const next = sanitizeCover(draft); if (JSON.stringify(next) !== before) onSave?.(next); dialog.remove(); previousFocus?.focus?.(); });
   q("form").addEventListener("submit", event => {
     event.preventDefault(); render();
-    if (built[tab].length) onPrint?.(renderCoverHtml(built[tab], { title: `${TABS.find(([key]) => key === tab)[1]} — ${group.name}`, landscape: tab === "layout" }));
+    if (built[tab].length && !coverPrintProblem(built, tab)) onPrint?.(renderCoverHtml(built[tab], { title: `${TABS.find(([key]) => key === tab)[1]} — ${group.name}`, landscape: tab === "layout" }));
   });
   documentRef.body.append(dialog);
   render(); renderGrains();
