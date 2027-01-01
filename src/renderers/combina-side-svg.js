@@ -45,6 +45,26 @@ export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, f
   const rect = (z1, z2, y, h, attrs) => `<rect x="${Math.min(px(z1), px(z2))}" y="${py(y)}" width="${round1((z2 - z1) * scale)}" height="${round1(h * scale)}" ${attrs}/>`;
   const label = (x, y, value, font, turn = false) => `<text x="${round1(x)}" y="${round1(y)}" font-size="${round1(font)}" font-weight="700" text-anchor="middle" fill="#263435" stroke="#fff" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${round1(x)} ${round1(y)})"` : ""}>${value}</text>`;
   const hidden = [], texts = [];
+  // A taller or deeper inner cabinet can be visible around a shorter outer
+  // cabinet. Use its actual exposed intervals, not simply x at the exterior.
+  const blockers = solid => solids.filter(other => other.inside && other.at > solid.at + .05 && other.y < solid.y + solid.h - .05 && other.y + other.h > solid.y + .05);
+  const visibleAt = (solid, y, closer) => {
+    let spans = [[solid.z1, solid.z2]];
+    for (const other of closer) {
+      if (y < other.y - .05 || y > other.y + other.h + .05) continue;
+      spans = spans.flatMap(([a, b]) => other.z2 <= a + .05 || other.z1 >= b - .05 ? [[a, b]]
+        : [[a, Math.max(a, other.z1)], [Math.min(b, other.z2), b]].filter(([l, r]) => r - l > .05));
+    }
+    return spans;
+  };
+  const visibleBands = (solid, closer) => {
+    const bottom = solid.y + solid.h;
+    const edges = [...new Set([solid.y, bottom, ...closer.flatMap(other => [Math.max(solid.y, other.y), Math.min(bottom, other.y + other.h)])])].sort((a, b) => a - b);
+    return edges.slice(0, -1).flatMap((y, i) => {
+      const h = edges[i + 1] - y;
+      return visibleAt(solid, y + h / 2, closer).map(([a, b]) => ({ y, h, a, b }));
+    });
+  };
   for (const solid of solids) {
     out.push(rect(solid.z1, solid.z2, solid.y, solid.h, `${solid.attrs} stroke-width=".8"`));
     if (!solid.inside) continue;
@@ -55,14 +75,20 @@ export function renderCombinaSideSvg(group, { thickness = 17, geometry = null, f
         ? renderAdjustableLegFront(px(z), py(cell.y + body + base), base * scale, Math.min(55, deep / 3) * scale)
         : rect(z - a / 2, z + a / 2, cell.y + body, base, 'fill="#303536" stroke="none"'));
     }
-    if (!near(cell)) continue;
+    const closer = blockers(solid), bands = visibleBands(solid, closer);
+    if (!bands.length) continue;
     let shelves = [];
     try { shelves = geometry?.(module)?.shelves || []; } catch { /* корпус с ошибкой рисуется без полок */ }
     const sections = sectionLayout(module, thickness), section = right ? sections.at(-1) : sections[0];
     if (section && !section.error) shelves = [...shelves, ...section.marks.map(mark => mark - 5)];
-    for (const at of shelves) hidden.push(`<path data-part="hidden-shelf" d="M${px(setback)} ${py(cell.y + at - thickness / 2)}H${px(far)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
-    const text = `${mm(deep)} × ${mm(body)}`, font = Math.min(14, deep * scale * 0.9 / (text.length * 0.6), body * scale * 0.3);
-    if (font > 5) texts.push(label((px(setback) + px(far)) / 2, py(cell.y) + font + 7, text, font));
+    for (const at of shelves) {
+      const y = cell.y + at - thickness / 2;
+      for (const [a, b] of visibleAt(solid, y, closer)) hidden.push(`<path data-part="hidden-shelf" d="M${px(a)} ${py(y)}H${px(b)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
+    }
+    const text = `${mm(deep)} × ${mm(body)}`;
+    const best = bands.map(b => ({ ...b, font: Math.min(14, (b.b - b.a) * scale * 0.9 / (text.length * 0.6), b.h * scale * 0.3) }))
+      .reduce((a, b) => b.font > a.font ? b : a);
+    if (best.font > 5) texts.push(label((px(best.a) + px(best.b)) / 2, py(best.y) + best.font + 7, text, best.font));
   }
   out.push(...hidden, ...texts);
   // Высота снаружи слева, глубина корпусов и общая глубина снизу.

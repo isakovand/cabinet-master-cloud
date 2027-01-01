@@ -6369,6 +6369,23 @@
     const rect = (z1, z2, y, h, attrs) => `<rect x="${Math.min(px2(z1), px2(z2))}" y="${py(y)}" width="${round1((z2 - z1) * scale)}" height="${round1(h * scale)}" ${attrs}/>`;
     const label = (x, y, value, font, turn = false) => `<text x="${round1(x)}" y="${round1(y)}" font-size="${round1(font)}" font-weight="700" text-anchor="middle" fill="#263435" stroke="#fff" stroke-width="3" paint-order="stroke"${turn ? ` transform="rotate(-90 ${round1(x)} ${round1(y)})"` : ""}>${value}</text>`;
     const hidden = [], texts = [];
+    const blockers = (solid) => solids.filter((other) => other.inside && other.at > solid.at + 0.05 && other.y < solid.y + solid.h - 0.05 && other.y + other.h > solid.y + 0.05);
+    const visibleAt = (solid, y, closer) => {
+      let spans = [[solid.z1, solid.z2]];
+      for (const other of closer) {
+        if (y < other.y - 0.05 || y > other.y + other.h + 0.05) continue;
+        spans = spans.flatMap(([a2, b2]) => other.z2 <= a2 + 0.05 || other.z1 >= b2 - 0.05 ? [[a2, b2]] : [[a2, Math.max(a2, other.z1)], [Math.min(b2, other.z2), b2]].filter(([l, r]) => r - l > 0.05));
+      }
+      return spans;
+    };
+    const visibleBands = (solid, closer) => {
+      const bottom = solid.y + solid.h;
+      const edges = [.../* @__PURE__ */ new Set([solid.y, bottom, ...closer.flatMap((other) => [Math.max(solid.y, other.y), Math.min(bottom, other.y + other.h)])])].sort((a2, b2) => a2 - b2);
+      return edges.slice(0, -1).flatMap((y, i) => {
+        const h = edges[i + 1] - y;
+        return visibleAt(solid, y + h / 2, closer).map(([a2, b2]) => ({ y, h, a: a2, b: b2 }));
+      });
+    };
     for (const solid of solids) {
       out.push(rect(solid.z1, solid.z2, solid.y, solid.h, `${solid.attrs} stroke-width=".8"`));
       if (!solid.inside) continue;
@@ -6377,7 +6394,8 @@
         const a2 = Math.min(hasOpenBottom(module) && base !== 100 ? thickness2 : 36, deep / 3);
         for (const z of [setback + Math.min(40, deep / 3), far - Math.min(80, deep / 3)]) out.push(base === 100 ? renderAdjustableLegFront(px2(z), py(cell.y + body + base), base * scale, Math.min(55, deep / 3) * scale) : rect(z - a2 / 2, z + a2 / 2, cell.y + body, base, 'fill="#303536" stroke="none"'));
       }
-      if (!near2(cell)) continue;
+      const closer = blockers(solid), bands = visibleBands(solid, closer);
+      if (!bands.length) continue;
       let shelves2 = [];
       try {
         shelves2 = geometry?.(module)?.shelves || [];
@@ -6385,9 +6403,13 @@
       }
       const sections = sectionLayout(module, thickness2), section = right2 ? sections.at(-1) : sections[0];
       if (section && !section.error) shelves2 = [...shelves2, ...section.marks.map((mark) => mark - 5)];
-      for (const at of shelves2) hidden.push(`<path data-part="hidden-shelf" d="M${px2(setback)} ${py(cell.y + at - thickness2 / 2)}H${px2(far)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
-      const text3 = `${mm6(deep)} \xD7 ${mm6(body)}`, font = Math.min(14, deep * scale * 0.9 / (text3.length * 0.6), body * scale * 0.3);
-      if (font > 5) texts.push(label((px2(setback) + px2(far)) / 2, py(cell.y) + font + 7, text3, font));
+      for (const at of shelves2) {
+        const y = cell.y + at - thickness2 / 2;
+        for (const [a2, b2] of visibleAt(solid, y, closer)) hidden.push(`<path data-part="hidden-shelf" d="M${px2(a2)} ${py(y)}H${px2(b2)}" fill="none" stroke="#bcc3bd" stroke-width="1.1" stroke-dasharray="5 4"/>`);
+      }
+      const text3 = `${mm6(deep)} \xD7 ${mm6(body)}`;
+      const best = bands.map((b2) => ({ ...b2, font: Math.min(14, (b2.b - b2.a) * scale * 0.9 / (text3.length * 0.6), b2.h * scale * 0.3) })).reduce((a2, b2) => b2.font > a2.font ? b2 : a2);
+      if (best.font > 5) texts.push(label((px2(best.a) + px2(best.b)) / 2, py(best.y) + best.font + 7, text3, best.font));
     }
     out.push(...hidden, ...texts);
     const width = round1((zMax - zMin) * scale), floor = py(H2), top2 = py(-extent.top), line2 = "#4a5050", a = Math.min(px2(0), px2(depth)), b = Math.max(px2(0), px2(depth));

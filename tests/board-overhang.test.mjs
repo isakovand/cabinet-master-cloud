@@ -120,3 +120,16 @@ test("вид сбоку: утопленный верх, щит, двери и о
   const covered = [...renderCombinaSideSvg(group).matchAll(/data-side="(\w+)"/g)].map(m => m[1]);
   assert.deepEqual([covered[0], covered.at(-1)], ["left", "right"]);
 });
+
+test("вид сбоку показывает выступающую высокую среднюю секцию, но не полки за соседним корпусом", () => {
+  let n = 0;
+  const makeModule = () => ({ id: `tower${++n}`, type:"cabinet",qty:1,shelves_count:2,partitions_count:0,drawers:[],shelfGaps_mm:[],shelfGapLocks:[] });
+  const draft = { name:"Разные высоты",width:1600,height:2500,depth:580,bottomUp:true,heightModel:"body",baseMode:"body",dimensionMode:"cabinet",differentHeights:true,columns:[{width:400,rows:[1800]},{width:800,rows:[2500]},{width:400,rows:[1800]}] };
+  const {modules,voids} = modulesFromCombina(draft,{id:"stepped",thickness:T,makeModule}), group = collectCombinas(modules,voids)[0];
+  const geometry = m => ({shelves:m.id==="tower2"?[500,1000]:[500]});
+  for(const from of ["left","right"]){
+    const svg=renderCombinaSideSvg(group,{geometry,from});
+    assert.match(svg,/580 × 2500/);
+    assert.equal((svg.match(/data-part="hidden-shelf"/g)||[]).length,2,"верхняя полка центра и видимая полка боковой секции; нижняя полка центра перекрыта");
+  }
+});
