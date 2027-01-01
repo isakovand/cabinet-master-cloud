@@ -323,10 +323,14 @@ export function openCombinaEditor({ documentRef, group, thickness, onSave }) {
   return modal;
 }
 
+function outerLabel(group) {
+  const outer=combinaOuterDimensions(group);
+  return group.trim?.enabled||outer.width!==group.width?` · ${group.trim?.enabled?"с планками":"со щитом"} ${outer.width} × ${outer.height}`:"";
+}
 export function renderCombinaOverviews({ host, groups, thickness, geometry, viewMode, renderIsometric, renderFronts, renderFrontTable, onFronts, onFrontsSheet, onViewChange, onBlocks, onPicture, onEdit, onOpen, onDissolve, onRename, onDelete }) {
   if(!host)return;
   host.innerHTML=groups.map(group=>`<article class="combina-overview">
-    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} × ${group.height} × ${combinaDepth(group)} мм${group.trim?.enabled?` · с планками ${combinaOuterDimensions(group).width} × ${combinaOuterDimensions(group).height}`:""} · ${group.modules.length} корпусов${group.voids?.length? ` · проёмов: ${group.voids.length}`:""}</small></div>
+    <div class="combina-overview-head"><div class="combina-overview-title"><h3>${escapeHtml(group.name)}</h3><small>${group.width} × ${group.height} × ${combinaDepth(group)} мм${outerLabel(group)} · ${group.modules.length} корпусов${group.voids?.length? ` · проёмов: ${group.voids.length}`:""}</small></div>
     <div class="combina-actions"><button type="button" class="button ${group.fronts?"button-light":"button-primary"}" data-combo-fronts="${escapeHtml(group.id)}">Двери и фасады</button>${group.fronts?`<button type="button" class="button button-light" data-combo-fronts-sheet="${escapeHtml(group.id)}">Лист фасадов</button>`:""}<button type="button" class="button button-light" data-combo-rename aria-expanded="false">Переименовать</button>${group.free?"":`<button type="button" class="button button-light" data-combo-edit="${escapeHtml(group.id)}">Разбивка</button>`}<button type="button" class="button button-light" data-combo-blocks="${escapeHtml(group.id)}">Блоки</button><button type="button" class="button button-light" data-combo-picture="${escapeHtml(group.id)}">Картинка</button><button type="button" class="button button-light" data-combo-dissolve="${escapeHtml(group.id)}">Разъединить</button><button type="button" class="button button-light button-delete" data-combo-delete="${escapeHtml(group.id)}">Удалить комбину</button></div></div>
     <form class="combina-rename-form" data-combo-rename-form="${escapeHtml(group.id)}" hidden>
       <label class="field"><span>Название изделия</span><input name="name" type="text" maxlength="80" required value="${escapeHtml(group.name)}"/></label>

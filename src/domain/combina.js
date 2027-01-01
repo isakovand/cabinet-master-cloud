@@ -124,7 +124,23 @@ export function combinaTrimEdges(value) {
 }
 export function combinaOuterDimensions(group) {
   const {left,right,top}=combinaTrimEdges(group?.trim);
-  return {width:round1(group.width+left.width+right.width),height:round1(group.height+top),depth:combinaDepth(group,Math.max(left.over_mm||0,right.over_mm||0))};
+  const reach=combinaBoardReach(group);
+  return {width:round1(group.width+Math.max(left.width,reach.left)+Math.max(right.width,reach.right)),height:round1(group.height+top),depth:combinaDepth(group,Math.max(left.over_mm||0,right.over_mm||0))};
+}
+/** A horizontal board may stand out past its slot to the left and right. Other cells are returned as is. */
+export function boardCell(cell) {
+  const {over_left_mm:left=0,over_right_mm:right=0}=cell.module.board||{};
+  return left||right?{...cell,x:round1(cell.x-left),width:round1(cell.width+left+right)}:cell;
+}
+/** How far the boards stand out past the sides of the product. */
+export function combinaBoardReach(group) {
+  const reach={left:0,right:0};
+  for(const cell of (group?.boards?group.columns:[]).flatMap(col=>col.cells)){
+    if(!cell.module.board)continue;
+    const {x,width}=boardCell(cell);
+    reach.left=Math.max(reach.left,round1(-x)); reach.right=Math.max(reach.right,round1(x+width-group.width));
+  }
+  return reach;
 }
 /** From the wall to the farthest front edge: a board may be deeper than the cabinets (group.depth). Facades are not counted. */
 export function combinaDepth(group,over=0) {
@@ -257,11 +273,14 @@ export function planModuleDeletion(project, ids = [], groupIds = []) {
   return {removed,removedGroups,openings,modules,voids,customDetails,detailOverrides,excludedDetailIds,removedCustomCount:(project.customDetails||[]).length-customDetails.length};
 }
 
+export const BOARD_OVER_MAX_MM = 1000;
 // A board between cabinets: a full or partial depth panel in its own slot of the
 // free layout. It is stored with the openings, so cabinet calculations skip it.
 export function sanitizeCombinaBoard(value) {
   if(!value||!["h","v"].includes(value.dir)||typeof value.id!=="string"||!/^[a-z0-9-]{1,20}$/i.test(value.id))return null;
+  const over=key=>{const mm=round1(Number(value[key]));return value.dir==="h"&&mm>0&&mm<=BOARD_OVER_MAX_MM?{[key]:mm}:{};};
   return {id:value.id,dir:value.dir,material:value.material==="body"?"body":"front",...(value.flush===true?{flush:true}:{}),
+    ...over("over_left_mm"),...over("over_right_mm"),
     ...(typeof value.color==="string"&&/^#[0-9a-f]{6}$/i.test(value.color)?{color:value.color.toLowerCase()}:{})};
 }
 

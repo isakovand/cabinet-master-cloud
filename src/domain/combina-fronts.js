@@ -3,7 +3,7 @@
 // в схемах самих корпусов (inset) и в эту сетку не входят.
 import { round1 } from "../utils.js";
 import { FRONT_LEAF_MAX_MM, sanitizeFrontSettings, sanitizeModuleFront } from "./combina-front-settings.js";
-import { collectCombinas, combinaSetback, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
+import { boardCell, collectCombinas, combinaSetback, combinaTrimEdges, sanitizeCombinaTrim } from "./combina.js";
 import { combinaTrimGeometry } from "./combina-trim.js";
 import { buildDrawerSet, drawerSetOpenings, drawerSetScheme, relinkDrawerSet } from "./drawer-sets.js";
 import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickness, planFacades, planOpeningFacades } from "./facades.js";
@@ -380,13 +380,14 @@ function combinaTrimParts(group) {
   const tops = group.skyline ?? group.columns, stepped = combinaTrimEdges(group.trim).stepped;
   const firstCell = column => column.cells.find(cell => !cell.module.empty)?.module.id ?? group.modules[0].id;
   let risers = 0;
-  return geometry.entries.map(({ kind, x, y, w, h, at = 0 }) => {
+  return geometry.entries.map(({ kind, x, y, w, h, at = 0, piece }) => {
     const spec = geometry.sides[kind], owner = firstCell(kind === "right" ? tops.at(-1) : tops[at]);
     // Стенка или планка другой толщины режется из другого листа.
     const own = ["return", "panel"].includes(spec?.type) ? spec.thickness_mm : thickness;
-    const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? group.depth + (spec.over_mm ?? thickness) : w;
-    const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : kind;
-    const name = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}` : kind === "top" ? "Планка на уголке верхняя" : "Планка на уголке у ступени";
+    const width = spec?.type === "return" ? spec.size_mm : spec?.type === "panel" ? (piece?.depth ?? group.depth) + (spec.over_mm ?? thickness) : w;
+    const id = kind === "top" ? `top${stepped ? at + 1 : ""}` : kind === "riser" ? `riser${risers += 1}` : piece?.index ? `${kind}${piece.index + 1}` : kind;
+    const place = !piece ? "" : piece.index === 0 ? " верхняя" : piece.index === piece.count - 1 ? " нижняя" : " средняя";
+    const name = spec ? `${PLANK_NAMES[spec.type]} ${SIDE_NAMES[kind]}${place}` : kind === "top" ? "Планка на уголке верхняя" : "Планка на уголке у ступени";
     return { id: `auto:${owner}:front-trim:${id}`, moduleId: owner, name, width_mm: round1(width), height_mm: round1(h), qty: 1,
       material: `${material} ${round1(own)} мм`, cut, scope: "trim", at: { kind, x, y, w, h } };
   });
@@ -401,14 +402,14 @@ export function combinaBoardParts(group, project) {
   if (!group.boards) return [];
   const { outer } = sanitizeFrontSettings(group.fronts) ?? sanitizeFrontSettings({}), cells = group.columns.flatMap(column => column.cells);
   return cells.filter(cell => cell.module.board).map(cell => {
-    const { board } = cell.module, flat = board.dir === "h", thickness = flat ? cell.height : cell.width, body = board.material === "body";
+    const { board } = cell.module, whole = boardCell(cell), flat = board.dir === "h", thickness = flat ? cell.height : cell.width, body = board.material === "body";
     const beside = other => !other.module.empty && (flat ? near(cellEnd(cell), other.y) && overlapX(other, cell)
       : near(other.x, cell.x + cell.width) && other.y < cellEnd(cell) - 0.05 && cellEnd(other) > cell.y + 0.05);
     const owner = (cells.find(beside) ?? cells.find(other => !other.module.empty)).module.id;
     return { id: `auto:${owner}:board:${board.id}`, moduleId: owner, name: flat ? "Щит горизонтальный" : "Щит вертикальный",
-      width_mm: boardDepth(group, cell.module), height_mm: round1(flat ? cell.width : cell.height), qty: 1,
+      width_mm: boardDepth(group, cell.module), height_mm: round1(flat ? whole.width : cell.height), qty: 1,
       material: `${body ? "ЛДСП" : outer.name} ${round1(thickness)} мм`, cut: body || outer.cut, scope: "board",
-      at: { kind: flat ? "board-h" : "board-v", x: cell.x, y: cell.y, w: cell.width, h: cell.height } };
+      at: { kind: flat ? "board-h" : "board-v", x: whole.x, y: cell.y, w: whole.width, h: cell.height } };
   });
 }
 

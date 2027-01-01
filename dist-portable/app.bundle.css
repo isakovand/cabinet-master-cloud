@@ -6400,17 +6400,11 @@ body:has(#batch-dialog[open]) {
   .visual-canvas-head {
     flex: 1 1 100%;
     min-width: 0;
-    flex-wrap: nowrap;
     margin: 0;
   }
   .visual-canvas-head > :first-child {
-    flex: 1 1 0;
+    flex: 1 1 100%;
     min-width: 0;
-  }
-  .visual-canvas-head :is(h2, small) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .visual-view-tabs,
   .visual-mobile-history {
@@ -6429,7 +6423,9 @@ body:has(#batch-dialog[open]) {
     height: clamp(170px, 33dvh, 310px);
   }
   .visual-dim-chips {
-    flex: 1 1 0;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    overflow: visible;
     min-width: 0;
     margin: 0;
   }
@@ -6437,10 +6433,11 @@ body:has(#batch-dialog[open]) {
     min-height: 42px;
   }
   .visual-delete-actions {
-    flex: none;
+    flex: 1 1 100%;
     margin: 0;
   }
   .visual-delete-actions .button {
+    flex: 1 1 0;
     min-height: 42px;
     padding: 6px 10px;
   }
@@ -7309,6 +7306,142 @@ body:has(#batch-dialog[open]) {
 }
 .visual-inspector-tabs .button {
   line-height: 1.15;
+}
+.fronts-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 18px 20px 96px;
+}
+.fronts-page[hidden] {
+  display: none;
+}
+.fronts-page > header {
+  margin-bottom: 14px;
+}
+.fronts-page h1 {
+  margin: 0 0 4px;
+  font-size: clamp(1.35rem, 4vw, 1.8rem);
+}
+.fronts-page > header p {
+  margin: 0;
+  color: var(--muted);
+}
+#fronts-page-content {
+  display: grid;
+  gap: 14px;
+}
+.fronts-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 18px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.fronts-card > header,
+.fronts-card > .front-parts {
+  grid-column: 1 / -1;
+}
+.fronts-card h2 {
+  margin: 0 0 2px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.fronts-card small {
+  color: var(--muted);
+}
+.fronts-card-drawing {
+  padding: 8px;
+  background: #fff;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+}
+.fronts-card-drawing svg {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+}
+.fronts-card-drawing [data-front-cell] {
+  cursor: pointer;
+}
+.fronts-card-actions {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.fronts-card-actions .button {
+  display: grid;
+  gap: 2px;
+  min-height: 52px;
+  text-align: left;
+  justify-items: start;
+  white-space: normal;
+}
+.fronts-card-actions .button small {
+  font-weight: 400;
+  color: inherit;
+  opacity: .8;
+}
+.fronts-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  border-top: 1px solid var(--panel-border);
+}
+.fronts-card-row .button {
+  min-height: 44px;
+}
+.cut-switch {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--panel-border);
+  border-radius: 11px;
+  background: var(--panel);
+}
+.cut-switch button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cut-switch button[aria-pressed=true] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  .fronts-page {
+    padding: 12px 8px 96px;
+  }
+  .fronts-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+  .fronts-card-drawing svg {
+    max-height: 44dvh;
+  }
+  .cut-switch {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .bc-head {
+    flex-wrap: wrap;
+  }
+}
+@media print {
+  .cut-switch,
+  .fronts-page {
+    display: none !important;
+  }
 }
 
 /* assets/css/mobile-input.css */

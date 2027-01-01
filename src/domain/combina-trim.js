@@ -1,4 +1,4 @@
-import { TRIM_SIDE_DEFAULTS, combinaTrimEdges } from "./combina.js";
+import { TRIM_SIDE_DEFAULTS, boardCell, combinaBoardReach, combinaSetback, combinaTrimEdges } from "./combina.js";
 import { round1 } from "../utils.js";
 
 // Face rectangles of the closing strips, shared by the drawings and the parts list. Coordinates are in millimeters from the
@@ -16,8 +16,15 @@ export function combinaTrimGeometry(group) {
   };
   const level=col=>stepped?Math.max(0,height-(Number(col?.height)||height)):0;
   const first=level(columns[0]), last=level(columns.at(-1));
-  add("left",-left,first-top,left,height-first+top,["bl","tl"]);
-  add("right",width,last-top,right,height-last+top,["br","tr"]);
+  const addSide=(kind,x,y,w,h,corners)=>{
+    const pieces=sidePieces(group,kind,y,round1(y+h));
+    pieces.forEach((piece,i)=>{
+      add(kind,x,piece.y,w,piece.h,corners.filter(c=>c[0]==="t"?i===0:i===pieces.length-1));
+      if(pieces.length>1&&w>0&&piece.h>0)Object.assign(entries.at(-1),{piece:{index:i,count:pieces.length,front:piece.front,depth:piece.depth}});
+    });
+  };
+  addSide("left",-left,first-top,left,height-first+top,["bl","tl"]);
+  addSide("right",width,last-top,right,height-last+top,["br","tr"]);
   if (!stepped || !columns.length) {
     add("top",0,-top,width,top,[]);
   } else {
@@ -38,4 +45,33 @@ export function combinaTrimGeometry(group) {
     }
   }
   return {left,right,top,sides:{left:leftSide,right:rightSide},width:round1(width+left+right),height:round1(height+top),entries};
+}
+
+/**
+ * A board that stands out past the product cuts the side strip: one piece ends under it and the next one stands on it.
+ * Every piece follows the cabinets beside it, so a shallower upper part gets a shallower panel.
+ */
+function sidePieces(group,kind,from,to) {
+  const cells=(group.boards?group.columns:[]).flatMap(col=>col.cells), outside=cell=>kind==="left"?cell.x<-.05:cell.x+cell.width>group.width+.05;
+  const cuts=cells.filter(cell=>cell.module.board).map(boardCell).filter(outside).sort((a,b)=>a.y-b.y);
+  const pieces=[];
+  let at=from;
+  for(const {y,height} of [...cuts,{y:to,height:0}]){
+    if(y-at>.05)pieces.push({y:at,h:round1(y-at)});
+    at=Math.max(at,round1(y+height));
+  }
+  const edge=cell=>kind==="left"?cell.x<.05:cell.x+cell.width>group.width-.05;
+  return pieces.map(piece=>{
+    const beside=cells.filter(cell=>!cell.module.empty&&edge(cell)&&cell.y<piece.y+piece.h-.05&&cell.y+cell.height>piece.y+.05).map(cell=>cell.module);
+    if(!beside.length)return {...piece,front:0,depth:group.depth};
+    const front=Math.min(...beside.map(module=>combinaSetback(group,module)));
+    return {...piece,front,depth:round1(Math.max(...beside.map(module=>combinaSetback(group,module)+module.depth_mm))-front)};
+  });
+}
+
+/** Everything seen from the front: cabinets, strips and boards that stand out to the sides. */
+export function combinaExtent(group) {
+  const trim=combinaTrimGeometry(group), reach=combinaBoardReach(group);
+  const left=Math.max(trim?.left||0,reach.left), right=Math.max(trim?.right||0,reach.right), top=trim?.top||0;
+  return {left,right,top,width:round1(Number(group.width)+left+right),height:round1(Number(group.height)+top)};
 }

@@ -30,6 +30,13 @@ export function validateBlocks(blocks, thickness = 17) {
   if (sections.length > SECTIONS_MAX || sections.some(s => s.blocks.length > SECTIONS_MAX)) errors.push(`Слишком много блоков: не больше ${SECTIONS_MAX} в одной части изделия.`);
   if (blocks.some(b => ![b.x, b.y, b.w, b.h, b.depth].every(Number.isFinite) || b.depth <= 0 || b.w > 100000 || b.h > 100000)) errors.push("Проверьте размеры блоков.");
   else if (blocksOverlap(blocks)) errors.push("Блоки пересекаются.");
+  // Выступ щита идёт мимо корпусов и других щитов; над проёмом он помещается.
+  for (const { key, x, y, w, h, board } of blocks) {
+    const left = board?.over_left_mm || 0, right = board?.over_right_mm || 0;
+    if (!left && !right) continue;
+    const hit = blocks.find(b => b.key !== key && (!b.empty || b.board) && b.y < y + h - 0.05 && b.y + b.h > y + 0.05 && b.x < x + w + right - 0.05 && b.x + b.w > x - left + 0.05);
+    if (hit) errors.push(`Выступ щита упирается в ${hit.board ? "другой щит" : hit.id}.`);
+  }
   for (const block of blocks) {
     const w = block.w, h = round1(blockBodyHeight(block) - extensionOf(block));
     if (block.empty ? w > 0 && h > 0 : w > min && h > min) continue;

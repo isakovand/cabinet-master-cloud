@@ -2,7 +2,7 @@
 // петлями. Страница — SVG в миллиметрах формата A3, альбомная.
 import { sanitizeFrontSheet } from "../domain/combina-front-settings.js";
 import { combinaFrontParts, planCombinaFronts } from "../domain/combina-fronts.js";
-import { combinaTrimGeometry } from "../domain/combina-trim.js";
+import { combinaExtent } from "../domain/combina-trim.js";
 import { hingeMeasure, summarizeHinges } from "../domain/hinges.js";
 import { escapeHtml } from "../ui/html.js";
 
@@ -146,9 +146,9 @@ function drawItem({ item, w, h, x0, x, y }, scale, options) {
 /** Общий вид с номерами, чтобы найти фасад на изделии. */
 function scheme(group, items, x, y0, w, h) {
   // Планки стоят снаружи корпусов, поэтому под них и их номера остаётся место.
-  const trim = combinaTrimGeometry(group), left = trim?.left ?? 0, up = trim?.top ?? 0, side = trim ? 7 : 0, head = trim?.top ? 3 : 0;
-  const k = Math.min((w - 2 * side) / (trim?.width ?? group.width), (h - head) / (trim?.height ?? group.height)), y = y0 + head + up * k;
-  const dx = x + (w - (trim?.width ?? group.width) * k) / 2 + left * k, out = [];
+  const { left, top: up, width: across, height: tall } = combinaExtent(group), side = across > group.width ? 7 : 0, head = up ? 3 : 0;
+  const k = Math.min((w - 2 * side) / across, (h - head) / tall), y = y0 + head + up * k;
+  const dx = x + (w - across * k) / 2 + left * k, out = [];
   out.push(`<rect x="${f(dx)}" y="${f(y)}" width="${f(group.width * k)}" height="${f(group.height * k)}" fill="#f3f3f0" stroke="#999" stroke-width=".2"/>`);
   for (const item of items) for (const front of item.fronts) {
     const fw = front.w * k, fh = front.h * k, size = Math.min(3, fw * .4, fh * .75);
