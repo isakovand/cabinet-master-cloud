@@ -50,7 +50,7 @@ function cabinetInside(module, width, height, shape, t) {
 
 /** Изделие с закрытыми фасадами: створки, ящики, планки и внутренние ящики пунктиром. */
 export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null, project = null, interactive = false, selectedId = "", selectedIds = null, problemIds = new Set() } = {}) {
-  const plan = planCombinaFronts(group), W = Number(group.width), H = Number(group.height);
+  const plan = planCombinaFronts(group, project?.materialThickness_mm ?? thickness), W = Number(group.width), H = Number(group.height);
   if (!(W > 0 && H > 0)) return "";
   const trim = combinaTrimGeometry(group), extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height);
   const s = value => px(value * scale), out = [];

@@ -11,7 +11,7 @@ import { copyFacades, copyOpeningFacades, distributeFacades, facadeBottomThickne
 import { backDepthAllowance, moduleSupportsDrawers } from "./project.js";
 import { DETAIL_GROUP_DRAWER } from "../config.js";
 import { calculateBaseDetails } from "./details.js";
-import { planHinges, summarizeHinges } from "./hinges.js";
+import { planHinges, sharedWall, summarizeHinges } from "./hinges.js";
 import { defaultDrawerSection, sectionCount } from "./sections.js";
 
 export const INNER_GAPS = Object.freeze({ top: 30, gap: 30, bottom: 4 });
@@ -140,7 +140,7 @@ function fitRows(rows, available, gap) {
  * Полный расчёт внешних фасадов изделия: координаты в мм от левого верхнего угла
  * корпусов. schemes — накладные схемы, которые нужны корпусам с ящиками.
  */
-export function planCombinaFronts(group) {
+export function planCombinaFronts(group, projectThickness = 17) {
   const settings = sanitizeFrontSettings(group?.fronts);
   if (!settings) return null;
   const edges = combinaTrimEdges(group.trim), g = settings.gap_mm;
@@ -166,10 +166,12 @@ export function planCombinaFronts(group) {
           const from = leaf ? across.start(span.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(span.x + step * (leaf + 1));
           let hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
           const behind = shared ? members.filter(item => overlapX(item, { x: span.x + step * leaf, width: step })) : [];
-          // Средняя створка общей двери вешается на ту сторону, где под ней есть боковина.
-          if (shared && leaf && leaf < leaves - 1 && !behind.some(item => sectionCount(item.module))) {
-            const wall = { left: behind.some(item => near(item.x, span.x + step * leaf)), right: behind.some(item => near(item.x + item.width, span.x + step * (leaf + 1))) };
-            if (!wall[hinge] && (wall.left || wall.right)) hinge = wall.left ? "left" : "right";
+          // Проверяем реальную боковину или перегородку по геометрии створки.
+          // Если исходная сторона подходит, не меняем направление открывания.
+          if (shared && leaf && leaf < leaves - 1) {
+            const supported = side => behind.some(item => sharedWall({ x: from, w: floor01(to - from), hinge: side }, item, projectThickness));
+            const opposite = hinge === "left" ? "right" : "left";
+            if (!supported(hinge) && supported(opposite)) hinge = opposite;
           }
           add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules: shared ? behind.map(item => item.module.id) : modules, ...(shared ? { shared: modules } : {}), ...(front.hinges ? { hinges: front.hinges } : {}) });
         }
@@ -233,7 +235,7 @@ export function syncCombinaFronts(project) {
   if (!(project.modules || []).some(module => module.combina?.fronts)) return;
   const byId = new Map(project.modules.map(module => [module.id, module]));
   for (const group of collectCombinas(project.modules, project.combinaVoids)) {
-    const plan = planCombinaFronts(group);
+    const plan = planCombinaFronts(group, project.materialThickness_mm);
     plan?.schemes.forEach((scheme, id) => {
       const next = copyFacades(scheme), module = byId.get(id);
       if (module && JSON.stringify(copyFacades(module.facadeScheme)) !== JSON.stringify(next)) module.facadeScheme = next;
@@ -251,7 +253,7 @@ export function combinaFrontProblems(project, slideSettings) {
   const found = new Map();
   const add = (moduleId, text) => found.set(`${moduleId}: ${text}`, { moduleId, text });
   for (const group of collectCombinas(project.modules, project.combinaVoids)) {
-    const plan = planCombinaFronts(group);
+    const plan = planCombinaFronts(group, project.materialThickness_mm);
     if (!plan) continue;
     plan.problems.forEach(problem => add(problem.moduleId, problem.text));
     for (const { id } of group.modules) {
@@ -348,7 +350,7 @@ export function buildCombinaFronts(project, groupId, draft, slideSettings, { off
     }
   }
   const read = () => collectCombinas(modules, voids).find(group => group.id === groupId);
-  const plan = planCombinaFronts(read());
+  const plan = planCombinaFronts(read(), project.materialThickness_mm);
   errors.push(...plan.problems);
   const nextProject = { ...project, modules, combinaVoids: voids };
   const replace = next => { modules[modules.findIndex(module => module.id === next.id)] = next; };
@@ -382,7 +384,7 @@ export function buildCombinaFronts(project, groupId, draft, slideSettings, { off
     if (result.error) fail(`внутренние ящики. ${result.error}`); else replace(result.module);
   }
   const group = read();
-  return { modules, voids, group, plan: planCombinaFronts(group), errors };
+  return { modules, voids, group, plan: planCombinaFronts(group, project.materialThickness_mm), errors };
 }
 
 export function largestOpening(module, project) {
@@ -390,7 +392,7 @@ export function largestOpening(module, project) {
 }
 
 /** Петли дверей изделия: считаются на лету, поэтому идут за полками и размерами. */
-export function combinaHinges(group, project, plan = planCombinaFronts(group)) {
+export function combinaHinges(group, project, plan = planCombinaFronts(group, project.materialThickness_mm)) {
   if (!plan) return { hinges: new Map(), notes: [], rows: [] };
   const result = planHinges(plan, group, project, new Set(group.modules.filter(module => innerSets(module).length).map(module => module.id)));
   return { ...result, rows: summarizeHinges(result.hinges) };
@@ -423,7 +425,7 @@ const PLANK_NAMES = { ear: "Планка на уголке", return: "Планк
 
 /** Все детали фасадной плоскости одного изделия: размеры готовые, без учёта кромки. */
 export function combinaFrontParts(group, project, slideSettings) {
-  const plan = planCombinaFronts(group);
+  const plan = planCombinaFronts(group, project.materialThickness_mm);
   if (!plan) return [...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
   const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
   const push = (id, moduleId, name, width_mm, height_mm, material, scope, extra = {}) =>
@@ -528,7 +530,7 @@ export function frontCutParts(project, slideSettings) {
 
 /** Замечания, которые не мешают сохранить, но важны перед сборкой. */
 export function combinaFrontNotes(group, project) {
-  const plan = planCombinaFronts(group);
+  const plan = planCombinaFronts(group, project.materialThickness_mm);
   if (!plan) return [];
   const { inner } = frontMaterials(plan.settings, project), { hinges, notes: hingeNotes } = combinaHinges(group, project, plan), notes = [...plan.notes, ...hingeNotes];
   // За общей дверью ящикам мешают только петли на боковинах их же корпуса.

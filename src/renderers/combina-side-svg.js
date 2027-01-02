@@ -30,7 +30,7 @@ export function renderCombinaSideSvg(group, { thickness: projectThickness = 17, 
     } else if (!module.empty) add(cell.x, cell.width, setback, far, cell.y, body, `data-side="cabinet" fill="${near(cell) ? "#fff" : "#eceeee"}" stroke="#3d4547"`, { cell, setback, far, body });
   }
   const owners = new Map(cells.map(cell => [cell.module.id, cell.module]));
-  for (const front of planCombinaFronts(group)?.fronts || []) {
+  for (const front of planCombinaFronts(group, projectThickness)?.fronts || []) {
     const setback = combinaSetback(group, owners.get(front.moduleId));
     add(front.x, front.w, setback - face, setback, front.y, front.h, 'data-side="front" fill="#e4eee3" stroke="#38694e"');
   }

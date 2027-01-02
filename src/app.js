@@ -1454,7 +1454,7 @@ function openCombinaFrontsSheet(groupId){
 }
 function combinaFrontSummary(group){
   return {rows:summarizeFrontParts(combinaFrontParts(group,state,drawerSlideCalculationSettings(state.drawerSlideSystem))),
-    problems:planCombinaFronts(group)?.problems||[],notes:combinaFrontNotes(group,state),hinges:combinaHinges(group,state).rows};
+    problems:planCombinaFronts(group, state.materialThickness_mm)?.problems||[],notes:combinaFrontNotes(group,state),hinges:combinaHinges(group,state).rows};
 }
 
 function buildLabelPdfFilename(projectName, format) {

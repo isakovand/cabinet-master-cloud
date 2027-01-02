@@ -4276,7 +4276,7 @@
     });
     return next;
   }
-  function planCombinaFronts(group) {
+  function planCombinaFronts(group, projectThickness = 17) {
     const settings = sanitizeFrontSettings(group?.fronts);
     if (!settings) return null;
     const edges = combinaTrimEdges(group.trim), g = settings.gap_mm;
@@ -4304,9 +4304,10 @@
             const from = leaf ? across.start(span.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(span.x + step * (leaf + 1));
             let hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
             const behind = shared ? members.filter((item2) => overlapX(item2, { x: span.x + step * leaf, width: step })) : [];
-            if (shared && leaf && leaf < leaves - 1 && !behind.some((item2) => sectionCount(item2.module))) {
-              const wall = { left: behind.some((item2) => near(item2.x, span.x + step * leaf)), right: behind.some((item2) => near(item2.x + item2.width, span.x + step * (leaf + 1))) };
-              if (!wall[hinge] && (wall.left || wall.right)) hinge = wall.left ? "left" : "right";
+            if (shared && leaf && leaf < leaves - 1) {
+              const supported = (side) => behind.some((item2) => sharedWall({ x: from, w: floor01(to - from), hinge: side }, item2, projectThickness));
+              const opposite = hinge === "left" ? "right" : "left";
+              if (!supported(hinge) && supported(opposite)) hinge = opposite;
             }
             add("door", y2, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules: shared ? behind.map((item2) => item2.module.id) : modules, ...shared ? { shared: modules } : {}, ...front.hinges ? { hinges: front.hinges } : {} });
           }
@@ -4371,7 +4372,7 @@
     if (!(project.modules || []).some((module) => module.combina?.fronts)) return;
     const byId = new Map(project.modules.map((module) => [module.id, module]));
     for (const group of collectCombinas(project.modules, project.combinaVoids)) {
-      const plan = planCombinaFronts(group);
+      const plan = planCombinaFronts(group, project.materialThickness_mm);
       plan?.schemes.forEach((scheme2, id) => {
         const next = copyFacades(scheme2), module = byId.get(id);
         if (module && JSON.stringify(copyFacades(module.facadeScheme)) !== JSON.stringify(next)) module.facadeScheme = next;
@@ -4383,7 +4384,7 @@
     const found = /* @__PURE__ */ new Map();
     const add = (moduleId, text3) => found.set(`${moduleId}: ${text3}`, { moduleId, text: text3 });
     for (const group of collectCombinas(project.modules, project.combinaVoids)) {
-      const plan = planCombinaFronts(group);
+      const plan = planCombinaFronts(group, project.materialThickness_mm);
       if (!plan) continue;
       plan.problems.forEach((problem) => add(problem.moduleId, problem.text));
       for (const { id } of group.modules) {
@@ -4475,7 +4476,7 @@
       }
     }
     const read = () => collectCombinas(modules, voids).find((group2) => group2.id === groupId);
-    const plan = planCombinaFronts(read());
+    const plan = planCombinaFronts(read(), project.materialThickness_mm);
     errors.push(...plan.problems);
     const nextProject = { ...project, modules, combinaVoids: voids };
     const replace = (next) => {
@@ -4514,12 +4515,12 @@
       else replace(result.module);
     }
     const group = read();
-    return { modules, voids, group, plan: planCombinaFronts(group), errors };
+    return { modules, voids, group, plan: planCombinaFronts(group, project.materialThickness_mm), errors };
   }
   function largestOpening(module, project) {
     return drawerSetOpenings(module, project).reduce((best, opening) => !best || opening.clearance > best.clearance ? opening : best, null)?.index ?? null;
   }
-  function combinaHinges(group, project, plan = planCombinaFronts(group)) {
+  function combinaHinges(group, project, plan = planCombinaFronts(group, project.materialThickness_mm)) {
     if (!plan) return { hinges: /* @__PURE__ */ new Map(), notes: [], rows: [] };
     const result = planHinges(plan, group, project, new Set(group.modules.filter((module) => innerSets(module).length).map((module) => module.id)));
     return { ...result, rows: summarizeHinges(result.hinges) };
@@ -4542,7 +4543,7 @@
   var BOTTOM_NAMES = { plinth: "\u0426\u043E\u043A\u043E\u043B\u044C", strip: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435 \u043D\u0438\u0436\u043D\u044F\u044F", panel: "\u0414\u043D\u043E \u0437\u0430\u043A\u0440\u044B\u0432\u043D\u043E\u0435" };
   var PLANK_NAMES = { ear: "\u041F\u043B\u0430\u043D\u043A\u0430 \u043D\u0430 \u0443\u0433\u043E\u043B\u043A\u0435", return: "\u041F\u043B\u0430\u043D\u043A\u0430 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443", panel: "\u0411\u043E\u043A\u043E\u0432\u0430\u044F \u0441\u0442\u0435\u043D\u043A\u0430" };
   function combinaFrontParts(group, project, slideSettings) {
-    const plan = planCombinaFronts(group);
+    const plan = planCombinaFronts(group, project.materialThickness_mm);
     if (!plan) return [...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
     const { outer, inner } = frontMaterials(plan.settings, project), { hinges } = combinaHinges(group, project, plan), parts = [];
     const push = (id, moduleId, name2, width_mm, height_mm, material, scope, extra = {}) => parts.push({ id, moduleId, name: name2, width_mm: round1(width_mm), height_mm: round1(height_mm), qty: 1, material: material.label, cut: material.cut, scope, ...extra });
@@ -4645,7 +4646,7 @@
     return collectCombinas(project.modules, project.combinaVoids).flatMap((group) => combinaFrontParts(group, project, slideSettings)).filter((part) => part.cut);
   }
   function combinaFrontNotes(group, project) {
-    const plan = planCombinaFronts(group);
+    const plan = planCombinaFronts(group, project.materialThickness_mm);
     if (!plan) return [];
     const { inner } = frontMaterials(plan.settings, project), { hinges, notes: hingeNotes } = combinaHinges(group, project, plan), notes = [...plan.notes, ...hingeNotes];
     const hinged = (module) => {
@@ -4702,7 +4703,7 @@
     return { shelves: shelves2, partitions, panels, drawers, rods };
   }
   function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", selectedIds = null, problemIds = /* @__PURE__ */ new Set() } = {}) {
-    const plan = planCombinaFronts(group), W3 = Number(group.width), H3 = Number(group.height);
+    const plan = planCombinaFronts(group, project?.materialThickness_mm ?? thickness2), W3 = Number(group.width), H3 = Number(group.height);
     if (!(W3 > 0 && H3 > 0)) return "";
     const trim = combinaTrimGeometry(group), extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height);
     const s = (value) => px(value * scale), out = [];
@@ -5124,7 +5125,7 @@
       }
     }) : { behind: [], front: [], before: /* @__PURE__ */ new Map(), after: /* @__PURE__ */ new Map() };
     const facades = /* @__PURE__ */ new Map(), frontDepth = boardFrontThickness(group);
-    if (fronts) for (const front of planCombinaFronts(group)?.fronts || []) {
+    if (fronts) for (const front of planCombinaFronts(group, project.materialThickness_mm)?.fronts || []) {
       const over = (cell) => cell.x < front.x + front.w - 0.05 && cell.x + cell.width > front.x + 0.05 && cell.y < front.y + front.h - 0.05 && cell.y + cell.height > front.y + 0.05;
       const owner = front.shared ? order.findLast((cell) => !cell.module.empty && over(cell))?.module.id ?? front.moduleId : front.moduleId;
       facades.set(owner, [...facades.get(owner) || [], front]);
@@ -6023,7 +6024,7 @@
     const behind = inner ? `, \u0432\u043D\u0443\u0442\u0440\u0438 ${plural(inner, "\u044F\u0449\u0438\u043A", "\u044F\u0449\u0438\u043A\u0430", "\u044F\u0449\u0438\u043A\u043E\u0432")}` : "";
     if (!group?.fronts || !front) return `\u0414\u0432\u0435\u0440\u0435\u0439 \u0438 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442${behind}.`;
     if (front.kind === "joined") return `\u041A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0434\u0432\u0435\u0440\u044C, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0432\u044B\u0448\u0435${behind}.`;
-    const plan = planCombinaFronts(group), covers = (item2) => item2.shared ? item2.shared.includes(module.id) : item2.moduleId === module.id, own = plan.fronts.filter(covers);
+    const plan = planCombinaFronts(group, project.materialThickness_mm), covers = (item2) => item2.shared ? item2.shared.includes(module.id) : item2.moduleId === module.id, own = plan.fronts.filter(covers);
     const shared = own.find((item2) => item2.shared)?.shared.length;
     const doors = own.filter((item2) => item2.kind === "door").length, drawers = own.filter((item2) => item2.kind === "drawer").length;
     const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item2]) => covers(item2)).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
@@ -6826,7 +6827,7 @@
   }
   var cutText = (value, limit) => value.length > limit ? `${value.slice(0, limit - 1)}\u2026` : value;
   function buildFrontsSheet(group, project, slideSettings, options = {}) {
-    const plan = planCombinaFronts(group);
+    const plan = planCombinaFronts(group, project.materialThickness_mm);
     if (!plan) return { pages: [], items: [] };
     const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
     const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip, group.cover?.grain), off = new Set(sheet.skip);
@@ -7197,7 +7198,7 @@
       } else if (!module.empty) add(cell.x, cell.width, setback, far, cell.y, body, `data-side="cabinet" fill="${near2(cell) ? "#fff" : "#eceeee"}" stroke="#3d4547"`, { cell, setback, far, body });
     }
     const owners = new Map(cells.map((cell) => [cell.module.id, cell.module]));
-    for (const front of planCombinaFronts(group)?.fronts || []) {
+    for (const front of planCombinaFronts(group, projectThickness)?.fronts || []) {
       const setback = combinaSetback(group, owners.get(front.moduleId));
       add(front.x, front.w, setback - face, setback, front.y, front.h, 'data-side="front" fill="#e4eee3" stroke="#38694e"');
     }
@@ -14599,7 +14600,7 @@ ${broken.join("\n")}`);
   function combinaFrontSummary(group) {
     return {
       rows: summarizeFrontParts(combinaFrontParts(group, state, drawerSlideCalculationSettings(state.drawerSlideSystem))),
-      problems: planCombinaFronts(group)?.problems || [],
+      problems: planCombinaFronts(group, state.materialThickness_mm)?.problems || [],
       notes: combinaFrontNotes(group, state),
       hinges: combinaHinges(group, state).rows
     };

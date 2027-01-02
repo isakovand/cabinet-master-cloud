@@ -173,7 +173,7 @@ export const cutText = (value, limit) => value.length > limit ? `${value.slice(0
 
 /** Страницы листа. Каждый материал идёт на своих страницах. */
 export function buildFrontsSheet(group, project, slideSettings, options = {}) {
-  const plan = planCombinaFronts(group);
+  const plan = planCombinaFronts(group, project.materialThickness_mm);
   if (!plan) return { pages: [], items: [] };
   const saved = { ...plan.settings.sheet, ...options }, sheet = sanitizeFrontSheet(saved), unit = sheet.unit ?? "cm", grain = sheet.grain !== false;
   const parts = combinaFrontParts(group, project, slideSettings), items = frontSheetItems(parts, sheet.skip, group.cover?.grain), off = new Set(sheet.skip);

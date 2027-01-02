@@ -10,7 +10,7 @@ export function describeFronts(module, group, project) {
   const behind = inner ? `, внутри ${plural(inner, "ящик", "ящика", "ящиков")}` : "";
   if (!group?.fronts || !front) return `Дверей и фасадов пока нет${behind}.`;
   if (front.kind === "joined") return `Корпус закрывает дверь, которая начинается выше${behind}.`;
-  const plan = planCombinaFronts(group), covers = item => item.shared ? item.shared.includes(module.id) : item.moduleId === module.id, own = plan.fronts.filter(covers);
+  const plan = planCombinaFronts(group, project.materialThickness_mm), covers = item => item.shared ? item.shared.includes(module.id) : item.moduleId === module.id, own = plan.fronts.filter(covers);
   const shared = own.find(item => item.shared)?.shared.length;
   const doors = own.filter(item => item.kind === "door").length, drawers = own.filter(item => item.kind === "drawer").length;
   const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item]) => covers(item)).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);

@@ -130,7 +130,7 @@ export function renderCombinaIsometric(group, {
   }) : { behind: [], front: [], before: new Map(), after: new Map() };
   // A facade stands in front of its own cabinet and is painted right after it: nearer cabinets come later and cover it.
   const facades = new Map(), frontDepth = boardFrontThickness(group);
-  if (fronts) for (const front of planCombinaFronts(group)?.fronts || []) {
+  if (fronts) for (const front of planCombinaFronts(group, project.materialThickness_mm)?.fronts || []) {
     // Общая дверь рисуется после последнего корпуса, который стоит за ней.
     const over = cell => cell.x < front.x + front.w - .05 && cell.x + cell.width > front.x + .05 && cell.y < front.y + front.h - .05 && cell.y + cell.height > front.y + .05;
     const owner = front.shared ? order.findLast(cell => !cell.module.empty && over(cell))?.module.id ?? front.moduleId : front.moduleId;

@@ -114,7 +114,7 @@ function hingeWall(front, cell, projectThickness) {
 }
 
 /** Стенка любого корпуса за общей дверью: край створки может прийтись и на середину корпуса. */
-function sharedWall(front, cell, projectThickness) {
+export function sharedWall(front, cell, projectThickness) {
   const t = Number(moduleThickness(cell.module, projectThickness)), right = front.hinge === "right", edge = right ? front.x + front.w : front.x;
   const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
   const options = sections.length ? sections.map(item => ({ section: item.index, overlay: right ? edge - (cell.x + item.x + item.width) : cell.x + item.x - edge }))

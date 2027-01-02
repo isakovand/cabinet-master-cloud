@@ -104,6 +104,16 @@ test("a partition behind the leaf edge holds the hinges", () => {
   assert.deepEqual([middle.supports, middle.half], [["m1"], true]);
 });
 
+test("a middle leaf prefers a real cabinet edge over unrelated partitions", () => {
+  const p = columns([{ width: 1000, rows: [800] }, { width: 500, rows: [800] }]);
+  p.modules[0].partitions_count = 2;
+  apply(p, draft => share(draft, ["m1", "m2"], { doors: 3 }));
+  const [, middle] = [...combinaHinges(groupOf(p), p).hinges.values()];
+  assert.equal(middle.side, "right");
+  assert.deepEqual(middle.supports, ["m1"]);
+  assert.ok(middle.bad.every(bad => !bad));
+});
+
 test("the choice grows to a rectangle", () => {
   const group = groupOf(pictured()), cells = group.columns.flatMap(column => column.cells);
   const pick = (...ids) => { const { ids: got, complete } = expandShared(cells, new Set(ids)); return [[...got].sort(), complete]; };
