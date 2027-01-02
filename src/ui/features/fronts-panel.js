@@ -2,7 +2,7 @@ import { combinaHinges, innerSets, moduleFront, planCombinaFronts } from "../../
 import { moduleSupportsDrawers } from "../../domain/project.js";
 import { escapeHtml } from "../html.js";
 
-const plural = (n, one, few, many) => { const d = n % 10, h = n % 100; return `${n} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`; };
+export const plural = (n, one, few, many) => { const d = n % 10, h = n % 100; return `${n} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`; };
 
 /** Что закрывает корпус сейчас, одной строкой. */
 export function describeFronts(module, group, project) {
@@ -10,11 +10,12 @@ export function describeFronts(module, group, project) {
   const behind = inner ? `, внутри ${plural(inner, "ящик", "ящика", "ящиков")}` : "";
   if (!group?.fronts || !front) return `Дверей и фасадов пока нет${behind}.`;
   if (front.kind === "joined") return `Корпус закрывает дверь, которая начинается выше${behind}.`;
-  const plan = planCombinaFronts(group), own = plan.fronts.filter(item => item.moduleId === module.id);
+  const plan = planCombinaFronts(group), covers = item => item.shared ? item.shared.includes(module.id) : item.moduleId === module.id, own = plan.fronts.filter(covers);
+  const shared = own.find(item => item.shared)?.shared.length;
   const doors = own.filter(item => item.kind === "door").length, drawers = own.filter(item => item.kind === "drawer").length;
-  const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item]) => item.moduleId === module.id).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
+  const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item]) => covers(item)).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
   const text = [doors && `${plural(doors, "дверь", "двери", "дверей")}, ${plural(hinges, "петля", "петли", "петель")}`, drawers && plural(drawers, "фасад ящика", "фасада ящиков", "фасадов ящиков")].filter(Boolean).join(", ");
-  return `Сейчас: ${text}${behind}.`;
+  return shared ? `Общая дверь на ${plural(shared, "корпус", "корпуса", "корпусов")}: ${text}${behind}.` : `Сейчас: ${text}${behind}.`;
 }
 
 /** Вход в мастер фасадов на вкладке корпуса. Для отдельного шкафа group пуст. */

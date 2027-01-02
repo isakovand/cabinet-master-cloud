@@ -42,7 +42,7 @@ export function frontSheetItems(parts, skip = [], grains = {}) {
     if (!item.owners.includes(part.moduleId)) item.owners.push(part.moduleId);
     if (off.has(part.id)) continue;
     item.qty += part.qty;
-    if (!item.modules.includes(part.moduleId)) item.modules.push(part.moduleId);
+    for (const id of part.modules ?? [part.moduleId]) if (!item.modules.includes(id)) item.modules.push(id);
     if (part.front) item.fronts.push(part.front);
     if (part.at) item.places.push(part.at);
   }

@@ -49,7 +49,7 @@ function cabinetInside(module, width, height, shape, t) {
 }
 
 /** Изделие с закрытыми фасадами: створки, ящики, планки и внутренние ящики пунктиром. */
-export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = new Set() } = {}) {
+export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null, project = null, interactive = false, selectedId = "", selectedIds = null, problemIds = new Set() } = {}) {
   const plan = planCombinaFronts(group), W = Number(group.width), H = Number(group.height);
   if (!(W > 0 && H > 0)) return "";
   const trim = combinaTrimGeometry(group), extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height);
@@ -100,7 +100,7 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
   for (const front of plan?.fronts || []) out.push(sizeLabel(front, scale));
   for (const cell of cells) {
     if (cell.module.empty) continue;
-    const id = cell.module.id, active = id === selectedId, bad = problemIds.has(id);
+    const id = cell.module.id, active = selectedIds ? selectedIds.has(id) : id === selectedId, bad = problemIds.has(id);
     if (!interactive && !bad) continue;
     out.push(box(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="Корпус ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? .14 : active ? .09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
   }

@@ -22,6 +22,8 @@ const FRONT_DENSITY = 750; // МДФ, кг/м³
 const BY_HEIGHT = [[900, 2], [1600, 3], [2000, 4], [2800, 5]];
 const BY_WEIGHT = [[6, 2], [12, 3], [17, 4], [22, 5]];
 const WIDE_DOOR_MM = 600;
+// Меньше этого дверь на стенку почти не заходит, и петля под неё не подберётся.
+const OVERLAY_MIN_MM = 5;
 const EPS = 0.05;
 
 export const doorWeight = (width, height, thickness) => width * height * thickness * FRONT_DENSITY / 1e9;
@@ -111,6 +113,15 @@ function hingeWall(front, cell, projectThickness) {
   return options.find(item => item.overlay > -EPS && item.overlay <= t + EPS) ?? null;
 }
 
+/** Стенка любого корпуса за общей дверью: край створки может прийтись и на середину корпуса. */
+function sharedWall(front, cell, projectThickness) {
+  const t = Number(moduleThickness(cell.module, projectThickness)), right = front.hinge === "right", edge = right ? front.x + front.w : front.x;
+  const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
+  const options = sections.length ? sections.map(item => ({ section: item.index, overlay: right ? edge - (cell.x + item.x + item.width) : cell.x + item.x - edge }))
+    : [{ section: null, overlay: right ? edge - (cell.x + cell.width - t) : cell.x + t - edge }];
+  return options.find(item => item.overlay >= OVERLAY_MIN_MM && item.overlay <= t + EPS) ?? null;
+}
+
 export const hingeName = hinge => `Петля Blum CLIP top ${hinge.wide ? "155°" : "110°"}, ${hinge.half ? "полунакладная" : "накладная"}`;
 
 /**
@@ -125,17 +136,20 @@ export function planHinges(plan, group, project, insets = new Set()) {
     if (front.kind !== "door" || !(front.w > 0 && front.h > 0)) continue;
     const covered = front.modules.map(id => cells.get(id)).filter(Boolean), owner = cells.get(front.moduleId);
     const note = text => notes.push({ moduleId: front.moduleId, text });
-    const wall = hingeWall(front, owner, t);
-    if (!wall && sectionCount(owner.module)) note(`дверь ${front.leaf + 1} не попадает петлями на перегородку, проверьте ширину частей.`);
+    const wallOf = cell => front.shared ? sharedWall(front, cell, t) : hingeWall(front, cell, t);
+    const supports = covered.map(cell => ({ cell, wall: wallOf(cell) })), held = supports.filter(item => item.wall);
+    const wall = front.shared ? held[0]?.wall ?? null : wallOf(owner);
+    if (!wall && front.shared) note(`общей двери ${front.leaf + 1} не к чему крепиться: у её петельного края нет ни боковины, ни перегородки. Поменяйте число створок или сторону петель.`);
+    else if (!wall && sectionCount(owner.module)) note(`дверь ${front.leaf + 1} не попадает петлями на перегородку, проверьте ширину частей.`);
     // Each hinge must have an actual side or partition behind it, including
     // doors spanning several cabinets. Mark unsupported holes on the same
     // manufacturing sheet as shelf collisions; a module-level note is not enough.
-    const supports = covered.map(cell => ({ cell, wall: hingeWall(front, cell, t) }));
     const hasSupportAt = mark => supports.some(({ cell, wall }) => {
       const y = front.y + mark;
       return Boolean(wall) && y >= cell.y - EPS && y <= cell.y + (cell.bodyHeight ?? cell.height) + EPS;
     });
-    const obstacles = supports.flatMap(({ cell, wall }) =>
+    // Полки корпусов, которых петельный край общей двери не касается, петлям не мешают.
+    const obstacles = (front.shared ? held : supports).flatMap(({ cell, wall }) =>
       wallObstacles(cell.module, project, wall?.section ?? null).map(item => ({ ...item, start: round1(cell.y + item.start - front.y), end: round1(cell.y + item.end - front.y) })));
 
     const manual = front.hinges?.marks_mm, autoCount = hingeCount(front.w, front.h, thickness);
@@ -143,7 +157,7 @@ export function planHinges(plan, group, project, insets = new Set()) {
     const problems = marks.map((mark, index) => mark < HINGE_CLEARANCE_MM - 10 || mark > front.h - HINGE_CLEARANCE_MM + 10 ? "выходит к самому краю двери или за него"
       : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS ? "стоит вплотную к соседней" : !hasSupportAt(mark) ? "не имеет опоры на боковину или перегородку" : blockedAt(mark, obstacles) ? `попадает на ${blockedAt(mark, obstacles).kind}` : "");
     problems.forEach((text, index) => {
-      if (!text) return;
+      if (!text || (front.shared && !wall)) return;
       const { from, offset } = hingeMeasure(marks[index], front.h);
       note(`петля ${String(offset).replace(".", ",")} мм от ${from === "top" ? "верха" : "низа"} двери ${text}. ${text.includes("не имеет опоры") ? "Проверьте расположение перегородок и дверей." : manual ? "Передвиньте её или верните авторасстановку." : "Поставьте её вручную или передвиньте полку."}`);
     });
@@ -151,7 +165,7 @@ export function planHinges(plan, group, project, insets = new Set()) {
     if (marks.length < autoCount && marks.length > 1) note(`для этой двери (около ${Math.round(doorWeight(front.w, front.h, thickness))} кг) нужно петель: ${autoCount}.`);
     if (marks.length > 1 && marks.at(-1) - marks[0] < front.w - EPS) note("дверь шире, чем расстояние между крайними петлями, она может провисать.");
     hinges.set(front, { side: front.hinge, marks, signed: marks.map(mark => signedMark(mark, front.h)), bad: problems.map(Boolean), issues: problems, manual: Boolean(manual), autoCount,
-      half: Boolean(wall) && wall.overlay < moduleThickness(owner.module, t) * .65, wide: front.modules.some(id => insets.has(id)) });
+      half: Boolean(wall) && wall.overlay < moduleThickness((front.shared ? held[0].cell : owner).module, t) * .65, wide: front.shared ? held.some(({ cell }) => insets.has(cell.module.id)) : front.modules.some(id => insets.has(id)), supports: held.map(({ cell }) => cell.module.id) });
   }
   return { hinges, notes };
 }

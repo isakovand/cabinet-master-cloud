@@ -522,6 +522,8 @@
       // Без doors число створок выбирается по ширине.
       ...Number.isInteger(value.doors) && value.doors >= 1 && value.doors <= FRONT_LEAVES_MAX ? { doors: value.doors } : {},
       ...value.hinge === "right" ? { hinge: "right" } : {},
+      // Общая дверь: одинаковая метка у всех корпусов, которые она закрывает.
+      ...value.kind === "doors" && /^[a-z0-9-]{1,40}$/i.test(value.share ?? "") ? { share: value.share } : {},
       ...["doors", "mixed"].includes(value.kind) && sanitizeHinges(value.hinges) ? { hinges: sanitizeHinges(value.hinges) } : {}
     };
   }
@@ -4042,6 +4044,7 @@
   var BY_HEIGHT = [[900, 2], [1600, 3], [2e3, 4], [2800, 5]];
   var BY_WEIGHT = [[6, 2], [12, 3], [17, 4], [22, 5]];
   var WIDE_DOOR_MM = 600;
+  var OVERLAY_MIN_MM = 5;
   var EPS2 = 0.05;
   var doorWeight = (width, height, thickness2) => width * height * thickness2 * FRONT_DENSITY / 1e9;
   function hingeCount(width, height, thickness2) {
@@ -4117,6 +4120,12 @@
     const options = sections.map((item2) => ({ section: item2.index, overlay: right2 ? edge - (cell.x + item2.x + item2.width) : cell.x + item2.x - edge }));
     return options.find((item2) => item2.overlay > -EPS2 && item2.overlay <= t + EPS2) ?? null;
   }
+  function sharedWall(front, cell, projectThickness) {
+    const t = Number(moduleThickness(cell.module, projectThickness)), right2 = front.hinge === "right", edge = right2 ? front.x + front.w : front.x;
+    const sections = sectionCount(cell.module) ? moduleSections(cell.module, t) : [];
+    const options = sections.length ? sections.map((item2) => ({ section: item2.index, overlay: right2 ? edge - (cell.x + item2.x + item2.width) : cell.x + item2.x - edge })) : [{ section: null, overlay: right2 ? edge - (cell.x + cell.width - t) : cell.x + t - edge }];
+    return options.find((item2) => item2.overlay >= OVERLAY_MIN_MM && item2.overlay <= t + EPS2) ?? null;
+  }
   var hingeName = (hinge) => `\u041F\u0435\u0442\u043B\u044F Blum CLIP top ${hinge.wide ? "155\xB0" : "110\xB0"}, ${hinge.half ? "\u043F\u043E\u043B\u0443\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430\u044F" : "\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430\u044F"}`;
   function planHinges(plan, group, project, insets = /* @__PURE__ */ new Set()) {
     const t = Number(project.materialThickness_mm), thickness2 = plan.settings.outer.thickness_mm;
@@ -4126,19 +4135,21 @@
       if (front.kind !== "door" || !(front.w > 0 && front.h > 0)) continue;
       const covered = front.modules.map((id) => cells.get(id)).filter(Boolean), owner = cells.get(front.moduleId);
       const note = (text3) => notes.push({ moduleId: front.moduleId, text: text3 });
-      const wall = hingeWall(front, owner, t);
-      if (!wall && sectionCount(owner.module)) note(`\u0434\u0432\u0435\u0440\u044C ${front.leaf + 1} \u043D\u0435 \u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u043F\u0435\u0442\u043B\u044F\u043C\u0438 \u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0447\u0430\u0441\u0442\u0435\u0439.`);
-      const supports = covered.map((cell) => ({ cell, wall: hingeWall(front, cell, t) }));
+      const wallOf = (cell) => front.shared ? sharedWall(front, cell, t) : hingeWall(front, cell, t);
+      const supports = covered.map((cell) => ({ cell, wall: wallOf(cell) })), held = supports.filter((item2) => item2.wall);
+      const wall = front.shared ? held[0]?.wall ?? null : wallOf(owner);
+      if (!wall && front.shared) note(`\u043E\u0431\u0449\u0435\u0439 \u0434\u0432\u0435\u0440\u0438 ${front.leaf + 1} \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F: \u0443 \u0435\u0451 \u043F\u0435\u0442\u0435\u043B\u044C\u043D\u043E\u0433\u043E \u043A\u0440\u0430\u044F \u043D\u0435\u0442 \u043D\u0438 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u044B, \u043D\u0438 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0438. \u041F\u043E\u043C\u0435\u043D\u044F\u0439\u0442\u0435 \u0447\u0438\u0441\u043B\u043E \u0441\u0442\u0432\u043E\u0440\u043E\u043A \u0438\u043B\u0438 \u0441\u0442\u043E\u0440\u043E\u043D\u0443 \u043F\u0435\u0442\u0435\u043B\u044C.`);
+      else if (!wall && sectionCount(owner.module)) note(`\u0434\u0432\u0435\u0440\u044C ${front.leaf + 1} \u043D\u0435 \u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u043F\u0435\u0442\u043B\u044F\u043C\u0438 \u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0448\u0438\u0440\u0438\u043D\u0443 \u0447\u0430\u0441\u0442\u0435\u0439.`);
       const hasSupportAt = (mark) => supports.some(({ cell, wall: wall2 }) => {
         const y = front.y + mark;
         return Boolean(wall2) && y >= cell.y - EPS2 && y <= cell.y + (cell.bodyHeight ?? cell.height) + EPS2;
       });
-      const obstacles = supports.flatMap(({ cell, wall: wall2 }) => wallObstacles(cell.module, project, wall2?.section ?? null).map((item2) => ({ ...item2, start: round1(cell.y + item2.start - front.y), end: round1(cell.y + item2.end - front.y) })));
+      const obstacles = (front.shared ? held : supports).flatMap(({ cell, wall: wall2 }) => wallObstacles(cell.module, project, wall2?.section ?? null).map((item2) => ({ ...item2, start: round1(cell.y + item2.start - front.y), end: round1(cell.y + item2.end - front.y) })));
       const manual = front.hinges?.marks_mm, autoCount = hingeCount(front.w, front.h, thickness2);
       const marks = manual ? manual.map((value) => markOf(value, front.h)).sort((a, b) => a - b) : placeHinges(front.h, front.hinges?.count ?? autoCount, obstacles);
       const problems = marks.map((mark, index) => mark < HINGE_CLEARANCE_MM - 10 || mark > front.h - HINGE_CLEARANCE_MM + 10 ? "\u0432\u044B\u0445\u043E\u0434\u0438\u0442 \u043A \u0441\u0430\u043C\u043E\u043C\u0443 \u043A\u0440\u0430\u044E \u0434\u0432\u0435\u0440\u0438 \u0438\u043B\u0438 \u0437\u0430 \u043D\u0435\u0433\u043E" : index && mark - marks[index - 1] < SPACING_MIN_MM - EPS2 ? "\u0441\u0442\u043E\u0438\u0442 \u0432\u043F\u043B\u043E\u0442\u043D\u0443\u044E \u043A \u0441\u043E\u0441\u0435\u0434\u043D\u0435\u0439" : !hasSupportAt(mark) ? "\u043D\u0435 \u0438\u043C\u0435\u0435\u0442 \u043E\u043F\u043E\u0440\u044B \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u0438\u043D\u0443 \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0443" : blockedAt(mark, obstacles) ? `\u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u043D\u0430 ${blockedAt(mark, obstacles).kind}` : "");
       problems.forEach((text3, index) => {
-        if (!text3) return;
+        if (!text3 || front.shared && !wall) return;
         const { from, offset } = hingeMeasure(marks[index], front.h);
         note(`\u043F\u0435\u0442\u043B\u044F ${String(offset).replace(".", ",")} \u043C\u043C \u043E\u0442 ${from === "top" ? "\u0432\u0435\u0440\u0445\u0430" : "\u043D\u0438\u0437\u0430"} \u0434\u0432\u0435\u0440\u0438 ${text3}. ${text3.includes("\u043D\u0435 \u0438\u043C\u0435\u0435\u0442 \u043E\u043F\u043E\u0440\u044B") ? "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u0430\u0441\u043F\u043E\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043E\u043A \u0438 \u0434\u0432\u0435\u0440\u0435\u0439." : manual ? "\u041F\u0435\u0440\u0435\u0434\u0432\u0438\u043D\u044C\u0442\u0435 \u0435\u0451 \u0438\u043B\u0438 \u0432\u0435\u0440\u043D\u0438\u0442\u0435 \u0430\u0432\u0442\u043E\u0440\u0430\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443." : "\u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0435\u0451 \u0432\u0440\u0443\u0447\u043D\u0443\u044E \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0434\u0432\u0438\u043D\u044C\u0442\u0435 \u043F\u043E\u043B\u043A\u0443."}`);
       });
@@ -4153,8 +4164,9 @@
         issues: problems,
         manual: Boolean(manual),
         autoCount,
-        half: Boolean(wall) && wall.overlay < moduleThickness(owner.module, t) * 0.65,
-        wide: front.modules.some((id) => insets.has(id))
+        half: Boolean(wall) && wall.overlay < moduleThickness((front.shared ? held[0].cell : owner).module, t) * 0.65,
+        wide: front.shared ? held.some(({ cell }) => insets.has(cell.module.id)) : front.modules.some((id) => insets.has(id)),
+        supports: held.map(({ cell }) => cell.module.id)
       });
     }
     return { hinges, notes };
@@ -4197,6 +4209,50 @@
   var cellEnd = (cell) => round1(cell.y + cell.height);
   var overlapX = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.05;
   var alignedCell = (cells, cell, step) => cells.find((other) => near(other.x, cell.x) && near(other.width, cell.width) && (step < 0 ? near(cellEnd(other), cell.y) : near(other.y, cellEnd(cell))));
+  var boxOf = (cells) => {
+    const x = Math.min(...cells.map((cell) => cell.x)), y = Math.min(...cells.map((cell) => cell.y));
+    return { x, y, width: round1(Math.max(...cells.map((cell) => cell.x + cell.width)) - x), height: round1(Math.max(...cells.map(cellEnd)) - y) };
+  };
+  var overlaps = (a, b) => overlapX(a, b) && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.05;
+  function expandShared(cells, ids) {
+    let chosen = cells.filter((cell) => ids.has(cell.module.id));
+    if (!chosen.length) return { ids: /* @__PURE__ */ new Set(), cells: [], box: null, complete: false };
+    for (; ; ) {
+      const box2 = boxOf(chosen), next = cells.filter((cell) => overlaps(cell, box2));
+      if (next.length === chosen.length) {
+        const area2 = chosen.reduce((sum, cell) => sum + cell.width * cell.height, 0);
+        return {
+          ids: new Set(chosen.filter((cell) => !cell.module.empty).map((cell) => cell.module.id)),
+          cells: chosen,
+          box: box2,
+          complete: Math.abs(area2 - box2.width * box2.height) <= 0.05 * (box2.width + box2.height)
+        };
+      }
+      chosen = next;
+    }
+  }
+  var sharedCells = (cells, front) => {
+    if (front?.kind !== "doors" || !front.share) return [];
+    const found = cells.filter((cell) => {
+      const other = cell.module.empty ? null : moduleFront(cell.module);
+      return other?.kind === "doors" && other.share === front.share;
+    });
+    return found.length > 1 ? found.sort((a, b) => a.y - b.y || a.x - b.x) : [];
+  };
+  function sharedProblem(group, members, settings, frames) {
+    const ids = new Set(members.map((cell) => cell.module.id)), whole = expandShared(group.columns.flatMap((column) => column.cells), ids);
+    const extra = [...whole.ids].filter((id) => !ids.has(id));
+    if (extra.length) return `\u043E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C \u0437\u0430\u0434\u0435\u0432\u0430\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 ${extra.join(", ")}, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0432 \u043D\u0435\u0451 \u043D\u0435 \u0432\u0445\u043E\u0434\u0438\u0442. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0435\u0433\u043E \u043A \u043E\u0431\u0449\u0435\u0439 \u0434\u0432\u0435\u0440\u0438 \u0438\u043B\u0438 \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u0435 \u0435\u0451.`;
+    if (!whole.complete) return "\u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043F\u043E\u0434 \u043E\u0431\u0449\u0435\u0439 \u0434\u0432\u0435\u0440\u044C\u044E \u043D\u0435 \u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A. \u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u0435 \u0435\u0451 \u0438\u043B\u0438 \u0432\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0440\u0443\u0433\u0438\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430.";
+    const setback = combinaSetback(group, members[0].module);
+    if (members.some((cell) => !near(combinaSetback(group, cell.module), setback)))
+      return "\u0434\u0432\u0435\u0440\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043B\u0438\u0446\u0430 \u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0441\u0442\u043E\u044F\u0442 \u043D\u0430 \u0440\u0430\u0437\u043D\u043E\u0439 \u0433\u043B\u0443\u0431\u0438\u043D\u0435. \u0412\u044B\u0440\u043E\u0432\u043D\u044F\u0439\u0442\u0435 \u0438\u0445 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E \u0438\u043B\u0438 \u0437\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u043F\u043E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u0438.";
+    if (whole.cells.some(({ module }) => module.board && combinaSetback(group, module) - (module.board.flush && !combinaSetback(group, module) ? settings.outer.thickness_mm : 0) < setback - 0.05))
+      return "\u0449\u0438\u0442 \u043C\u0435\u0436\u0434\u0443 \u043A\u043E\u0440\u043F\u0443\u0441\u0430\u043C\u0438 \u0432\u044B\u0441\u0442\u0443\u043F\u0430\u0435\u0442 \u0432\u043F\u0435\u0440\u0451\u0434 \u0438 \u043D\u0435 \u0434\u0430\u0441\u0442 \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u043E\u0431\u0449\u0443\u044E \u0434\u0432\u0435\u0440\u044C. \u0423\u0442\u043E\u043F\u0438\u0442\u0435 \u0449\u0438\u0442 \u0438\u043B\u0438 \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u0435 \u0434\u0432\u0435\u0440\u044C.";
+    const ends = members.filter((cell) => near(cellEnd(cell), whole.box.y + whole.box.height)).map((cell) => frames.get(cell).end(cell));
+    if (Math.max(...ends) - Math.min(...ends) > settings.gap_mm + 0.05) return "\u0443 \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432 \u043F\u043E\u0434 \u043E\u0431\u0449\u0435\u0439 \u0434\u0432\u0435\u0440\u044C\u044E \u043D\u0438\u0437 \u043D\u0430 \u0440\u0430\u0437\u043D\u043E\u0439 \u0432\u044B\u0441\u043E\u0442\u0435. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0438\u043C \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u044B\u0435 \u043E\u043F\u043E\u0440\u044B.";
+    return "";
+  }
   function columnFrame(group, column, settings, edges) {
     const { cells } = column, from = round1(group.height - column.height);
     const onFloor = (cell) => near(cellEnd(cell), group.height);
@@ -4227,33 +4283,59 @@
     const gaps = { left: edges.left.width ? settings.side_mm : 0, right: edges.right.width ? settings.side_mm : 0 };
     const across = frontAxis(0, group.width, gaps.left, gaps.right, g);
     const fronts = [], problems = [], notes = [], schemes = /* @__PURE__ */ new Map();
-    group.columns.forEach((column, columnIndex) => {
+    const allCells = group.columns.flatMap((column) => column.cells), frames = /* @__PURE__ */ new Map();
+    for (const column of group.columns) {
       const frame3 = columnFrame(group, column, settings, edges);
+      column.cells.forEach((cell) => frames.set(cell, frame3));
+    }
+    group.columns.forEach((column, columnIndex) => {
       const joinedCell = (cell) => !!cell && !cell.module.empty && moduleFront(cell.module)?.kind === "joined";
       column.cells.forEach((cell) => {
         const module = cell.module, front = module.empty ? null : moduleFront(module);
         if (!front) return;
-        const x1 = across.start(cell.x), x2 = across.end(round1(cell.x + cell.width));
+        const members = sharedCells(allCells, front), shared = members.length > 1;
+        if (shared && members[0] !== cell) return;
+        const frame3 = frames.get(cell), span = shared ? boxOf(members) : cell;
+        const x1 = across.start(span.x), x2 = across.end(round1(span.x + span.width));
         const add = (kind, y2, h, extra = {}) => fronts.push({ moduleId: module.id, column: columnIndex, kind, x: extra.x ?? x1, y: y2, w: extra.w ?? floor01(x2 - x1), h, ...extra });
         const addDoors = (y2, h, modules) => {
-          const leaves = front.doors ?? autoLeaves(cell.width), step = cell.width / leaves;
+          const leaves = front.doors ?? autoLeaves(span.width), step = span.width / leaves;
           for (let leaf = 0; leaf < leaves; leaf += 1) {
-            const from = leaf ? across.start(cell.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(cell.x + step * (leaf + 1));
-            const hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
-            add("door", y2, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules, ...front.hinges ? { hinges: front.hinges } : {} });
+            const from = leaf ? across.start(span.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(span.x + step * (leaf + 1));
+            let hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
+            const behind = shared ? members.filter((item2) => overlapX(item2, { x: span.x + step * leaf, width: step })) : [];
+            if (shared && leaf && leaf < leaves - 1 && !behind.some((item2) => sectionCount(item2.module))) {
+              const wall = { left: behind.some((item2) => near(item2.x, span.x + step * leaf)), right: behind.some((item2) => near(item2.x + item2.width, span.x + step * (leaf + 1))) };
+              if (!wall[hinge] && (wall.left || wall.right)) hinge = wall.left ? "left" : "right";
+            }
+            add("door", y2, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules: shared ? behind.map((item2) => item2.module.id) : modules, ...shared ? { shared: modules } : {}, ...front.hinges ? { hinges: front.hinges } : {} });
           }
           const leafWidth = Math.min(...fronts.slice(-leaves).map((leaf) => leaf.w));
           if (!(leafWidth > 0 && h > 0)) problems.push({ moduleId: module.id, text: "\u0434\u0432\u0435\u0440\u044C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F. \u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u0435 \u0437\u0430\u0437\u043E\u0440\u044B \u0438\u043B\u0438 \u0447\u0438\u0441\u043B\u043E \u0441\u0442\u0432\u043E\u0440\u043E\u043A." });
           else if (Math.min(leafWidth, h) < DOOR_MIN_MM) problems.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442\u0441\u044F ${leafWidth} \xD7 ${h} \u043C\u043C, \u043F\u0435\u0442\u043B\u044E \u043D\u0430 \u043D\u0435\u0451 \u043D\u0435 \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C. \u041D\u0443\u0436\u043D\u043E \u0445\u043E\u0442\u044F \u0431\u044B ${DOOR_MIN_MM} \u043C\u043C.` });
           if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `\u0434\u0432\u0435\u0440\u044C \u0448\u0438\u0440\u0435 ${FRONT_LEAF_MAX_MM} \u043C\u043C, \u043F\u0435\u0442\u043B\u044F\u043C \u0431\u0443\u0434\u0435\u0442 \u0442\u044F\u0436\u0435\u043B\u043E. \u041B\u0443\u0447\u0448\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u0441\u0442\u0432\u043E\u0440\u043E\u043A.` });
-          if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "\u0441\u0440\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0435\u0440\u044F\u043C \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F, \u043D\u0443\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430." });
+          if (leaves > 2 && !shared && !sectionCount(module)) notes.push({ moduleId: module.id, text: "\u0441\u0440\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0435\u0440\u044F\u043C \u043D\u0435 \u043A \u0447\u0435\u043C\u0443 \u043A\u0440\u0435\u043F\u0438\u0442\u044C\u0441\u044F, \u043D\u0443\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0433\u043E\u0440\u043E\u0434\u043A\u0430." });
         };
         const top2 = round1(frame3.start(cell) - cell.y);
         if (front.kind === "joined") {
           let above = alignedCell(column.cells, cell, -1);
           while (joinedCell(above)) above = alignedCell(column.cells, above, -1);
           const owner = above?.module;
+          if (owner && sharedCells(allCells, moduleFront(owner)).length) {
+            problems.push({ moduleId: module.id, text: "\u0441\u0432\u0435\u0440\u0445\u0443 \u043E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C \u043D\u0430 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u044D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u043A \u043D\u0435\u0439 \u0438\u043B\u0438 \u0437\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E." });
+            return;
+          }
           if (!owner || owner.empty || moduleFront(owner)?.kind !== "doors") problems.push({ moduleId: module.id, text: "\u0441\u0432\u0435\u0440\u0445\u0443 \u043D\u0435\u0442 \u0434\u0432\u0435\u0440\u0438, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u0437\u0430\u043A\u0440\u044B\u043B\u0430 \u0431\u044B \u044D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441." });
+          return;
+        }
+        if (shared) {
+          const problem = sharedProblem(group, members, settings, frames);
+          if (problem) problems.push({ moduleId: module.id, text: problem });
+          else if (allCells.some((item2) => item2.module.empty && !item2.module.board && overlaps(item2, span))) notes.push({ moduleId: module.id, text: "\u0437\u0430 \u043E\u0431\u0449\u0435\u0439 \u0434\u0432\u0435\u0440\u044C\u044E \u0435\u0441\u0442\u044C \u043F\u0443\u0441\u0442\u043E\u0435 \u043C\u0435\u0441\u0442\u043E \u0431\u0435\u0437 \u043A\u043E\u0440\u043F\u0443\u0441\u0430." });
+          const low = round1(span.y + span.height);
+          const y2 = Math.max(...members.filter((item2) => near(item2.y, span.y)).map((item2) => frames.get(item2).start(item2)));
+          const end = Math.min(...members.filter((item2) => near(cellEnd(item2), low)).map((item2) => frames.get(item2).end(item2)));
+          addDoors(y2, floor01(end - y2), members.map((item2) => item2.module.id));
           return;
         }
         if (front.kind === "doors") {
@@ -4323,6 +4405,7 @@
         ...front?.doors ? { doors: front.doors } : {},
         hinge: front?.hinge || "left",
         ...front?.hinges ? { hinges: front.hinges } : {},
+        ...front?.share ? { share: front.share } : {},
         rows: scheme2 ? scheme2.rows.map(({ height, locked, guide, offset }) => ({ height, locked, guide, offset })) : null,
         inner: null,
         legacy
@@ -4375,6 +4458,7 @@
       const cell = draft.cells[module.id];
       if (!cell) continue;
       const front = sanitizeModuleFront(cell);
+      if (front?.share && !modules.some((other) => other !== module && inGroup(other) && draft.cells[other.id]?.kind === "doors" && draft.cells[other.id].share === front.share)) delete front.share;
       if (front) module.front = front;
       else delete module.front;
       if (usesDrawers(cell.kind)) {
@@ -4467,7 +4551,7 @@
       const number3 = (order.get(front.moduleId) || 0) + 1;
       order.set(front.moduleId, number3);
       const name2 = front.kind === "door" ? front.leaves > 2 ? `\u0414\u0432\u0435\u0440\u044C ${front.leaf + 1}` : `\u0414\u0432\u0435\u0440\u044C, \u043F\u0435\u0442\u043B\u0438 ${front.hinge === "right" ? "\u0441\u043F\u0440\u0430\u0432\u0430" : "\u0441\u043B\u0435\u0432\u0430"}` : front.kind === "drawer" ? `\u0424\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${front.number}` : "\u0424\u0430\u0441\u0430\u0434 \u0433\u043B\u0443\u0445\u043E\u0439";
-      push(`auto:${front.moduleId}:front:${number3}`, front.moduleId, name2, front.w, front.h, outer, "outer", { front, ...hinges.has(front) ? { hinge: hinges.get(front) } : {} });
+      push(`auto:${front.moduleId}:front:${number3}`, front.moduleId, name2, front.w, front.h, outer, "outer", { front, ...front.shared ? { modules: front.modules } : {}, ...hinges.has(front) ? { hinge: hinges.get(front) } : {} });
     }
     for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) => push(`auto:${module.id}:front-inner:${front.key}`, module.id, `\u0412\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430 ${index + 1}`, front.width, front.height, inner, "inner"));
     return [...parts, ...combinaPlateParts(group, project), ...combinaModuleParts(group, project, slideSettings)];
@@ -4551,7 +4635,7 @@
       const name2 = part.name.replace(/ \d+$/, ""), key = [part.material, name2, part.width_mm, part.height_mm].join("|");
       const row = rows.get(key) ?? { name: name2, width_mm: part.width_mm, height_mm: part.height_mm, qty: 0, material: part.material, scope: part.scope, modules: [] };
       row.qty += part.qty;
-      if (!row.modules.includes(part.moduleId)) row.modules.push(part.moduleId);
+      for (const id of part.modules ?? [part.moduleId]) if (!row.modules.includes(id)) row.modules.push(id);
       rows.set(key, row);
     }
     return [...rows.values()];
@@ -4563,11 +4647,15 @@
   function combinaFrontNotes(group, project) {
     const plan = planCombinaFronts(group);
     if (!plan) return [];
-    const { inner } = frontMaterials(plan.settings, project), notes = [...plan.notes, ...combinaHinges(group, project, plan).notes];
+    const { inner } = frontMaterials(plan.settings, project), { hinges, notes: hingeNotes } = combinaHinges(group, project, plan), notes = [...plan.notes, ...hingeNotes];
+    const hinged = (module) => {
+      const over = [...hinges].filter(([front]) => front.shared?.includes(module.id));
+      return !over.length || over.some(([, hinge]) => hinge.supports.includes(module.id));
+    };
     for (const module of group.modules) {
       if (!innerSets(module).length) continue;
       const front = moduleFront(module), depth = module.depth_mm - backDepthAllowance(project, module);
-      if (front && ["doors", "joined"].includes(front.kind)) notes.push({ moduleId: module.id, text: "\u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u043C \u044F\u0449\u0438\u043A\u0430\u043C \u043D\u0443\u0436\u043D\u044B \u043F\u0435\u0442\u043B\u0438 \u0431\u0435\u0437 \u0437\u0430\u0445\u043E\u0434\u0430 \u0434\u0432\u0435\u0440\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C (155\xB0) \u0438\u043B\u0438 \u0444\u0430\u043B\u044C\u0448\u043F\u0430\u043D\u0435\u043B\u044C \u0443 \u043F\u0435\u0442\u0435\u043B\u044C." });
+      if (front && ["doors", "joined"].includes(front.kind) && hinged(module)) notes.push({ moduleId: module.id, text: "\u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u043C \u044F\u0449\u0438\u043A\u0430\u043C \u043D\u0443\u0436\u043D\u044B \u043F\u0435\u0442\u043B\u0438 \u0431\u0435\u0437 \u0437\u0430\u0445\u043E\u0434\u0430 \u0434\u0432\u0435\u0440\u0438 \u0432 \u043F\u0440\u043E\u0451\u043C (155\xB0) \u0438\u043B\u0438 \u0444\u0430\u043B\u044C\u0448\u043F\u0430\u043D\u0435\u043B\u044C \u0443 \u043F\u0435\u0442\u0435\u043B\u044C." });
       if ((module.drawers || []).some((drawer) => drawer.facadeLink && drawer.depth_mm + inner.thickness_mm > depth))
         notes.push({ moduleId: module.id, text: `\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449\u0430\u044F \u0438 \u0432\u043D\u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u0444\u0430\u0441\u0430\u0434 ${inner.thickness_mm} \u043C\u043C \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u044E\u0442\u0441\u044F \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0443 ${round1(depth)} \u043C\u043C.` });
     }
@@ -4613,7 +4701,7 @@
     const rods = (shape?.drilling?.points || []).filter((point) => point.kind === "hanger" && !point.invalid).map((point) => ({ x: t, y: point.y, w: inner }));
     return { shelves: shelves2, partitions, panels, drawers, rods };
   }
-  function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", problemIds = /* @__PURE__ */ new Set() } = {}) {
+  function renderCombinaFrontsSvg(group, { thickness: thickness2 = 17, geometry = null, project = null, interactive = false, selectedId = "", selectedIds = null, problemIds = /* @__PURE__ */ new Set() } = {}) {
     const plan = planCombinaFronts(group), W3 = Number(group.width), H3 = Number(group.height);
     if (!(W3 > 0 && H3 > 0)) return "";
     const trim = combinaTrimGeometry(group), extent = combinaExtent(group), scale = Math.min(700 / extent.width, 670 / extent.height);
@@ -4674,7 +4762,7 @@
     for (const front of plan?.fronts || []) out.push(sizeLabel(front, scale));
     for (const cell of cells) {
       if (cell.module.empty) continue;
-      const id = cell.module.id, active = id === selectedId, bad = problemIds.has(id);
+      const id = cell.module.id, active = selectedIds ? selectedIds.has(id) : id === selectedId, bad = problemIds.has(id);
       if (!interactive && !bad) continue;
       out.push(box2(cell.x, cell.y, cell.width, cell.bodyHeight ?? cell.height, `${interactive ? `data-front-cell="${escapeHtml(id)}" tabindex="0" role="button" aria-pressed="${active}" aria-label="\u041A\u043E\u0440\u043F\u0443\u0441 ${escapeHtml(id)}"` : ""} fill="${bad ? "#c0392b" : active ? "#16806f" : "transparent"}" fill-opacity="${bad ? 0.14 : active ? 0.09 : 0}" stroke="${bad ? "#c0392b" : active ? "#16806f" : "none"}" stroke-width="2.4"`));
     }
@@ -5036,7 +5124,11 @@
       }
     }) : { behind: [], front: [], before: /* @__PURE__ */ new Map(), after: /* @__PURE__ */ new Map() };
     const facades = /* @__PURE__ */ new Map(), frontDepth = boardFrontThickness(group);
-    if (fronts) for (const front of planCombinaFronts(group)?.fronts || []) facades.set(front.moduleId, [...facades.get(front.moduleId) || [], front]);
+    if (fronts) for (const front of planCombinaFronts(group)?.fronts || []) {
+      const over = (cell) => cell.x < front.x + front.w - 0.05 && cell.x + cell.width > front.x + 0.05 && cell.y < front.y + front.h - 0.05 && cell.y + cell.height > front.y + 0.05;
+      const owner = front.shared ? order.findLast((cell) => !cell.module.empty && over(cell))?.module.id ?? front.moduleId : front.moduleId;
+      facades.set(owner, [...facades.get(owner) || [], front]);
+    }
     const facade = (front, setback, active) => {
       const { x, y, w, h } = front, X = x + w, Y = y + h, n = setback - frontDepth, t = setback;
       if (!(w > 0 && h > 0)) return "";
@@ -5921,6 +6013,33 @@
     return dialog;
   }
 
+  // src/ui/features/fronts-panel.js
+  var plural = (n, one, few, many) => {
+    const d = n % 10, h = n % 100;
+    return `${n} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`;
+  };
+  function describeFronts(module, group, project) {
+    const front = moduleFront(module), inner = innerSets(module).reduce((sum, set) => sum + set.count, 0);
+    const behind = inner ? `, \u0432\u043D\u0443\u0442\u0440\u0438 ${plural(inner, "\u044F\u0449\u0438\u043A", "\u044F\u0449\u0438\u043A\u0430", "\u044F\u0449\u0438\u043A\u043E\u0432")}` : "";
+    if (!group?.fronts || !front) return `\u0414\u0432\u0435\u0440\u0435\u0439 \u0438 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442${behind}.`;
+    if (front.kind === "joined") return `\u041A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0434\u0432\u0435\u0440\u044C, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0432\u044B\u0448\u0435${behind}.`;
+    const plan = planCombinaFronts(group), covers = (item2) => item2.shared ? item2.shared.includes(module.id) : item2.moduleId === module.id, own = plan.fronts.filter(covers);
+    const shared = own.find((item2) => item2.shared)?.shared.length;
+    const doors = own.filter((item2) => item2.kind === "door").length, drawers = own.filter((item2) => item2.kind === "drawer").length;
+    const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item2]) => covers(item2)).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
+    const text3 = [doors && `${plural(doors, "\u0434\u0432\u0435\u0440\u044C", "\u0434\u0432\u0435\u0440\u0438", "\u0434\u0432\u0435\u0440\u0435\u0439")}, ${plural(hinges, "\u043F\u0435\u0442\u043B\u044F", "\u043F\u0435\u0442\u043B\u0438", "\u043F\u0435\u0442\u0435\u043B\u044C")}`, drawers && plural(drawers, "\u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430", "\u0444\u0430\u0441\u0430\u0434\u0430 \u044F\u0449\u0438\u043A\u043E\u0432", "\u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u044F\u0449\u0438\u043A\u043E\u0432")].filter(Boolean).join(", ");
+    return shared ? `\u041E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C \u043D\u0430 ${plural(shared, "\u043A\u043E\u0440\u043F\u0443\u0441", "\u043A\u043E\u0440\u043F\u0443\u0441\u0430", "\u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432")}: ${text3}${behind}.` : `\u0421\u0435\u0439\u0447\u0430\u0441: ${text3}${behind}.`;
+  }
+  function renderFrontsPanel(host, { module, group, project, onOpen, onSheet }) {
+    const kind = group?.fronts ? moduleFront(module)?.kind ?? null : null, many = !module.combina && Number(module.qty) > 1;
+    const choices = [["doors", "\u0414\u0432\u0435\u0440\u0438"], ...moduleSupportsDrawers(module) ? [["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"]] : []];
+    host.innerHTML = `<section class="fronts-panel"><h3>\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u0440\u043F\u0443\u0441</h3><p>${escapeHtml(describeFronts(module, group, project))}</p>
+    ${many ? '<p class="facade-error">\u0414\u0432\u0435\u0440\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u043A\u0435 \xAB\u041A\u043E\u0440\u043F\u0443\u0441\xBB \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E 1.</p>' : `<div class="fronts-panel-kinds">${choices.map(([value, label]) => `<button type="button" class="button ${value === "doors" && !kind || value === kind ? "button-primary" : "button-light"}" data-fronts-kind="${value}">${value === kind ? `${label} \xB7 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C` : label}</button>`).join("")}</div>`}
+    ${group?.fronts ? '<button type="button" class="button button-light" data-fronts-sheet>\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>' : ""}</section>`;
+    host.querySelectorAll("[data-fronts-kind]").forEach((button2) => button2.addEventListener("click", () => onOpen(button2.dataset.frontsKind)));
+    host.querySelector("[data-fronts-sheet]")?.addEventListener("click", () => onSheet());
+  }
+
   // src/ui/features/trim-fields.js
   var PLINTH_MIN_MM = 30;
   var TRIM_PLACES = Object.freeze([["top", "\u0421\u0432\u0435\u0440\u0445\u0443"], ["left", "\u0421\u043B\u0435\u0432\u0430"], ["right", "\u0421\u043F\u0440\u0430\u0432\u0430"], ["bottom", "\u0421\u043D\u0438\u0437\u0443"]]);
@@ -6025,7 +6144,8 @@
     const savedOffset = group.modules.flatMap((module) => [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]).map((scheme2) => scheme2?.rows?.filter((row) => row.offset > 0)).find((rows) => rows?.length);
     if (savedOffset) Object.assign(offsets, { next: savedOffset[0].offset, last: savedOffset.at(-1).offset });
     const idPrefix = Date.now().toString(36), previousFocus = documentRef.activeElement;
-    let selected = (cells.find((cell) => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null;
+    let selected = (cells.find((cell) => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null, picking = null;
+    const allCells = group.columns.flatMap((column) => column.cells);
     const thicknessField = (scope, value) => {
       const own = !FRONT_THICKNESSES_MM.includes(value);
       return `<label class="vc-field"><span>\u0422\u043E\u043B\u0449\u0438\u043D\u0430, \u043C\u043C</span><select data-cf-thickness="${scope}">${FRONT_THICKNESSES_MM.map((t) => `<option value="${t}"${t === value ? " selected" : ""}>${t}</option>`).join("")}<option value="own"${own ? " selected" : ""}>\u0414\u0440\u0443\u0433\u0430\u044F</option></select></label>
@@ -6054,11 +6174,87 @@
   </form>`;
     const q = (selector) => dialog.querySelector(selector);
     const current = () => cells.find((cell) => cell.module.id === selected);
+    const peers = (item2) => item2.share ? cells.filter((cell) => draft.cells[cell.module.id].share === item2.share).map((cell) => cell.module.id) : [];
+    const shareSpan = (ids) => expandShared(allCells, new Set(ids));
+    const doorWidth = (cell, item2) => {
+      const ids = peers(item2);
+      return ids.length > 1 ? shareSpan(ids).box.width : cell.width;
+    };
+    const dissolve = (item2) => peers(item2).forEach((id) => {
+      for (const key of ["share", "doors", "hinges"]) delete draft.cells[id][key];
+    });
+    function syncShare(item2) {
+      for (const id of peers(item2)) for (const key of ["doors", "hinge", "hinges"]) {
+        if (item2[key] === void 0) delete draft.cells[id][key];
+        else draft.cells[id][key] = structuredClone(item2[key]);
+      }
+    }
+    function joinedBelow(cell) {
+      const ids = [];
+      for (let next = alignedCell(cells, cell, 1); next && draft.cells[next.module.id].kind === "joined"; next = alignedCell(cells, next, 1)) ids.push(next.module.id);
+      return ids;
+    }
+    function startPicking() {
+      const ids = peers(draft.cells[selected]);
+      picking = { origin: selected, before: structuredClone(draft.cells), ...shareSpan(ids.length ? ids : [selected, ...joinedBelow(current())]) };
+      applyPicking();
+    }
+    function applyPicking() {
+      draft.cells = structuredClone(picking.before);
+      const item2 = draft.cells[picking.origin], key = `${idPrefix}-${cells.findIndex((cell) => cell.module.id === picking.origin)}`;
+      const { doors, hinges, share } = item2;
+      dissolve(item2);
+      if (share && picking.ids.size > 1) Object.assign(item2, { ...doors ? { doors } : {}, ...hinges ? { hinges } : {} });
+      if (picking.ids.size > 1) {
+        for (const id of picking.ids) {
+          dissolve(draft.cells[id]);
+          if (id !== picking.origin) joinedBelow(cells.find((cell) => cell.module.id === id)).forEach((low) => {
+            if (!picking.ids.has(low)) draft.cells[low].kind = "doors";
+          });
+        }
+        joinedBelow(cells.find((cell) => cell.module.id === picking.origin)).forEach((low) => {
+          if (!picking.ids.has(low)) draft.cells[low].kind = "doors";
+        });
+        for (const id of picking.ids) {
+          setKind(draft.cells[id], "doors");
+          draft.cells[id].share = key;
+        }
+        syncShare(item2);
+      }
+      refresh();
+    }
+    function pick(id) {
+      Object.assign(picking, shareSpan(picking.ids.has(id) ? [picking.origin] : [...picking.ids, id]));
+      applyPicking();
+    }
+    function stopPicking(keep) {
+      if (!keep) draft.cells = picking.before;
+      picking = null;
+      refresh();
+    }
+    function renderPicking() {
+      const count2 = picking.ids.size, { width, height } = picking.box;
+      q("[data-cf-cell]").innerHTML = `<div class="cf-cell cf-picking"><div><strong>\u041E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C</strong>
+      <p class="vc-hint">\u041D\u0430\u0436\u0438\u043C\u0430\u0439\u0442\u0435 \u043D\u0430 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0435 \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u043E\u043D\u0430 \u0437\u0430\u043A\u0440\u043E\u0435\u0442. \u0415\u0441\u043B\u0438 \u0434\u043B\u044F \u0440\u043E\u0432\u043D\u043E\u0433\u043E \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A\u0430 \u043D\u0443\u0436\u0435\u043D \u0435\u0449\u0451 \u043E\u0434\u0438\u043D \u043A\u043E\u0440\u043F\u0443\u0441, \u043E\u043D \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u0441\u044F \u0441\u0430\u043C.</p></div>
+      <p role="status">${count2 > 1 ? `\u0412\u044B\u0431\u0440\u0430\u043D\u043E: ${plural(count2, "\u043A\u043E\u0440\u043F\u0443\u0441", "\u043A\u043E\u0440\u043F\u0443\u0441\u0430", "\u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432")}, ${mm5(width)} \xD7 ${mm5(height)} \u043C\u043C` : "\u0412\u044B\u0431\u0440\u0430\u043D \u043E\u0434\u0438\u043D \u043A\u043E\u0440\u043F\u0443\u0441. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0441\u043E\u0441\u0435\u0434\u043D\u0438\u0439."}</p>
+      ${picking.complete ? "" : '<p class="facade-error">\u042D\u0442\u0438 \u043A\u043E\u0440\u043F\u0443\u0441\u0430 \u043D\u0435 \u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u044E\u0442\u0441\u044F \u0432 \u043F\u0440\u044F\u043C\u043E\u0443\u0433\u043E\u043B\u044C\u043D\u0438\u043A.</p>'}
+      <div class="cf-share-actions"><button type="button" class="button button-primary" data-cf-pick-done${count2 > 1 && picking.complete ? "" : " disabled"}>\u0413\u043E\u0442\u043E\u0432\u043E</button>${count2 > 1 ? '<button type="button" class="button button-light" data-cf-pick-reset>\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E</button>' : ""}<button type="button" class="button button-light" data-cf-pick-cancel>\u041E\u0442\u043C\u0435\u043D\u0430</button></div></div>`;
+    }
+    function renderShare(item2) {
+      if (item2.kind !== "doors" || cells.length < 2) return "";
+      const ids = peers(item2);
+      return ids.length > 1 ? `<div class="cf-share"><strong>\u041E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C \u043D\u0430 ${plural(ids.length, "\u043A\u043E\u0440\u043F\u0443\u0441", "\u043A\u043E\u0440\u043F\u0443\u0441\u0430", "\u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432")}</strong><small>${ids.map(escapeHtml).join(", ")}</small>
+        <div class="cf-share-actions"><button type="button" class="button button-light" data-cf-pick>\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u043E\u0441\u0442\u0430\u0432</button><button type="button" class="button button-light" data-cf-unshare>\u0420\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C</button></div></div>` : '<button type="button" class="button button-light" data-cf-pick>\u041E\u0431\u0449\u0430\u044F \u0434\u0432\u0435\u0440\u044C \u043D\u0430 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u043A\u043E\u0440\u043F\u0443\u0441\u043E\u0432</button>';
+    }
     function renderCell() {
+      if (picking) {
+        renderPicking();
+        return;
+      }
       const cell = current(), { module } = cell, item2 = draft.cells[selected], index = cells.indexOf(cell);
       const drawersOk = moduleSupportsDrawers(module), drawers = item2.kind === "drawers" || item2.kind === "mixed";
       const count2 = drawers ? item2.rows.filter((row) => row.guide).length : 0;
-      const leaves = item2.doors ?? autoLeaves(cell.width);
+      const leaves = item2.doors ?? autoLeaves(doorWidth(cell, item2));
       const above = alignedCell(cells, cell, -1);
       const existing = innerSets(module).reduce((sum, set) => sum + set.count, 0), innerCount = item2.inner?.count ?? existing;
       const openings = drawerSetOpenings(module, project), scope = item2.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
@@ -6066,8 +6262,9 @@
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index ? "" : " disabled"}>\u2039</button>
         <div><strong>${group.free ? `\u0411\u043B\u043E\u043A ${index + 1} \u0438\u0437 ${cells.length}` : `\u041A\u043E\u043B\u043E\u043D\u043A\u0430 ${cell.columnIndex + 1} \xB7 \u043A\u043E\u0440\u043F\u0443\u0441 ${cell.level}`}</strong><small>${escapeHtml(selected)} \xB7 ${mm5(cell.width)} \xD7 ${mm5(module.height_mm)} \u043C\u043C</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441"${index < cells.length - 1 ? "" : " disabled"}>\u203A</button></div>
-      <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind2]) => kind2 !== "joined" || above).map(([kind2, label]) => press("data-cf-kind", kind2 ?? "", label, item2.kind === kind2, !drawersOk && (kind2 === "drawers" || kind2 === "mixed"))).join("")}</div></div>
+      <div class="vc-field"><span id="cf-kind">\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0441\u043D\u0430\u0440\u0443\u0436\u0438</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind2]) => kind2 !== "joined" || item2.kind === "joined" || above && !draft.cells[above.module.id].share).map(([kind2, label]) => press("data-cf-kind", kind2 ?? "", label, item2.kind === kind2, !drawersOk && (kind2 === "drawers" || kind2 === "mixed"))).join("")}</div></div>
       ${item2.kind === "joined" ? '<p class="vc-hint">\u042D\u0442\u043E\u0442 \u043A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u043E\u0435\u0442 \u0434\u0432\u0435\u0440\u044C \u043A\u043E\u0440\u043F\u0443\u0441\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0441\u0442\u043E\u0438\u0442 \u0432\u044B\u0448\u0435.</p>' : ""}
+      ${renderShare(item2)}
       ${item2.kind === "doors" || item2.kind === "mixed" ? `<div class="vc-field"><span id="cf-leaves">\u0421\u0442\u0432\u043E\u0440\u043E\u043A${item2.doors ? "" : " \xB7 \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435"}</span><div class="ds-counts cf-four" role="group" aria-labelledby="cf-leaves">${Array.from({ length: FRONT_LEAVES_MAX }, (_, i) => press("data-cf-leaves", i + 1, i + 1, leaves === i + 1)).join("")}</div></div>` : ""}
       ${(item2.kind === "doors" || item2.kind === "mixed") && leaves === 1 ? `<div class="vc-field"><span id="cf-hinge">\u041F\u0435\u0442\u043B\u0438</span><div class="vc-toggle" role="group" aria-labelledby="cf-hinge">${press("data-cf-hinge", "left", "\u0421\u043B\u0435\u0432\u0430", item2.hinge !== "right")}${press("data-cf-hinge", "right", "\u0421\u043F\u0440\u0430\u0432\u0430", item2.hinge === "right")}</div></div>` : ""}
       ${item2.kind === "doors" || item2.kind === "mixed" ? `<div class="vc-field"><span id="cf-hinges">\u041F\u0435\u0442\u0435\u043B\u044C Blum \u043D\u0430 \u0434\u0432\u0435\u0440\u044C<small data-cf-hinge-mode></small></span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-hinges">${press("data-cf-hinges", "auto", "\u0410\u0432\u0442\u043E", !item2.hinges)}${Array.from({ length: HINGES_MAX - 1 }, (_, i) => press("data-cf-hinges", i + 2, i + 2, (item2.hinges?.count ?? item2.hinges?.marks_mm?.length) === i + 2)).join("")}</div></div>
@@ -6109,6 +6306,7 @@
         project,
         interactive: true,
         selectedId: selected,
+        selectedIds: picking?.ids ?? null,
         problemIds: new Set(errors.map((error) => error.moduleId)),
         geometry: (module) => moduleGeometry(module, project, settings)
       });
@@ -6124,12 +6322,12 @@
       q("[data-cf-error]").innerHTML = issues(errors, "front-issues");
       const parts = summarizeFrontParts(combinaFrontParts(result.group, project, settings));
       q("[data-cf-note]").innerHTML = issues(unique([...replacements(), ...combinaFrontNotes(result.group, project)]), "front-issues") + renderFrontPartsTable({ rows: parts, hinges: hinges.rows });
-      q("[data-vc-submit]").disabled = result.blocked;
+      q("[data-vc-submit]").disabled = result.blocked || Boolean(picking);
     }
     function renderHinges({ hinges }) {
       const host = q("[data-cf-hinge-marks]");
       if (!host) return;
-      const leaves = [...hinges].filter(([front2]) => front2.moduleId === selected), [first] = leaves;
+      const leaves = [...hinges].filter(([front2]) => front2.shared ? front2.shared.includes(selected) : front2.moduleId === selected), [first] = leaves;
       q("[data-cf-hinge-mode]").textContent = !first ? "" : first[1].manual ? " \xB7 \u0432\u0440\u0443\u0447\u043D\u0443\u044E" : draft.cells[selected].hinges ? "" : ` \xB7 ${first[1].marks.length} \u0448\u0442.`;
       if (!first) {
         host.innerHTML = "";
@@ -6146,6 +6344,7 @@
     }
     function setKind(item2, next) {
       if (next === item2.kind) return;
+      if (item2.share) dissolve(item2);
       item2.kind = next;
       if (next === "drawers" || next === "mixed") {
         item2.rows = drawerRows(next, item2.rows?.filter((row) => row.guide).length || (next === "mixed" ? 2 : 3));
@@ -6190,20 +6389,34 @@
       else if (target.hasAttribute("data-cf-breakdown")) {
         close();
         onEditBreakdown?.();
-      } else if (data.frontCell) select(data.frontCell);
-      else if (data.cfStep) select(cells[cells.indexOf(current()) + Number(data.cfStep)].module.id);
+      } else if (data.frontCell) {
+        if (picking) pick(data.frontCell);
+        else select(data.frontCell);
+      } else if (target.hasAttribute("data-cf-pick")) {
+        startPicking();
+        q("[data-cf-preview]").scrollIntoView?.({ block: "nearest" });
+      } else if (target.hasAttribute("data-cf-pick-done")) stopPicking(true);
+      else if (target.hasAttribute("data-cf-pick-cancel")) stopPicking(false);
+      else if (target.hasAttribute("data-cf-pick-reset")) pick(picking.origin);
+      else if (target.hasAttribute("data-cf-unshare")) {
+        dissolve(item2);
+        refresh();
+      } else if (data.cfStep) select(cells[cells.indexOf(current()) + Number(data.cfStep)].module.id);
       else if (data.cfKind !== void 0) {
         setKind(item2, data.cfKind || null);
         refresh();
       } else if (data.cfLeaves) {
         item2.doors = Number(data.cfLeaves);
+        syncShare(item2);
         refresh();
       } else if (data.cfHinge) {
         item2.hinge = data.cfHinge;
+        syncShare(item2);
         refresh();
       } else if (data.cfHinges) {
         if (data.cfHinges === "auto") delete item2.hinges;
         else item2.hinges = { count: Number(data.cfHinges) };
+        syncShare(item2);
         refresh();
       } else if (data.cfDrawers) {
         item2.rows = drawerRows(item2.kind, Number(data.cfDrawers));
@@ -6217,7 +6430,8 @@
       const cell = event.target.closest?.("[data-front-cell]");
       if (cell && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
-        select(cell.dataset.frontCell);
+        if (picking) pick(cell.dataset.frontCell);
+        else select(cell.dataset.frontCell);
       }
     });
     const onField = (event) => {
@@ -6243,6 +6457,7 @@
         marks[Number(data.cfHingeMark)] = data.from === "top" ? round1(value) : -round1(value);
         shownHinges.signed = marks;
         item2.hinges = { marks_mm: marks };
+        syncShare(item2);
         dialog.querySelectorAll("[data-cf-hinges]").forEach((button2) => button2.setAttribute("aria-pressed", String(Number(button2.dataset.cfHinges) === marks.length)));
       } else if (data.cfOffset) {
         offsets[data.cfOffset] = value > 0 ? value : null;
@@ -6286,7 +6501,7 @@
     });
     q("form").addEventListener("submit", (event) => {
       event.preventDefault();
-      if (!result || result.blocked) return;
+      if (!result || result.blocked || picking) return;
       onApply?.(result);
       close();
     });
@@ -6298,32 +6513,6 @@
     dialog.showModal();
     q('[data-cf-kind][aria-pressed="true"]')?.focus({ preventScroll: true });
     return dialog;
-  }
-
-  // src/ui/features/fronts-panel.js
-  var plural = (n, one, few, many) => {
-    const d = n % 10, h = n % 100;
-    return `${n} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`;
-  };
-  function describeFronts(module, group, project) {
-    const front = moduleFront(module), inner = innerSets(module).reduce((sum, set) => sum + set.count, 0);
-    const behind = inner ? `, \u0432\u043D\u0443\u0442\u0440\u0438 ${plural(inner, "\u044F\u0449\u0438\u043A", "\u044F\u0449\u0438\u043A\u0430", "\u044F\u0449\u0438\u043A\u043E\u0432")}` : "";
-    if (!group?.fronts || !front) return `\u0414\u0432\u0435\u0440\u0435\u0439 \u0438 \u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442${behind}.`;
-    if (front.kind === "joined") return `\u041A\u043E\u0440\u043F\u0443\u0441 \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0434\u0432\u0435\u0440\u044C, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0432\u044B\u0448\u0435${behind}.`;
-    const plan = planCombinaFronts(group), own = plan.fronts.filter((item2) => item2.moduleId === module.id);
-    const doors = own.filter((item2) => item2.kind === "door").length, drawers = own.filter((item2) => item2.kind === "drawer").length;
-    const hinges = [...combinaHinges(group, project, plan).hinges].filter(([item2]) => item2.moduleId === module.id).reduce((sum, [, hinge]) => sum + hinge.marks.length, 0);
-    const text3 = [doors && `${plural(doors, "\u0434\u0432\u0435\u0440\u044C", "\u0434\u0432\u0435\u0440\u0438", "\u0434\u0432\u0435\u0440\u0435\u0439")}, ${plural(hinges, "\u043F\u0435\u0442\u043B\u044F", "\u043F\u0435\u0442\u043B\u0438", "\u043F\u0435\u0442\u0435\u043B\u044C")}`, drawers && plural(drawers, "\u0444\u0430\u0441\u0430\u0434 \u044F\u0449\u0438\u043A\u0430", "\u0444\u0430\u0441\u0430\u0434\u0430 \u044F\u0449\u0438\u043A\u043E\u0432", "\u0444\u0430\u0441\u0430\u0434\u043E\u0432 \u044F\u0449\u0438\u043A\u043E\u0432")].filter(Boolean).join(", ");
-    return `\u0421\u0435\u0439\u0447\u0430\u0441: ${text3}${behind}.`;
-  }
-  function renderFrontsPanel(host, { module, group, project, onOpen, onSheet }) {
-    const kind = group?.fronts ? moduleFront(module)?.kind ?? null : null, many = !module.combina && Number(module.qty) > 1;
-    const choices = [["doors", "\u0414\u0432\u0435\u0440\u0438"], ...moduleSupportsDrawers(module) ? [["drawers", "\u042F\u0449\u0438\u043A\u0438"], ["mixed", "\u0414\u0432\u0435\u0440\u044C \u0438 \u044F\u0449\u0438\u043A\u0438"]] : []];
-    host.innerHTML = `<section class="fronts-panel"><h3>\u0427\u0435\u043C \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u0440\u043F\u0443\u0441</h3><p>${escapeHtml(describeFronts(module, group, project))}</p>
-    ${many ? '<p class="facade-error">\u0414\u0432\u0435\u0440\u0438 \u0441\u0447\u0438\u0442\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u0448\u043A\u0430\u0444\u0430. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u043A\u0435 \xAB\u041A\u043E\u0440\u043F\u0443\u0441\xBB \u043A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E 1.</p>' : `<div class="fronts-panel-kinds">${choices.map(([value, label]) => `<button type="button" class="button ${value === "doors" && !kind || value === kind ? "button-primary" : "button-light"}" data-fronts-kind="${value}">${value === kind ? `${label} \xB7 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C` : label}</button>`).join("")}</div>`}
-    ${group?.fronts ? '<button type="button" class="button button-light" data-fronts-sheet>\u041B\u0438\u0441\u0442 \u0444\u0430\u0441\u0430\u0434\u043E\u0432</button>' : ""}</section>`;
-    host.querySelectorAll("[data-fronts-kind]").forEach((button2) => button2.addEventListener("click", () => onOpen(button2.dataset.frontsKind)));
-    host.querySelector("[data-fronts-sheet]")?.addEventListener("click", () => onSheet());
   }
 
   // src/ui/features/fronts-page.js
@@ -6521,7 +6710,7 @@
       if (!item2.owners.includes(part.moduleId)) item2.owners.push(part.moduleId);
       if (off.has(part.id)) continue;
       item2.qty += part.qty;
-      if (!item2.modules.includes(part.moduleId)) item2.modules.push(part.moduleId);
+      for (const id of part.modules ?? [part.moduleId]) if (!item2.modules.includes(id)) item2.modules.push(id);
       if (part.front) item2.fronts.push(part.front);
       if (part.at) item2.places.push(part.at);
     }

@@ -1,7 +1,7 @@
 import { FRONT_LEAVES_MAX, FRONT_THICKNESSES_MM, HINGES_MAX } from "../../domain/combina-front-settings.js";
 import { combinaClearance, sanitizeCombinaTrim } from "../../domain/combina.js";
 import {
-  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, innerSets, largestOpening, summarizeFrontParts
+  INNER_GAPS, alignedCell, autoLeaves, buildCombinaFronts, combinaFrontNotes, combinaHinges, combinaFrontParts, draftCombinaFronts, drawerRows, expandShared, innerSets, largestOpening, summarizeFrontParts
 } from "../../domain/combina-fronts.js";
 import { hingeMeasure } from "../../domain/hinges.js";
 import { drawerSetOpenings, needsAxisOffset, setFrontHeight } from "../../domain/drawer-sets.js";
@@ -10,6 +10,7 @@ import { renderCombinaFrontsSvg } from "../../renderers/combina-fronts-svg.js";
 import { moduleGeometry } from "../../renderers/module-isometric.js";
 import { round1 } from "../../utils.js";
 import { escapeHtml } from "../html.js";
+import { plural } from "./fronts-panel.js";
 import { applyTrimField, renderTrimFields } from "./trim-fields.js";
 
 const KINDS = [[null, "Без фасада"], ["doors", "Двери"], ["drawers", "Ящики"], ["mixed", "Дверь и ящики"], ["joined", "Дверь сверху"]];
@@ -39,7 +40,9 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   const savedOffset = group.modules.flatMap(module => [module.facadeScheme, ...Object.values(module.openingFacadeSchemes || {})]).map(scheme => scheme?.rows?.filter(row => row.offset > 0)).find(rows => rows?.length);
   if (savedOffset) Object.assign(offsets, { next: savedOffset[0].offset, last: savedOffset.at(-1).offset });
   const idPrefix = Date.now().toString(36), previousFocus = documentRef.activeElement;
-  let selected = (cells.find(cell => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null;
+  let selected = (cells.find(cell => cell.module.id === moduleId) ?? cells[0])?.module.id, result = null, shownHinges = null, picking = null;
+  // Выбор общей двери учитывает и пустые места, и щиты между корпусами.
+  const allCells = group.columns.flatMap(column => column.cells);
   // Свой материал не теряется, пока переключают варианты.
   const thicknessField = (scope, value) => {
     const own = !FRONT_THICKNESSES_MM.includes(value);
@@ -71,11 +74,75 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   const q = selector => dialog.querySelector(selector);
   const current = () => cells.find(cell => cell.module.id === selected);
 
+  // ---- общая дверь на несколько корпусов: одна метка share у всех, кого она закрывает
+  const peers = item => item.share ? cells.filter(cell => draft.cells[cell.module.id].share === item.share).map(cell => cell.module.id) : [];
+  const shareSpan = ids => expandShared(allCells, new Set(ids));
+  const doorWidth = (cell, item) => { const ids = peers(item); return ids.length > 1 ? shareSpan(ids).box.width : cell.width; };
+  /** Створки и петли были подобраны под общую ширину, отдельным дверям они не подходят. */
+  const dissolve = item => peers(item).forEach(id => { for (const key of ["share", "doors", "hinges"]) delete draft.cells[id][key]; });
+  /** Створки и петли у общей двери одни, поэтому правка одного корпуса касается всех. */
+  function syncShare(item) {
+    for (const id of peers(item)) for (const key of ["doors", "hinge", "hinges"]) {
+      if (item[key] === undefined) delete draft.cells[id][key]; else draft.cells[id][key] = structuredClone(item[key]);
+    }
+  }
+  /** Дверь, которую продолжали вниз: её нижние корпуса. */
+  function joinedBelow(cell) {
+    const ids = [];
+    for (let next = alignedCell(cells, cell, 1); next && draft.cells[next.module.id].kind === "joined"; next = alignedCell(cells, next, 1)) ids.push(next.module.id);
+    return ids;
+  }
+  function startPicking() {
+    const ids = peers(draft.cells[selected]);
+    picking = { origin: selected, before: structuredClone(draft.cells), ...shareSpan(ids.length ? ids : [selected, ...joinedBelow(current())]) };
+    applyPicking();
+  }
+  function applyPicking() {
+    draft.cells = structuredClone(picking.before);
+    const item = draft.cells[picking.origin], key = `${idPrefix}-${cells.findIndex(cell => cell.module.id === picking.origin)}`;
+    const { doors, hinges, share } = item;
+    dissolve(item);
+    if (share && picking.ids.size > 1) Object.assign(item, { ...(doors ? { doors } : {}), ...(hinges ? { hinges } : {}) });
+    if (picking.ids.size > 1) {
+      // Двери, у которых забрали часть корпусов, распадаются на обычные.
+      for (const id of picking.ids) { dissolve(draft.cells[id]); if (id !== picking.origin) joinedBelow(cells.find(cell => cell.module.id === id)).forEach(low => { if (!picking.ids.has(low)) draft.cells[low].kind = "doors"; }); }
+      joinedBelow(cells.find(cell => cell.module.id === picking.origin)).forEach(low => { if (!picking.ids.has(low)) draft.cells[low].kind = "doors"; });
+      for (const id of picking.ids) { setKind(draft.cells[id], "doors"); draft.cells[id].share = key; }
+      syncShare(item);
+    }
+    refresh();
+  }
+  /** Нажатие добавляет корпус вместе с теми, без которых не выйдет прямоугольник. Повторное начинает выбор сначала. */
+  function pick(id) {
+    Object.assign(picking, shareSpan(picking.ids.has(id) ? [picking.origin] : [...picking.ids, id]));
+    applyPicking();
+  }
+  function stopPicking(keep) {
+    if (!keep) draft.cells = picking.before;
+    picking = null;
+    refresh();
+  }
+  function renderPicking() {
+    const count = picking.ids.size, { width, height } = picking.box;
+    q("[data-cf-cell]").innerHTML = `<div class="cf-cell cf-picking"><div><strong>Общая дверь</strong>
+      <p class="vc-hint">Нажимайте на картинке корпуса, которые она закроет. Если для ровного прямоугольника нужен ещё один корпус, он добавится сам.</p></div>
+      <p role="status">${count > 1 ? `Выбрано: ${plural(count, "корпус", "корпуса", "корпусов")}, ${mm(width)} × ${mm(height)} мм` : "Выбран один корпус. Нажмите на соседний."}</p>
+      ${picking.complete ? "" : '<p class="facade-error">Эти корпуса не складываются в прямоугольник.</p>'}
+      <div class="cf-share-actions"><button type="button" class="button button-primary" data-cf-pick-done${count > 1 && picking.complete ? "" : " disabled"}>Готово</button>${count > 1 ? '<button type="button" class="button button-light" data-cf-pick-reset>Выбрать заново</button>' : ""}<button type="button" class="button button-light" data-cf-pick-cancel>Отмена</button></div></div>`;
+  }
+  function renderShare(item) {
+    if (item.kind !== "doors" || cells.length < 2) return "";
+    const ids = peers(item);
+    return ids.length > 1 ? `<div class="cf-share"><strong>Общая дверь на ${plural(ids.length, "корпус", "корпуса", "корпусов")}</strong><small>${ids.map(escapeHtml).join(", ")}</small>
+        <div class="cf-share-actions"><button type="button" class="button button-light" data-cf-pick>Изменить состав</button><button type="button" class="button button-light" data-cf-unshare>Разделить</button></div></div>`
+      : '<button type="button" class="button button-light" data-cf-pick>Общая дверь на несколько корпусов</button>';
+  }
   function renderCell() {
+    if (picking) { renderPicking(); return; }
     const cell = current(), { module } = cell, item = draft.cells[selected], index = cells.indexOf(cell);
     const drawersOk = moduleSupportsDrawers(module), drawers = item.kind === "drawers" || item.kind === "mixed";
     const count = drawers ? item.rows.filter(row => row.guide).length : 0;
-    const leaves = item.doors ?? autoLeaves(cell.width);
+    const leaves = item.doors ?? autoLeaves(doorWidth(cell, item));
     const above = alignedCell(cells, cell, -1);
     const existing = innerSets(module).reduce((sum, set) => sum + set.count, 0), innerCount = item.inner?.count ?? existing;
     const openings = drawerSetOpenings(module, project), scope = item.inner?.openingIndex ?? innerSets(module)[0]?.openingIndex ?? largestOpening(module, project);
@@ -83,9 +150,10 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       <div class="cf-cell-head"><button type="button" class="button button-light" data-cf-step="-1" aria-label="Предыдущий корпус"${index ? "" : " disabled"}>‹</button>
         <div><strong>${group.free ? `Блок ${index + 1} из ${cells.length}` : `Колонка ${cell.columnIndex + 1} · корпус ${cell.level}`}</strong><small>${escapeHtml(selected)} · ${mm(cell.width)} × ${mm(module.height_mm)} мм</small></div>
         <button type="button" class="button button-light" data-cf-step="1" aria-label="Следующий корпус"${index < cells.length - 1 ? "" : " disabled"}>›</button></div>
-      <div class="vc-field"><span id="cf-kind">Чем закрыть снаружи</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || above)
+      <div class="vc-field"><span id="cf-kind">Чем закрыть снаружи</span><div class="ds-counts cf-kinds" role="group" aria-labelledby="cf-kind">${KINDS.filter(([kind]) => kind !== "joined" || item.kind === "joined" || (above && !draft.cells[above.module.id].share))
         .map(([kind, label]) => press("data-cf-kind", kind ?? "", label, item.kind === kind, !drawersOk && (kind === "drawers" || kind === "mixed"))).join("")}</div></div>
       ${item.kind === "joined" ? '<p class="vc-hint">Этот корпус закроет дверь корпуса, который стоит выше.</p>' : ""}
+      ${renderShare(item)}
       ${item.kind === "doors" || item.kind === "mixed" ? `<div class="vc-field"><span id="cf-leaves">Створок${item.doors ? "" : " · по ширине"}</span><div class="ds-counts cf-four" role="group" aria-labelledby="cf-leaves">${Array.from({ length: FRONT_LEAVES_MAX }, (_, i) => press("data-cf-leaves", i + 1, i + 1, leaves === i + 1)).join("")}</div></div>` : ""}
       ${(item.kind === "doors" || item.kind === "mixed") && leaves === 1 ? `<div class="vc-field"><span id="cf-hinge">Петли</span><div class="vc-toggle" role="group" aria-labelledby="cf-hinge">${press("data-cf-hinge", "left", "Слева", item.hinge !== "right")}${press("data-cf-hinge", "right", "Справа", item.hinge === "right")}</div></div>` : ""}
       ${item.kind === "doors" || item.kind === "mixed" ? `<div class="vc-field"><span id="cf-hinges">Петель Blum на дверь<small data-cf-hinge-mode></small></span><div class="ds-counts cf-six" role="group" aria-labelledby="cf-hinges">${press("data-cf-hinges", "auto", "Авто", !item.hinges)}${Array.from({ length: HINGES_MAX - 1 }, (_, i) => press("data-cf-hinges", i + 2, i + 2, (item.hinges?.count ?? item.hinges?.marks_mm?.length) === i + 2)).join("")}</div></div>
@@ -123,7 +191,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       offsets: wantsOffsets && offsets.next > 0 ? { next: offsets.next, last: offsets.last ?? offsets.next, edited: offsets.edited } : null });
     const errors = wantsOffsets && !(offsets.next > 0) ? [{ moduleId: selected, text: "укажите отступ оси из чертежа направляющей." }] : unique(result.errors);
     result.blocked = errors.length > 0;
-    q("[data-cf-preview]").innerHTML = renderCombinaFrontsSvg(result.group, { thickness: project.materialThickness_mm, project, interactive: true, selectedId: selected,
+    q("[data-cf-preview]").innerHTML = renderCombinaFrontsSvg(result.group, { thickness: project.materialThickness_mm, project, interactive: true, selectedId: selected, selectedIds: picking?.ids ?? null,
       problemIds: new Set(errors.map(error => error.moduleId)), geometry: module => moduleGeometry(module, project, settings) });
     const rows = result.plan.schemes.get(selected)?.rows;
     dialog.querySelectorAll("[data-cf-height]").forEach(input => {
@@ -137,13 +205,13 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     q("[data-cf-error]").innerHTML = issues(errors, "front-issues");
     const parts = summarizeFrontParts(combinaFrontParts(result.group, project, settings));
     q("[data-cf-note]").innerHTML = issues(unique([...replacements(), ...combinaFrontNotes(result.group, project)]), "front-issues") + renderFrontPartsTable({ rows: parts, hinges: hinges.rows });
-    q("[data-vc-submit]").disabled = result.blocked;
+    q("[data-vc-submit]").disabled = result.blocked || Boolean(picking);
   }
   /** Места петель первой створки. Поле, в котором печатают, не перерисовывается. */
   function renderHinges({ hinges }) {
     const host = q("[data-cf-hinge-marks]");
     if (!host) return;
-    const leaves = [...hinges].filter(([front]) => front.moduleId === selected), [first] = leaves;
+    const leaves = [...hinges].filter(([front]) => front.shared ? front.shared.includes(selected) : front.moduleId === selected), [first] = leaves;
     q("[data-cf-hinge-mode]").textContent = !first ? "" : first[1].manual ? " · вручную" : draft.cells[selected].hinges ? "" : ` · ${first[1].marks.length} шт.`;
     if (!first) { host.innerHTML = ""; return; }
     const [front, hinge] = first, differs = leaves.some(([, other]) => other.signed.join() !== hinge.signed.join());
@@ -156,6 +224,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   }
   function setKind(item, next) {
     if (next === item.kind) return;
+    if (item.share) dissolve(item);
     item.kind = next;
     if (next === "drawers" || next === "mixed") { item.rows = drawerRows(next, item.rows?.filter(row => row.guide).length || (next === "mixed" ? 2 : 3)); item.inner = null; }
   }
@@ -186,21 +255,26 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
     const data = target.dataset, item = draft.cells[selected];
     if (target.hasAttribute("data-cf-close")) close();
     else if (target.hasAttribute("data-cf-breakdown")) { close(); onEditBreakdown?.(); }
-    else if (data.frontCell) select(data.frontCell);
+    else if (data.frontCell) { if (picking) pick(data.frontCell); else select(data.frontCell); }
+    else if (target.hasAttribute("data-cf-pick")) { startPicking(); q("[data-cf-preview]").scrollIntoView?.({ block: "nearest" }); }
+    else if (target.hasAttribute("data-cf-pick-done")) stopPicking(true);
+    else if (target.hasAttribute("data-cf-pick-cancel")) stopPicking(false);
+    else if (target.hasAttribute("data-cf-pick-reset")) pick(picking.origin);
+    else if (target.hasAttribute("data-cf-unshare")) { dissolve(item); refresh(); }
     else if (data.cfStep) select(cells[cells.indexOf(current()) + Number(data.cfStep)].module.id);
     else if (data.cfKind !== undefined) {
       setKind(item, data.cfKind || null);
       refresh();
     }
-    else if (data.cfLeaves) { item.doors = Number(data.cfLeaves); refresh(); }
-    else if (data.cfHinge) { item.hinge = data.cfHinge; refresh(); }
-    else if (data.cfHinges) { if (data.cfHinges === "auto") delete item.hinges; else item.hinges = { count: Number(data.cfHinges) }; refresh(); }
+    else if (data.cfLeaves) { item.doors = Number(data.cfLeaves); syncShare(item); refresh(); }
+    else if (data.cfHinge) { item.hinge = data.cfHinge; syncShare(item); refresh(); }
+    else if (data.cfHinges) { if (data.cfHinges === "auto") delete item.hinges; else item.hinges = { count: Number(data.cfHinges) }; syncShare(item); refresh(); }
     else if (data.cfDrawers) { item.rows = drawerRows(item.kind, Number(data.cfDrawers)); refresh(); }
     else if (data.cfInner !== undefined) { item.inner = { count: Number(data.cfInner), gaps: item.inner?.gaps ?? { ...INNER_GAPS }, openingIndex: item.inner?.openingIndex ?? null }; refresh(); }
   });
   dialog.addEventListener("keydown", event => {
     const cell = event.target.closest?.("[data-front-cell]");
-    if (cell && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); select(cell.dataset.frontCell); }
+    if (cell && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); if (picking) pick(cell.dataset.frontCell); else select(cell.dataset.frontCell); }
   });
   const onField = event => {
     const el = event.target, data = el.dataset, value = el.valueAsNumber, item = draft.cells[selected], rules = draft.settings;
@@ -224,6 +298,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
       marks[Number(data.cfHingeMark)] = data.from === "top" ? round1(value) : -round1(value);
       shownHinges.signed = marks;
       item.hinges = { marks_mm: marks };
+      syncShare(item);
       dialog.querySelectorAll("[data-cf-hinges]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.cfHinges) === marks.length)));
     }
     else if (data.cfOffset) { offsets[data.cfOffset] = value > 0 ? value : null; offsets.edited = true; }
@@ -245,7 +320,7 @@ export function openCombinaFrontsWizard({ documentRef = document, group, project
   dialog.addEventListener("close", () => { dialog.remove(); previousFocus?.focus?.(); });
   q("form").addEventListener("submit", event => {
     event.preventDefault();
-    if (!result || result.blocked) return;
+    if (!result || result.blocked || picking) return;
     onApply?.(result);
     close();
   });

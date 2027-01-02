@@ -64,6 +64,53 @@ const overlapX = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x
 export const alignedCell = (cells, cell, step) => cells.find(other => near(other.x, cell.x) && near(other.width, cell.width)
   && (step < 0 ? near(cellEnd(other), cell.y) : near(other.y, cellEnd(cell))));
 
+const boxOf = cells => {
+  const x = Math.min(...cells.map(cell => cell.x)), y = Math.min(...cells.map(cell => cell.y));
+  return { x, y, width: round1(Math.max(...cells.map(cell => cell.x + cell.width)) - x), height: round1(Math.max(...cells.map(cellEnd)) - y) };
+};
+const overlaps = (a, b) => overlapX(a, b) && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.05;
+
+/**
+ * Корпуса под одной общей дверью вместе с теми, без которых не получается
+ * прямоугольник. complete: false — контур изделия не даёт закрыть его целиком.
+ */
+export function expandShared(cells, ids) {
+  let chosen = cells.filter(cell => ids.has(cell.module.id));
+  if (!chosen.length) return { ids: new Set(), cells: [], box: null, complete: false };
+  for (;;) {
+    const box = boxOf(chosen), next = cells.filter(cell => overlaps(cell, box));
+    if (next.length === chosen.length) {
+      const area = chosen.reduce((sum, cell) => sum + cell.width * cell.height, 0);
+      return { ids: new Set(chosen.filter(cell => !cell.module.empty).map(cell => cell.module.id)), cells: chosen, box,
+        complete: Math.abs(area - box.width * box.height) <= 0.05 * (box.width + box.height) };
+    }
+    chosen = next;
+  }
+}
+
+/** Корпуса с одной меткой общей двери; корпус, оставшийся один, закрыт обычной дверью. */
+const sharedCells = (cells, front) => {
+  if (front?.kind !== "doors" || !front.share) return [];
+  const found = cells.filter(cell => { const other = cell.module.empty ? null : moduleFront(cell.module); return other?.kind === "doors" && other.share === front.share; });
+  return found.length > 1 ? found.sort((a, b) => a.y - b.y || a.x - b.x) : [];
+};
+
+/** Чем общая дверь не складывается: текст ошибки или пустая строка. */
+function sharedProblem(group, members, settings, frames) {
+  const ids = new Set(members.map(cell => cell.module.id)), whole = expandShared(group.columns.flatMap(column => column.cells), ids);
+  const extra = [...whole.ids].filter(id => !ids.has(id));
+  if (extra.length) return `общая дверь задевает корпус ${extra.join(", ")}, который в неё не входит. Добавьте его к общей двери или разделите её.`;
+  if (!whole.complete) return "корпуса под общей дверью не складываются в прямоугольник. Разделите её или выберите другие корпуса.";
+  const setback = combinaSetback(group, members[0].module);
+  if (members.some(cell => !near(combinaSetback(group, cell.module), setback)))
+    return "дверь закрывает корпуса, лица которых стоят на разной глубине. Выровняйте их одинаково или закройте по отдельности.";
+  if (whole.cells.some(({ module }) => module.board && combinaSetback(group, module) - (module.board.flush && !combinaSetback(group, module) ? settings.outer.thickness_mm : 0) < setback - 0.05))
+    return "щит между корпусами выступает вперёд и не даст закрыть общую дверь. Утопите щит или разделите дверь.";
+  const ends = members.filter(cell => near(cellEnd(cell), whole.box.y + whole.box.height)).map(cell => frames.get(cell).end(cell));
+  if (Math.max(...ends) - Math.min(...ends) > settings.gap_mm + 0.05) return "у корпусов под общей дверью низ на разной высоте. Поставьте им одинаковые опоры.";
+  return "";
+}
+
 function columnFrame(group, column, settings, edges) {
   const { cells } = column, from = round1(group.height - column.height);
   const onFloor = cell => near(cellEnd(cell), group.height);
@@ -100,33 +147,55 @@ export function planCombinaFronts(group) {
   const gaps = { left: edges.left.width ? settings.side_mm : 0, right: edges.right.width ? settings.side_mm : 0 };
   const across = frontAxis(0, group.width, gaps.left, gaps.right, g);
   const fronts = [], problems = [], notes = [], schemes = new Map();
+  const allCells = group.columns.flatMap(column => column.cells), frames = new Map();
+  for (const column of group.columns) { const frame = columnFrame(group, column, settings, edges); column.cells.forEach(cell => frames.set(cell, frame)); }
   group.columns.forEach((column, columnIndex) => {
-    const frame = columnFrame(group, column, settings, edges);
     const joinedCell = cell => !!cell && !cell.module.empty && moduleFront(cell.module)?.kind === "joined";
     column.cells.forEach(cell => {
       const module = cell.module, front = module.empty ? null : moduleFront(module);
       if (!front) return;
-      const x1 = across.start(cell.x), x2 = across.end(round1(cell.x + cell.width));
+      const members = sharedCells(allCells, front), shared = members.length > 1;
+      if (shared && members[0] !== cell) return;
+      // Общая дверь меряется по всем своим корпусам, обычная по одному.
+      const frame = frames.get(cell), span = shared ? boxOf(members) : cell;
+      const x1 = across.start(span.x), x2 = across.end(round1(span.x + span.width));
       const add = (kind, y, h, extra = {}) => fronts.push({ moduleId: module.id, column: columnIndex, kind, x: extra.x ?? x1, y, w: extra.w ?? floor01(x2 - x1), h, ...extra });
       const addDoors = (y, h, modules) => {
-        const leaves = front.doors ?? autoLeaves(cell.width), step = cell.width / leaves;
+        const leaves = front.doors ?? autoLeaves(span.width), step = span.width / leaves;
         for (let leaf = 0; leaf < leaves; leaf += 1) {
-          const from = leaf ? across.start(cell.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(cell.x + step * (leaf + 1));
-          const hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
-          add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules, ...(front.hinges ? { hinges: front.hinges } : {}) });
+          const from = leaf ? across.start(span.x + step * leaf) : x1, to = leaf === leaves - 1 ? x2 : across.end(span.x + step * (leaf + 1));
+          let hinge = leaves === 1 ? front.hinge || "left" : leaf < leaves / 2 ? "left" : "right";
+          const behind = shared ? members.filter(item => overlapX(item, { x: span.x + step * leaf, width: step })) : [];
+          // Средняя створка общей двери вешается на ту сторону, где под ней есть боковина.
+          if (shared && leaf && leaf < leaves - 1 && !behind.some(item => sectionCount(item.module))) {
+            const wall = { left: behind.some(item => near(item.x, span.x + step * leaf)), right: behind.some(item => near(item.x + item.width, span.x + step * (leaf + 1))) };
+            if (!wall[hinge] && (wall.left || wall.right)) hinge = wall.left ? "left" : "right";
+          }
+          add("door", y, h, { x: from, w: floor01(to - from), leaf, leaves, hinge, modules: shared ? behind.map(item => item.module.id) : modules, ...(shared ? { shared: modules } : {}), ...(front.hinges ? { hinges: front.hinges } : {}) });
         }
         const leafWidth = Math.min(...fronts.slice(-leaves).map(leaf => leaf.w));
         if (!(leafWidth > 0 && h > 0)) problems.push({ moduleId: module.id, text: "дверь не помещается. Уменьшите зазоры или число створок." });
         else if (Math.min(leafWidth, h) < DOOR_MIN_MM) problems.push({ moduleId: module.id, text: `дверь получается ${leafWidth} × ${h} мм, петлю на неё не поставить. Нужно хотя бы ${DOOR_MIN_MM} мм.` });
         if (step > FRONT_LEAF_MAX_MM) notes.push({ moduleId: module.id, text: `дверь шире ${FRONT_LEAF_MAX_MM} мм, петлям будет тяжело. Лучше больше створок.` });
-        if (leaves > 2 && !sectionCount(module)) notes.push({ moduleId: module.id, text: "средним дверям не к чему крепиться, нужна перегородка." });
+        if (leaves > 2 && !shared && !sectionCount(module)) notes.push({ moduleId: module.id, text: "средним дверям не к чему крепиться, нужна перегородка." });
       };
       const top = round1(frame.start(cell) - cell.y);
       if (front.kind === "joined") {
         let above = alignedCell(column.cells, cell, -1);
         while (joinedCell(above)) above = alignedCell(column.cells, above, -1);
         const owner = above?.module;
+        if (owner && sharedCells(allCells, moduleFront(owner)).length) { problems.push({ moduleId: module.id, text: "сверху общая дверь на несколько корпусов. Добавьте этот корпус к ней или закройте отдельно." }); return; }
         if (!owner || owner.empty || moduleFront(owner)?.kind !== "doors") problems.push({ moduleId: module.id, text: "сверху нет двери, которая закрыла бы этот корпус." });
+        return;
+      }
+      if (shared) {
+        const problem = sharedProblem(group, members, settings, frames);
+        if (problem) problems.push({ moduleId: module.id, text: problem });
+        else if (allCells.some(item => item.module.empty && !item.module.board && overlaps(item, span))) notes.push({ moduleId: module.id, text: "за общей дверью есть пустое место без корпуса." });
+        const low = round1(span.y + span.height);
+        const y = Math.max(...members.filter(item => near(item.y, span.y)).map(item => frames.get(item).start(item)));
+        const end = Math.min(...members.filter(item => near(cellEnd(item), low)).map(item => frames.get(item).end(item)));
+        addDoors(y, floor01(end - y), members.map(item => item.module.id));
         return;
       }
       if (front.kind === "doors") {
@@ -205,7 +274,7 @@ export function draftCombinaFronts(group) {
     const front = moduleFront(module), legacy = overlayOpenings(module).length > 0;
     const scheme = isDrawerScheme(copyFacades(module.facadeScheme)) ? copyFacades(module.facadeScheme) : null;
     cells[module.id] = {
-      kind: front?.kind ?? (saved || legacy ? null : "doors"), ...(front?.doors ? { doors: front.doors } : {}), hinge: front?.hinge || "left", ...(front?.hinges ? { hinges: front.hinges } : {}),
+      kind: front?.kind ?? (saved || legacy ? null : "doors"), ...(front?.doors ? { doors: front.doors } : {}), hinge: front?.hinge || "left", ...(front?.hinges ? { hinges: front.hinges } : {}), ...(front?.share ? { share: front.share } : {}),
       rows: scheme ? scheme.rows.map(({ height, locked, guide, offset }) => ({ height, locked, guide, offset })) : null,
       inner: null, legacy
     };
@@ -268,6 +337,7 @@ export function buildCombinaFronts(project, groupId, draft, slideSettings, { off
     const cell = draft.cells[module.id];
     if (!cell) continue;
     const front = sanitizeModuleFront(cell);
+    if (front?.share && !modules.some(other => other !== module && inGroup(other) && draft.cells[other.id]?.kind === "doors" && draft.cells[other.id].share === front.share)) delete front.share;
     if (front) module.front = front; else delete module.front;
     if (usesDrawers(cell.kind)) {
       if (!moduleSupportsDrawers(module)) { errors.push({ moduleId: module.id, text: "для этого типа корпуса ящики не предусмотрены." }); removeSchemes(module, scheme => scheme.inset !== true); delete module.front; continue; }
@@ -364,7 +434,7 @@ export function combinaFrontParts(group, project, slideSettings) {
     order.set(front.moduleId, number);
     const name = front.kind === "door" ? front.leaves > 2 ? `Дверь ${front.leaf + 1}` : `Дверь, петли ${front.hinge === "right" ? "справа" : "слева"}`
       : front.kind === "drawer" ? `Фасад ящика ${front.number}` : "Фасад глухой";
-    push(`auto:${front.moduleId}:front:${number}`, front.moduleId, name, front.w, front.h, outer, "outer", { front, ...(hinges.has(front) ? { hinge: hinges.get(front) } : {}) });
+    push(`auto:${front.moduleId}:front:${number}`, front.moduleId, name, front.w, front.h, outer, "outer", { front, ...(front.shared ? { modules: front.modules } : {}), ...(hinges.has(front) ? { hinge: hinges.get(front) } : {}) });
   }
   for (const module of group.modules) innerFronts(module, project, slideSettings).forEach((front, index) =>
     push(`auto:${module.id}:front-inner:${front.key}`, module.id, `Внутренний фасад ящика ${index + 1}`, front.width, front.height, inner, "inner"));
@@ -443,7 +513,7 @@ export function summarizeFrontParts(parts) {
     const name = part.name.replace(/ \d+$/, ""), key = [part.material, name, part.width_mm, part.height_mm].join("|");
     const row = rows.get(key) ?? { name, width_mm: part.width_mm, height_mm: part.height_mm, qty: 0, material: part.material, scope: part.scope, modules: [] };
     row.qty += part.qty;
-    if (!row.modules.includes(part.moduleId)) row.modules.push(part.moduleId);
+    for (const id of part.modules ?? [part.moduleId]) if (!row.modules.includes(id)) row.modules.push(id);
     rows.set(key, row);
   }
   return [...rows.values()];
@@ -460,11 +530,13 @@ export function frontCutParts(project, slideSettings) {
 export function combinaFrontNotes(group, project) {
   const plan = planCombinaFronts(group);
   if (!plan) return [];
-  const { inner } = frontMaterials(plan.settings, project), notes = [...plan.notes, ...combinaHinges(group, project, plan).notes];
+  const { inner } = frontMaterials(plan.settings, project), { hinges, notes: hingeNotes } = combinaHinges(group, project, plan), notes = [...plan.notes, ...hingeNotes];
+  // За общей дверью ящикам мешают только петли на боковинах их же корпуса.
+  const hinged = module => { const over = [...hinges].filter(([front]) => front.shared?.includes(module.id)); return !over.length || over.some(([, hinge]) => hinge.supports.includes(module.id)); };
   for (const module of group.modules) {
     if (!innerSets(module).length) continue;
     const front = moduleFront(module), depth = module.depth_mm - backDepthAllowance(project, module);
-    if (front && ["doors", "joined"].includes(front.kind)) notes.push({ moduleId: module.id, text: "внутренним ящикам нужны петли без захода двери в проём (155°) или фальшпанель у петель." });
+    if (front && ["doors", "joined"].includes(front.kind) && hinged(module)) notes.push({ moduleId: module.id, text: "внутренним ящикам нужны петли без захода двери в проём (155°) или фальшпанель у петель." });
     if ((module.drawers || []).some(drawer => drawer.facadeLink && drawer.depth_mm + inner.thickness_mm > depth))
       notes.push({ moduleId: module.id, text: `направляющая и внутренний фасад ${inner.thickness_mm} мм не помещаются в глубину ${round1(depth)} мм.` });
   }

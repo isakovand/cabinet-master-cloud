@@ -54,6 +54,8 @@ export function sanitizeModuleFront(value) {
     // Без doors число створок выбирается по ширине.
     ...(Number.isInteger(value.doors) && value.doors >= 1 && value.doors <= FRONT_LEAVES_MAX ? { doors: value.doors } : {}),
     ...(value.hinge === "right" ? { hinge: "right" } : {}),
+    // Общая дверь: одинаковая метка у всех корпусов, которые она закрывает.
+    ...(value.kind === "doors" && /^[a-z0-9-]{1,40}$/i.test(value.share ?? "") ? { share: value.share } : {}),
     ...(["doors", "mixed"].includes(value.kind) && sanitizeHinges(value.hinges) ? { hinges: sanitizeHinges(value.hinges) } : {})
   };
 }
