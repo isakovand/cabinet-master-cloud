@@ -76,8 +76,9 @@ export function renderCombinaFrontsSvg(group, { thickness = 17, geometry = null,
     const drawer = front.kind === "drawer";
     out.push(box(front.x, front.y, front.w, front.h, `data-front="${front.kind}" fill="${drawer ? "#e4eee3" : "#fffefa"}" stroke="#38694e" stroke-width="1.3"`));
     if (front.kind === "door") {
-      const edge = front.hinge === "right" ? front.x + front.w : front.x, far = front.hinge === "right" ? front.x : front.x + front.w;
-      out.push(`<path data-hinge="${front.hinge}" d="M${s(far)} ${s(front.y)}L${s(edge)} ${s(front.y + front.h / 2)}L${s(far)} ${s(front.y + front.h)}" fill="none" stroke="#9db3a3" stroke-width=".9" stroke-dasharray="6 4"/>`);
+      // ГОСТ 21.201: линии идут от углов со стороны петель и сходятся на стороне ручки.
+      const hung = front.hinge === "right" ? front.x + front.w : front.x, free = front.hinge === "right" ? front.x : front.x + front.w;
+      out.push(`<path data-hinge="${front.hinge}" d="M${s(hung)} ${s(front.y)}L${s(free)} ${s(front.y + front.h / 2)}L${s(hung)} ${s(front.y + front.h)}" fill="none" stroke="#9db3a3" stroke-width=".9" stroke-dasharray="6 4"/>`);
     } else if (drawer) out.push(`<path d="M${s(front.x + front.w * .38)} ${s(front.y) + 6}H${s(front.x + front.w * .62)}" stroke="#38694e" stroke-width="2" stroke-linecap="round"/>`);
   }
   // Полки и перегородки за фасадом: бледный пунктир только там, где их закрывает сам фасад.

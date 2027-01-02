@@ -127,6 +127,19 @@ test("the sheet draws every front once with its hinges, in centimetres by defaul
   assert.equal((renderCombinaFrontsSvg(group, { project: p }).match(/data-hinge-cup/g) || []).length, [...hinges.values()].reduce((sum, hinge) => sum + hinge.marks.length, 0));
 });
 
+test("opening lines start at the hinges and meet on the handle side", () => {
+  const p = product([{ width: 900, rows: [2400] }]);
+  apply(p);
+  const svg = renderCombinaFrontsSvg(groupOf(p), { project: p });
+  const cups = Object.fromEntries([...svg.matchAll(/data-hinge-cup="(\w+)" cx="([\d.]+)"/g)].map(([, side, x]) => [side, Number(x)]));
+  const lines = [...svg.matchAll(/data-hinge="(\w+)" d="M([\d.]+) [\d.]+L([\d.]+) [\d.]+L([\d.]+) /g)];
+  assert.deepEqual(lines.map(([, side]) => side).sort(), ["left", "right"]);
+  for (const [, side, start, apex, end] of lines) {
+    assert.equal(start, end);
+    assert.ok(Math.abs(start - cups[side]) < Math.abs(apex - cups[side]), side);
+  }
+});
+
 test("only the ticked parts go to the sheet, codes stay the same", () => {
   const p = product([{ width: 600, rows: [2000] }, { width: 450, rows: [2000] }]);
   apply(p, draft => { draft.trim = { enabled: true, left: { type: "panel", thickness_mm: 18, over_mm: 20 }, right: { type: "ear", size_mm: 30 }, top_mm: 30 }; });
